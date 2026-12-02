@@ -27,6 +27,18 @@ class VoiceOrderRunner(
     companion object {
         /** 실패 이유가 이걸로 시작하면 '포스에 들어갔을 수도 있음' (주문 버튼은 눌림) */
         const val UNSURE_PREFIX = "UNSURE:"
+        /**
+         * 옵션상품 메뉴: 이름을 "부모>옵션" 으로 쓰면 (예: "모주>모주(병)")
+         * 부모 버튼(모주 0원) → 뜨는 '옵션상품 선택' 팝업에서 옵션 버튼을 수량만큼 → 팝업 X 순서로 누름.
+         * (2026-12-03 실제 포스 확인: 팝업은 옵션을 눌러도 안 닫히고, 같은 옵션을 다시 누르면 수량 +1, X 로 닫아도 선택은 유지)
+         */
+        const val OPTION_SEP = '>'
+        private const val TAP_OPT = "\u0001opt:"
+        private const val TAP_CLOSE_POPUP = "\u0001close"
+        private val PRICE_SUFFIX = Regex("\\s*-?[0-9][0-9,]*원$")
+        /** 버튼 글씨에서 가격을 떼고 공백을 없앤 이름 ("모주(잔) 2,000원" → "모주(잔)") */
+        fun buttonName(text: CharSequence?): String =
+            text?.toString().orEmpty().replace("\n", " ").trim().replace(PRICE_SUFFIX, "").replace(" ", "")
     }
 
     data class Item(val name: String, val qty: Int)
@@ -69,6 +81,9 @@ class VoiceOrderRunner(
     private var step: Step = Step.IDLE
     private var stepStartedAt = 0L
     private val pendingTaps = ArrayDeque<String>()
+    /** 옵션 팝업 처리용: 마지막으로 누른 시각, 팝업 X 를 누른 시각(0 = 아직) */
+    private var lastTapAt = 0L
+    private var popupCloseAt = 0L
     private var lastResultText = ""
     @Volatile var isExecuting: Boolean = false
         private set
@@ -246,6 +261,41 @@ class VoiceOrderRunner(
                     stepStartedAt = now
                     return
                 }
+                // ── 옵션 팝업 단계 ──
+                val head = pendingTaps.first()
+                if (head.startsWith(TAP_OPT)) {
+                    val opt = head.removePrefix(TAP_OPT)
+                    val btn = findExactButton(root, opt)
+                    if (btn == null) {
+                        // 팝업이 아직 안 떴을 수 있으니 잠시 기다림
+                        if (now - lastTapAt > 3_000L) failOrder(order, "옵션 창에서 '$opt' 버튼을 찾지 못했습니다.")
+                        return
+                    }
+                    if (now - lastTapAt < 350L) return  // 같은 버튼 연속 터치가 씹히지 않게 간격
+                    pendingTaps.removeFirst()
+                    if (!clickNode(btn)) { failOrder(order, "'$opt' 터치에 실패했습니다."); return }
+                    lastTapAt = now
+                    Diag.add("자동주문 옵션 탭: $opt")
+                    return
+                }
+                if (head == TAP_CLOSE_POPUP) {
+                    val title = findOptionPopupTitle(root)
+                    if (title == null) {  // 팝업 닫힘 확인 → 다음으로
+                        pendingTaps.removeFirst(); popupCloseAt = 0L; lastTapAt = now
+                        if (pendingTaps.isEmpty()) { step = Step.SUBMITTING; stepStartedAt = now }
+                        return
+                    }
+                    if (now - lastTapAt < 600L) return  // 마지막 옵션 반영 기다림
+                    if (popupCloseAt == 0L) {
+                        val x = findOptionPopupClose(root, title)
+                        if (x == null || !clickNode(x)) { failOrder(order, "옵션 창 닫기(X)를 찾지 못했습니다."); return }
+                        popupCloseAt = now
+                        Diag.add("자동주문 옵션 창 닫기")
+                    } else if (now - popupCloseAt > 2_500L) {
+                        failOrder(order, "옵션 창이 닫히지 않았습니다.")
+                    }
+                    return
+                }
                 val menuName = pendingTaps.removeFirst()
                 val btn = findMenuButton(root, menuName)
                 if (btn == null) {
@@ -260,6 +310,7 @@ class VoiceOrderRunner(
                     return
                 }
                 Diag.add("음성주문 탭: $menuName")
+                lastTapAt = now
                 if (pendingTaps.isEmpty()) {
                     step = Step.SUBMITTING
                     stepStartedAt = now
@@ -338,15 +389,24 @@ class VoiceOrderRunner(
             return
         }
         // 2) 모든 요청 메뉴 버튼이 화면에 있는지 사전 검증 (부분 오주문 원천 차단)
-        val missing = order.items.map { it.name }.distinct().filter { findMenuButton(root, it) == null }
+        //    옵션 메뉴("모주>모주(잔)")는 부모 버튼(모주)만 미리 확인 (옵션 버튼은 팝업이 떠야 보임)
+        val missing = order.items.map { it.name.substringBefore(OPTION_SEP) }.distinct().filter { findMenuButton(root, it) == null }
         if (missing.isNotEmpty()) {
             closeEasySaleSilently()
             failOrder(order, "${missing.joinToString(", ")} 메뉴 버튼을 찾지 못했습니다.")
             return
         }
         pendingTaps.clear()
-        order.items.forEach { item ->
+        lastTapAt = 0L
+        popupCloseAt = 0L
+        order.items.filter { OPTION_SEP !in it.name }.forEach { item ->
             repeat(item.qty) { pendingTaps.addLast(item.name) }
+        }
+        // 옵션 메뉴는 부모별로 묶어서: 부모 1번 → 옵션들 수량만큼 → 팝업 닫기
+        order.items.filter { OPTION_SEP in it.name }.groupBy { it.name.substringBefore(OPTION_SEP) }.forEach { (parent, opts) ->
+            pendingTaps.addLast(parent)
+            opts.forEach { o -> repeat(o.qty) { pendingTaps.addLast(TAP_OPT + o.name.substringAfter(OPTION_SEP)) } }
+            pendingTaps.addLast(TAP_CLOSE_POPUP)
         }
         step = Step.TAPPING_ITEMS
         stepStartedAt = System.currentTimeMillis()
@@ -400,6 +460,8 @@ class VoiceOrderRunner(
         val buttons = mutableListOf<AccessibilityNodeInfo>()
         collectButtons(root, buttons, 0)
         val normTarget = menuName.replace(" ", "")
+        // 0순위: 가격을 뗀 버튼 이름이 정확히 같음 ("콩국수" 가 "콩국수추가" 를, "모주" 가 "모주(잔)" 을 잡지 않게)
+        buttons.firstOrNull { n -> n.isVisibleToUser && buttonName(n.text) == normTarget }?.let { return it }
         // 1순위: 버튼 텍스트가 정확히 메뉴명으로 시작 (예: "초당순두부 11,000원")
         buttons.firstOrNull { n ->
             val raw = n.text?.toString()?.replace("\n", " ")?.trim().orEmpty()
@@ -411,6 +473,42 @@ class VoiceOrderRunner(
             val norm = n.text?.toString()?.replace("\n", " ")?.replace(" ", "").orEmpty()
             n.isVisibleToUser && norm.contains(normTarget) && norm.contains("원")
         }
+    }
+
+    /** 이름이 정확히 같은 버튼만 (옵션 팝업용 — 비슷한 이름은 절대 누르지 않음) */
+    private fun findExactButton(root: AccessibilityNodeInfo, name: String): AccessibilityNodeInfo? {
+        val buttons = mutableListOf<AccessibilityNodeInfo>()
+        collectButtons(root, buttons, 0)
+        val target = name.replace(" ", "")
+        return buttons.firstOrNull { it.isVisibleToUser && buttonName(it.text) == target }
+    }
+
+    /** '선택하신 상품의 옵션상품을 모두 선택해주세요' 팝업 제목 (없으면 팝업 닫힌 것) */
+    private fun findOptionPopupTitle(root: AccessibilityNodeInfo): AccessibilityNodeInfo? =
+        root.findAccessibilityNodeInfosByText("옵션상품").firstOrNull { it.isVisibleToUser }
+
+    /**
+     * 옵션 팝업의 X: 제목 줄과 같은 높이에서 제목보다 오른쪽에 있는, 글씨 없는 누를 수 있는 작은 칸 중 가장 오른쪽.
+     * (주문 화면 자체의 X 는 팝업 제목보다 위쪽에 있어서 걸리지 않음 → 주문 화면을 닫아 버리는 사고 방지)
+     */
+    private fun findOptionPopupClose(root: AccessibilityNodeInfo, title: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        val t = Rect().also { title.getBoundsInScreen(it) }
+        val all = mutableListOf<AccessibilityNodeInfo>()
+        fun walk(n: AccessibilityNodeInfo, d: Int) {
+            if (d > 25 || all.size > 400) return
+            all += n
+            for (i in 0 until n.childCount) n.getChild(i)?.let { walk(it, d + 1) }
+        }
+        walk(root, 0)
+        return all.filter { n ->
+            if (!n.isVisibleToUser || n == title) return@filter false
+            if (!n.isClickable && n.parent?.isClickable != true) return@filter false
+            val label = n.text?.toString()?.trim().orEmpty()
+            if (label.isNotEmpty() && label != "X" && label != "닫기") return@filter false
+            val r = Rect().also { n.getBoundsInScreen(it) }
+            r.width() in 15..160 && r.height() in 15..160 &&
+                r.centerY() in (t.top - 12)..(t.bottom + 12) && r.centerX() > t.centerX()
+        }.maxByOrNull { n -> Rect().also { n.getBoundsInScreen(it) }.right }
     }
 
     private fun collectButtons(n: AccessibilityNodeInfo, out: MutableList<AccessibilityNodeInfo>, depth: Int) {

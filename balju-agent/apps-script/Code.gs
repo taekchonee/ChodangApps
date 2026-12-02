@@ -12,7 +12,18 @@
  *  cancel&id  대기 취소                        seedItems      {items:[{name,aliases}], force}  품목사전 채우기
  *  suppliers  발주처 목록                       upload         {name,base64}  드라이브 업로드
  */
-const TOKEN = 'REMOVED-set-real-token-in-Apps-Script';
+// ── 접속 비밀번호(토큰) ─────────────────────────────────────────────
+// 코드에 적지 않고 '스크립트 속성'에 보관합니다 (저장소가 공개돼도 안전).
+// 처음 한 번만: 위쪽 함수 고르는 칸에서 makeNewToken 을 고르고 ▷실행 →
+//   아래 '실행 로그'에 나온 새 토큰을 복사해 직원 앱 > 발주 > ⚙ 발주 설정 > 토큰 칸에 붙여넣기.
+// 다시 실행하면 토큰이 바뀌고 예전 토큰은 바로 못 쓰게 됩니다.
+function makeNewToken() {
+  const t = Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '').slice(0, 8);
+  PropertiesService.getScriptProperties().setProperty('TOKEN', t);
+  Logger.log('새 토큰: ' + t);
+  return t;
+}
+function token_() { return PropertiesService.getScriptProperties().getProperty('TOKEN') || ''; }
 const HISTORY_SHEET = '시트1';
 const DASHBOARD_SHEET = '발주관리';
 const QUEUE_SHEET = '발송대기';
@@ -43,7 +54,9 @@ function doPost(e) { return handle_(e, e.postData && e.postData.contents); }
 function handle_(e, body) {
   try {
     const p = e.parameter || {};
-    if (p.token !== TOKEN) return json_({ ok: false, error: 'unauthorized' });
+    const tk = token_();
+    if (!tk) return json_({ ok: false, error: 'no token set: Apps Script 에서 makeNewToken 을 한 번 실행하세요' });
+    if (p.token !== tk) return json_({ ok: false, error: 'unauthorized' });
     const d = body ? JSON.parse(body) : {};
     switch (p.action) {
       case 'history': return json_({ ok: true, values: SpreadsheetApp.getActive().getSheetByName(HISTORY_SHEET).getDataRange().getDisplayValues() });

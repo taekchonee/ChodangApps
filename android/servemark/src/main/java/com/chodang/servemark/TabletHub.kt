@@ -33,6 +33,8 @@ class TabletHub(
         const val SLOT_COUNT = 8
         /** 이 시간 안에 포스기 입력이 안 끝나면 확인 알림 */
         const val WARN_MS = 15_000L
+        const val DEFAULT_RESERVE_PHONE = "010-9829-7500"
+        const val DEFAULT_NAVER_URL = "https://map.naver.com/p/entry/place/1869622917"
         /** 자동 입력기에 아직 못 넘긴 채 이 시간이 지나면 포기하고 수동 입력 요청 */
         const val GIVE_UP_MS = 3 * 60_000L
         /** 포스기 입력 후 이 시간 안에 조리완료가 안 잡히면 대기시간 학습에서 뺌 */
@@ -508,6 +510,9 @@ class TabletHub(
             }
         }
         settings = runCatching { JSONObject(prefs.getString("settings", "{}")) }.getOrDefault(JSONObject())
+        // 사장님이 알려 준 기본값 (직원 앱 '태블릿' 탭에서 바꾸면 그 값이 우선, 비워 두면 비운 채 유지)
+        if (!settings.has("reservePhone")) settings.put("reservePhone", DEFAULT_RESERVE_PHONE)
+        if (!settings.has("naverUrl")) settings.put("naverUrl", DEFAULT_NAVER_URL)
         runCatching { JSONArray(prefs.getString("soldOut", "[]")).let { a -> for (i in 0 until a.length()) soldOut += a.getString(i) } }
         minPerBowl = prefs.getFloat("mpb", 0f).toDouble()
         runCatching { JSONObject(prefs.getString("daily", "{}")).let { o -> o.keys().forEach { k -> daily[k] = o.getJSONObject(k) } } }

@@ -201,7 +201,11 @@ class ServeService : AccessibilityService() {
 
         if (e.eventType == AccessibilityEvent.TYPE_VIEW_LONG_CLICKED) onLongPress(e)
         if (e.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
-            lastWindowClass = e.className?.toString() ?: ""
+            val cls = e.className?.toString() ?: ""
+            // 주문 화면 위에 뜨는 '옵션상품 선택' 팝업(예: 모주 → 잔/병)은 주문 화면의 일부로 봅니다.
+            // (팝업을 X 로 닫을 때는 아무 이벤트도 오지 않아서, 여기서 바꿔 버리면 주문 화면이 닫힌 걸로 착각함)
+            val optionPopup = lastWindowClass.endsWith("EasySale") && e.text.joinToString(" ").contains("옵션상품")
+            if (!optionPopup) lastWindowClass = cls
             // 이지포스의 "주문을 취소하시겠습니까?" 창 → 곧 테이블이 비면 결제가 아니라 취소로 봅니다.
             if (lastWindowClass.contains("AlertDialog") && e.text.joinToString(" ").contains("취소")) {
                 cancelPromptAt = System.currentTimeMillis()

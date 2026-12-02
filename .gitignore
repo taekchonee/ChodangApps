@@ -1,1 +1,5 @@
 .ai-collab/
+# 비밀값이 든 로컬 설정 (절대 커밋 금지)
+*.local.json
+.env
+.env.local

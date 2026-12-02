@@ -3,7 +3,7 @@
   "storeName": "초당예반",
   "storeHanja": "草堂禮盤",
   "tables": 16,
-  "note_pos": "pos 의 이름은 이지포스 메뉴 버튼 글씨와 같아야 자동 입력됩니다. 버튼이 없으면 주문을 넣지 않고 직원에게 수동 입력 알림이 갑니다.",
+  "note_pos": "pos 의 이름은 이지포스 메뉴 버튼 글씨(가격 빼고)와 같아야 자동 입력됩니다. 옵션 팝업이 뜨는 메뉴는 \"부모>옵션\" (예: 모주>모주(병)). 콜라·사이다·제로콜라는 포스에 따로 없어 모두 음료수. 버튼이 없으면 주문을 넣지 않고 직원에게 수동 입력 알림이 갑니다.",
   "categories": [
     { "id": "set", "name": "(2人)추천세트" },
     { "id": "meal", "name": "식사" },
@@ -45,7 +45,7 @@
     { "id": "hwangtae", "cat": "meal", "name": "황태해장국", "price": 13000, "bowls": 1, "meals": 1,
       "desc": "강원도 덕장에서 말린 황태로 끓인 해장국", "pos": [["황태해장국", 1]], "img": "", "rankKey": "황태해장국", "story": "qna_hwangtae" },
     { "id": "kongguksu", "cat": "noodle", "name": "서리태콩국수", "price": 15000, "badges": ["국내산 검은콩"], "bowls": 1, "meals": 1, "fast": true,
-      "desc": "국내산 서리태·백태로 갈아 만든 콩국수", "pos": [["서리태콩국수", 1]], "img": "", "rankKey": "서리태콩국수" },
+      "desc": "국내산 서리태·백태로 갈아 만든 콩국수", "pos": [["콩국수", 1]], "img": "", "rankKey": "콩국수" },
     { "id": "yeolmu", "cat": "noodle", "name": "열무비빔국수", "price": 12000, "bowls": 1, "meals": 1, "fast": true,
       "desc": "새콤달콤 열무비빔국수", "pos": [["열무비빔국수", 1]], "img": "", "rankKey": "열무비빔국수" },
     { "id": "jeyuk", "cat": "dish", "name": "제육불고기", "price": 11000, "bowls": 1, "meals": 0, "fast": true, "autoRice": true,
@@ -57,12 +57,12 @@
     { "id": "makgeolli", "cat": "drink", "name": "지평막걸리", "price": 5000, "pos": [["지평막걸리", 1]], "img": "" },
     { "id": "moju", "cat": "drink", "name": "전주모주", "price": 2000, "desc": "계피·생강 향의 달콤한 전통 음료 (도수 아주 낮음)",
       "variants": [
-        { "id": "glass", "label": "잔", "price": 2000, "pos": [["모주", 1]] },
-        { "id": "bottle", "label": "병", "price": 6000, "pos": [["모주병", 1]] }
-      ], "pos": [["모주", 1]], "img": "", "story": "qna_moju" },
-    { "id": "cider", "cat": "drink", "name": "사이다", "price": 2000, "pos": [["사이다", 1]], "img": "" },
-    { "id": "cola", "cat": "drink", "name": "콜라", "price": 2000, "pos": [["콜라", 1]], "img": "" },
-    { "id": "zerocola", "cat": "drink", "name": "제로콜라 (펩시라임)", "price": 2000, "pos": [["제로콜라", 1]], "img": "" },
+        { "id": "glass", "label": "잔", "price": 2000, "pos": [["모주>모주(잔)", 1]] },
+        { "id": "bottle", "label": "병", "price": 6000, "pos": [["모주>모주(병)", 1]] }
+      ], "pos": [["모주>모주(잔)", 1]], "img": "", "story": "qna_moju" },
+    { "id": "cider", "cat": "drink", "name": "사이다", "price": 2000, "pos": [["음료수", 1]], "img": "" },
+    { "id": "cola", "cat": "drink", "name": "콜라", "price": 2000, "pos": [["음료수", 1]], "img": "" },
+    { "id": "zerocola", "cat": "drink", "name": "제로콜라 (펩시라임)", "price": 2000, "pos": [["음료수", 1]], "img": "" },
     { "id": "rice", "cat": "extra", "name": "공기밥", "price": 1000, "desc": "단독으로 추가할 수 있어요", "pos": [["공기밥", 1]], "img": "" }
   ],
   "upsell": {
