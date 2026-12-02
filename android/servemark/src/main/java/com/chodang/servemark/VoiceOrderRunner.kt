@@ -24,13 +24,22 @@ class VoiceOrderRunner(
     private val announcer: Announcer,
     private val onVisualChange: () -> Unit
 ) {
+    companion object {
+        /** 실패 이유가 이걸로 시작하면 '포스에 들어갔을 수도 있음' (주문 버튼은 눌림) */
+        const val UNSURE_PREFIX = "UNSURE:"
+    }
+
     data class Item(val name: String, val qty: Int)
     data class Order(
         val id: Long,
         val table: String,
         val items: List<Item>,
         val raw: String,
-        val queuedAt: Long
+        val queuedAt: Long,
+        /** 태블릿 주문 번호 (음성 주문은 빈 값) */
+        val tag: String = "",
+        /** 태블릿 주문 결과 알림 (성공 여부, 실패 이유). 있으면 서버 이어폰 방송은 TabletHub 가 대신 함 */
+        val onResult: ((Boolean, String) -> Unit)? = null,
     ) {
         fun spokenTable(): String = when {
             table.startsWith("포장") -> {
@@ -109,11 +118,29 @@ class VoiceOrderRunner(
         return Triple(true, idleNow, "")
     }
 
+    /**
+     * 태블릿 주문 접수 (메인 스레드에서 부름). 결과는 onResult 로 한 번만 알림.
+     * TabletHub 가 자동 입력기가 비어 있을 때만 한 건씩 넘기므로 큐가 길어지지 않음.
+     */
+    fun enqueueTagged(table: String, items: List<Item>, tag: String, onResult: (Boolean, String) -> Unit) {
+        val order = Order(nextId++, table, items, "tablet", System.currentTimeMillis(), tag, onResult)
+        queue.addLast(order)
+        Diag.add("태블릿주문 넘김: ${order.spokenTable()} " + items.joinToString(", ") { "${it.name} ${it.qty}" })
+        onVisualChange()
+        main.removeCallbacks(tickRunnable)
+        main.post(tickRunnable)
+    }
+
+    /** 실행 중이거나 대기 중인 주문이 있는지 (메인 스레드에서 부름) */
+    fun isBusy(): Boolean = active != null || queue.isNotEmpty() || isExecuting
+
     fun cancelAll() {
         main.post {
+            queue.forEach { it.onResult?.invoke(false, "자동 입력이 취소되었습니다.") }
             queue.clear()
             if (active != null) {
                 closeEasySaleSilently()
+                active?.onResult?.invoke(false, "자동 입력이 취소되었습니다.")
                 active = null
                 step = Step.IDLE
                 isExecuting = false
@@ -127,13 +154,15 @@ class VoiceOrderRunner(
     fun overlayBannerText(): String {
         val cur = active
         if (cur != null) {
-            return "🎤 음성 주문 자동 입력 중… (${cur.spokenTable()})"
+            val kind = if (cur.tag.isNotEmpty()) "📱 태블릿 주문" else "🎤 음성 주문"
+            return "$kind 자동 입력 중… (${cur.spokenTable()})"
         }
         val first = queue.firstOrNull() ?: return ""
+        val kind = if (first.tag.isNotEmpty()) "📱 태블릿 주문" else "🎤 음성 주문"
         return if (queue.size == 1) {
-            "🎤 음성 주문 대기 1건 (${first.spokenTable()}) · 유휴 시 자동입력"
+            "$kind 대기 1건 (${first.spokenTable()}) · 포스기를 잠시 비워 두면 자동입력"
         } else {
-            "🎤 음성 주문 대기 ${queue.size}건 (${first.spokenTable()} 외) · 유휴 시 자동입력"
+            "$kind 대기 ${queue.size}건 (${first.spokenTable()} 외) · 포스기를 잠시 비워 두면 자동입력"
         }
     }
 
@@ -152,7 +181,9 @@ class VoiceOrderRunner(
 
     fun stop() {
         main.removeCallbacksAndMessages(null)
+        queue.forEach { it.onResult?.invoke(false, "서빙 표시 앱이 멈췄습니다.") }
         queue.clear()
+        active?.onResult?.invoke(false, "서빙 표시 앱이 멈췄습니다.")
         active = null
         step = Step.IDLE
         isExecuting = false
@@ -171,9 +202,13 @@ class VoiceOrderRunner(
             val head = queue.first()
             if (now - head.queuedAt > 5 * 60_000L) {
                 queue.removeFirst()
-                val msg = "${head.spokenTable()} 음성 주문이 5분 이상 대기하여 취소되었습니다."
-                Diag.add("음성주문 만료 취소: ${head.spokenTable()}")
-                announcer.say(msg, mini = false, phones = true, target = "server")
+                Diag.add("자동주문 만료 취소: ${head.spokenTable()}")
+                if (head.onResult != null) {
+                    head.onResult.invoke(false, "포스기가 5분 넘게 바빠서 자동 입력을 못 했습니다.")
+                } else {
+                    val msg = "${head.spokenTable()} 음성 주문이 5분 이상 대기하여 취소되었습니다."
+                    announcer.say(msg, mini = false, phones = true, target = "server")
+                }
                 onVisualChange()
                 return
             }
@@ -255,8 +290,15 @@ class VoiceOrderRunner(
                 stepStartedAt = now
             }
             Step.WAITING_CLOSE -> {
-                if (!isEasySaleOpen() || now - stepStartedAt > 1_800L) {
+                if (order.onResult == null) {
+                    // 음성 주문: 기존 동작 그대로
+                    if (!isEasySaleOpen() || now - stepStartedAt > 1_800L) completeOrder(order)
+                } else if (!isEasySaleOpen()) {
                     completeOrder(order)
+                } else if (now - stepStartedAt > 5_000L) {
+                    // 태블릿 주문: '주문'은 눌렀는데 창이 안 닫힘 → 성공으로 치지 않고 사람 확인 요청.
+                    // 이미 들어갔을 수도 있으니 '수동 입력'이 아니라 '확인'을 부탁하고, 창은 건드리지 않음.
+                    failOrder(order, UNSURE_PREFIX + "주문 버튼은 눌렀지만 포스 주문 창이 닫히지 않았어요.")
                 }
             }
             Step.IDLE -> {}
@@ -312,8 +354,9 @@ class VoiceOrderRunner(
 
     private fun completeOrder(order: Order) {
         lastResultText = "성공: ${order.spokenTable()}"
-        Diag.add("음성주문 자동 입력 성공: ${order.spokenTable()} (" + order.items.joinToString(", ") { "${it.name} ${it.qty}" } + ")")
-        announcer.say("${order.shortTable()} 주문 완료.", mini = false, phones = true, target = "server")
+        Diag.add("자동주문 입력 성공: ${order.spokenTable()} (" + order.items.joinToString(", ") { "${it.name} ${it.qty}" } + ")")
+        if (order.onResult != null) order.onResult.invoke(true, "")
+        else announcer.say("${order.shortTable()} 주문 완료.", mini = false, phones = true, target = "server")
         active = null
         step = Step.IDLE
         pendingTaps.clear()
@@ -326,8 +369,9 @@ class VoiceOrderRunner(
 
     private fun failOrder(order: Order, reason: String) {
         lastResultText = "실패(${order.spokenTable()}): $reason"
-        Diag.add("음성주문 실패(${order.spokenTable()}): $reason")
-        announcer.say("${order.spokenTable()} 자동 주문 실패. $reason", mini = false, phones = true, target = "server")
+        Diag.add("자동주문 실패(${order.spokenTable()}): $reason")
+        if (order.onResult != null) order.onResult.invoke(false, reason)
+        else announcer.say("${order.spokenTable()} 자동 주문 실패. $reason", mini = false, phones = true, target = "server")
         active = null
         step = Step.IDLE
         pendingTaps.clear()

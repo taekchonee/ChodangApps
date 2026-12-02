@@ -435,6 +435,17 @@ class Kitchen(context: Context) {
         return t.table
     }
 
+    // ---------------- 태블릿 메뉴판용 (읽기만) ----------------
+
+    /** 아직 조리 전인 그릇 수 (조리 필요 메뉴만, 취소·서빙완료 제외). cutoff 이전에 생긴 티켓만, exceptTable 은 빼고 셈 */
+    @Synchronized fun pendingBowls(cutoff: Long = Long.MAX_VALUE, exceptTable: String? = null): Int =
+        tickets.filter { it.cooked == 0L && it.voided == 0L && it.served == 0L && it.created <= cutoff && it.table != exceptTable }
+            .sumOf { t -> t.items.entries.filter { forKitchen(it.key) }.sumOf { it.value } }
+
+    /** 이 테이블에 조리 전인 조리 필요 메뉴가 남아 있는지 */
+    @Synchronized fun hasUncooked(table: String): Boolean =
+        tickets.any { it.table == table && it.cooked == 0L && it.voided == 0L && it.served == 0L && needsCooking(it.items) }
+
     @Synchronized fun undo(id: Long) {
         tickets.firstOrNull { it.id == id && it.cooked > 0L }?.let { it.cooked = 0L; save() }
     }

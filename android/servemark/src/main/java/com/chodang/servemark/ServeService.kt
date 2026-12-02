@@ -64,7 +64,15 @@ class ServeService : AccessibilityService() {
         private set
     lateinit var voiceOrder: VoiceOrderRunner
         private set
+    /** 태블릿 메뉴판 주문·슬롯·요청사항 메모 */
+    var tablet: TabletHub? = null
+        private set
     private var kds: KdsServer? = null
+    /** 손님 요청사항 메모 아이콘 (테이블 칸 왼쪽 위, 누르면 내용 창) */
+    private val memoViews = mutableMapOf<String, TextView>()
+    private var memoPopup: View? = null
+    private var memoShownVersion = -1L
+    private var memoShownLayout = ""
     private lateinit var wm: WindowManager
     private var overlay: OverlayView? = null
     private var visibleTables: List<Table> = emptyList()
@@ -104,6 +112,10 @@ class ServeService : AccessibilityService() {
             announcer = announcer,
             onVisualChange = { overlay?.invalidate() }
         )
+        tablet = TabletHub(this, kitchen, announcer, runner = { voiceOrder }, onVisualChange = {
+            overlay?.invalidate()
+            handler.post { updateMemoViews() }
+        })
         kds = KdsServer(this, kitchen, announcer, soup, busy,
             getMenu = { marks.announceMenu },
             setMenu = { on -> marks.announceMenu = on; Diag.add("신규주문 메뉴 읽기: ${if (on) "켬" else "끔"}") },
@@ -125,7 +137,8 @@ class ServeService : AccessibilityService() {
                 marks.ttsRate = clamped
                 Diag.add("공통 음성 속도: ${"%.1f".format(java.util.Locale.US, clamped)}배")
             },
-            voiceOrder = voiceOrder
+            voiceOrder = voiceOrder,
+            tablet = tablet,
         ) { overlay?.invalidate() }.also { it.start() }
         wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         serviceInfo = serviceInfo.apply {
@@ -148,6 +161,8 @@ class ServeService : AccessibilityService() {
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
         if (::voiceOrder.isInitialized) voiceOrder.stop()
+        tablet?.stop()
+        hideMemoViews()
         kds?.stop()
         overlay?.let { runCatching { wm.removeView(it) } }
         overlay = null
@@ -292,6 +307,7 @@ class ServeService : AccessibilityService() {
         if (root == null || !targetVisible) {
             visibleTables = emptyList()
             hideSaleButton()
+            hideMemoViews()
             overlay?.invalidate()
             return
         }
@@ -315,7 +331,118 @@ class ServeService : AccessibilityService() {
         if (visibleTables.size >= 5) {
             updateQueue()
         }
+        updateMemoViews()
         overlay?.invalidate()
+    }
+
+    // ------------------------------------------------------------------
+    // 태블릿 손님 요청사항 메모 (요청이 있는 테이블에만 작은 메모 아이콘, 누르면 내용)
+    // 테이블 화면이 확실할 때(5칸 이상)만 띄우고, 주문 화면 등에서는 숨김
+    // ------------------------------------------------------------------
+
+    private fun updateMemoViews() {
+        val hub = tablet ?: return
+        val memos = hub.memos()
+        val ver = hub.memoVersion()
+        val showable = targetVisible && visibleTables.size >= 5 && !lastWindowClass.endsWith("EasySale")
+        val byLabel = visibleTables.associateBy { it.label }
+        val layoutKey = if (!showable) "" else memos.joinToString("|") { m -> m.table + "@" + (byLabel[m.table]?.bounds?.flattenToString() ?: "-") }
+        if (ver == memoShownVersion && layoutKey == memoShownLayout) return
+        memoShownVersion = ver
+        memoShownLayout = layoutKey
+        val d = resources.displayMetrics.density
+        val want = if (showable) memos.filter { byLabel.containsKey(it.table) }.associateBy { it.table } else emptyMap()
+        // 없어진 메모 아이콘 지우기
+        (memoViews.keys - want.keys).forEach { t -> memoViews.remove(t)?.let { v -> runCatching { wm.removeView(v) } } }
+        want.forEach { (table, memo) ->
+            val cell = byLabel[table]!!.bounds
+            val size = (34 * d).toInt()
+            val v = memoViews[table] ?: TextView(this).apply {
+                text = "📝"
+                textSize = 17f
+                gravity = Gravity.CENTER
+                background = GradientDrawable().apply {
+                    setColor(Color.parseColor("#FFFDE68A"))
+                    cornerRadius = 9 * d
+                    setStroke((1.5f * d).toInt().coerceAtLeast(1), Color.parseColor("#B45309"))
+                }
+                elevation = 3 * d
+                contentDescription = "${table}번 요청사항"
+                setOnClickListener { showMemoPopup(table) }
+            }.also { memoViews[table] = it }
+            val lp = WindowManager.LayoutParams(
+                size, size,
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                PixelFormat.TRANSLUCENT,
+            ).apply { gravity = Gravity.TOP or Gravity.START; x = cell.left + (4 * d).toInt(); y = cell.top + (4 * d).toInt() }
+            v.tag = memo.at
+            runCatching { if (v.parent == null) wm.addView(v, lp) else wm.updateViewLayout(v, lp) }
+        }
+    }
+
+    private fun hideMemoViews() {
+        memoViews.values.forEach { v -> runCatching { wm.removeView(v) } }
+        memoViews.clear()
+        memoShownLayout = ""
+        memoShownVersion = -1L
+        hideMemoPopup()
+    }
+
+    private fun showMemoPopup(table: String) {
+        val memo = tablet?.memos()?.firstOrNull { it.table == table } ?: return
+        hideMemoPopup()
+        val d = resources.displayMetrics.density
+        val box = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setPadding((20 * d).toInt(), (18 * d).toInt(), (20 * d).toInt(), (14 * d).toInt())
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#FFFFFBEB")); cornerRadius = 16 * d
+                setStroke((2 * d).toInt(), Color.parseColor("#B45309"))
+            }
+            elevation = 10 * d
+            addView(TextView(this@ServeService).apply {
+                text = "${table}번 테이블 요청사항"
+                setTextColor(Color.parseColor("#78350F")); textSize = 20f; typeface = Typeface.DEFAULT_BOLD
+            })
+            memo.lines.forEach { line ->
+                addView(TextView(this@ServeService).apply {
+                    text = "• $line"; setTextColor(Color.parseColor("#1F1D1A")); textSize = 19f
+                    setPadding(0, (8 * d).toInt(), 0, 0)
+                })
+            }
+            val row = android.widget.LinearLayout(this@ServeService).apply {
+                orientation = android.widget.LinearLayout.HORIZONTAL
+                setPadding(0, (16 * d).toInt(), 0, 0)
+            }
+            fun btn(label: String, fill: String, onTap: () -> Unit) = TextView(this@ServeService).apply {
+                text = label; setTextColor(Color.WHITE); textSize = 17f; typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
+                setPadding((18 * d).toInt(), (10 * d).toInt(), (18 * d).toInt(), (10 * d).toInt())
+                background = GradientDrawable().apply { setColor(Color.parseColor(fill)); cornerRadius = 10 * d }
+                setOnClickListener { onTap() }
+            }
+            row.addView(btn("확인했어요 (메모 지우기)", "#B45309") {
+                tablet?.ackMemo(table); hideMemoPopup(); memoShownVersion = -1L; updateMemoViews()
+            })
+            row.addView(android.widget.Space(this@ServeService), android.widget.LinearLayout.LayoutParams((10 * d).toInt(), 1))
+            row.addView(btn("닫기", "#57534E") { hideMemoPopup() })
+            addView(row)
+        }
+        val lp = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT,
+        ).apply { gravity = Gravity.CENTER }
+        runCatching { wm.addView(box, lp); memoPopup = box }
+        // 15초 뒤 저절로 닫힘 (포스기 화면을 오래 가리지 않게)
+        handler.postDelayed({ if (memoPopup === box) hideMemoPopup() }, 15_000L)
+    }
+
+    private fun hideMemoPopup() {
+        memoPopup?.let { runCatching { wm.removeView(it) } }
+        memoPopup = null
     }
 
     // ------------------------------------------------------------------
@@ -393,6 +520,7 @@ class ServeService : AccessibilityService() {
         }
         marks.remove(table)
         marks.forgetOrder(table)
+        tablet?.tableCleared(table)
     }
 
     private fun ago(at: Long, t: Long) = if (t == 0L) "없음" else "${(at - t) / 1000}초 전"

@@ -53,6 +53,7 @@ class KdsServer(
     private val getTtsRate: () -> Float = { 1.2f },
     private val setTtsRate: (Float) -> Unit = {},
     private val voiceOrder: VoiceOrderRunner? = null,
+    private val tablet: TabletHub? = null,
     private val onChange: () -> Unit
 ) {
 
@@ -201,6 +202,7 @@ class KdsServer(
             .put("tofuTemp", if (tofuValid) dashTofuTemp else "")
             .put("tofuUpdatedAt", if (tofuValid) dashTofuAt else 0L)
             .put("cooker", soup.cookerStatus().ifEmpty { dashCookerStatus }))
+        tablet?.let { obj.put("tabletAlerts", it.alertsJson()) }
         return obj.toString()
     }
 
@@ -615,6 +617,77 @@ class KdsServer(
             method == "POST" && path == "/api/voice_order/cancel" -> {
                 voiceOrder?.cancelAll()
                 send(sock, 200, "application/json; charset=utf-8", "{\"ok\":true}".toByteArray())
+            }
+            method == "GET" && (path == "/tablet" || path == "/tablet.html") -> {
+                RemoteConfig.refreshIfDue()
+                send(sock, 200, "text/html; charset=utf-8", RemoteConfig.tabletHtml())
+            }
+            path.startsWith("/api/tablet/") -> handleTablet(sock, bis, method, path, contentLength) { q(it) }
+            method == "GET" && path.startsWith("/tablet-assets/") -> {
+                // 메뉴 사진·매실청 GIF 등 (config/tablet-assets/ 가 앱 안에 들어감). 파일 이름만 허용
+                val name = path.removePrefix("/tablet-assets/")
+                val type = when (name.substringAfterLast('.', "").lowercase()) {
+                    "jpg", "jpeg" -> "image/jpeg"; "png" -> "image/png"; "gif" -> "image/gif"
+                    "webp" -> "image/webp"; "svg" -> "image/svg+xml"; "mp4" -> "video/mp4"; else -> ""
+                }
+                val bytes = if (type.isNotEmpty() && Regex("^[A-Za-z0-9_.-]{1,80}$").matches(name) && !name.contains(".."))
+                    runCatching { app.assets.open("tablet-assets/$name").use { it.readBytes() } }.getOrNull() else null
+                if (bytes != null) send(sock, 200, type, bytes) else send(sock, 404, "text/plain", "not found".toByteArray())
+            }
+            else -> send(sock, 404, "text/plain", "not found".toByteArray())
+        }
+    }
+
+    /**
+     * 태블릿 메뉴판 API (매장 와이파이 안에서만).
+     * 본문은 text/plain 으로 받음(브라우저 사전 확인 요청 없이 보내도록).
+     */
+    private fun handleTablet(sock: Socket, bis: BufferedInputStream, method: String, path: String, len: Int, q: (String) -> String?) {
+        val json = "application/json; charset=utf-8"
+        val hub = tablet
+        if (hub == null) {
+            send(sock, 200, json, "{\"ok\":false,\"error\":\"태블릿 기능 준비 중\"}".toByteArray())
+            return
+        }
+        fun body(): String = if (len in 1..65_536) readExactBytes(bis, len)?.toString(Charsets.UTF_8).orEmpty() else ""
+        fun ok(o: Any) = send(sock, 200, json, o.toString().toByteArray())
+        val device = q("device").orEmpty().take(64)
+        val slot = q("slot")?.toIntOrNull() ?: 0
+        when {
+            method == "GET" && path == "/api/tablet/menu" -> send(sock, 200, json, RemoteConfig.tabletMenuJson())
+            method == "GET" && path == "/api/tablet/boot" -> {
+                RemoteConfig.refreshIfDue()
+                ok(org.json.JSONObject().put("ok", true).put("now", System.currentTimeMillis())
+                    .put("slots", hub.slotsJson(device)).put("soldOut", hub.soldOutJson()).put("rank", hub.weeklyRank())
+                    .put("settings", hub.publicSettings()).put("wait", hub.waitJson())
+                    .put("menuHash", RemoteConfig.tabletMenuJson().contentHashCode())
+                    .put("htmlHash", RemoteConfig.tabletHtml().contentHashCode()))
+            }
+            method == "POST" && path == "/api/tablet/claim" -> {
+                val (claimed, e) = hub.claim(slot, device)
+                ok(org.json.JSONObject().put("ok", claimed).put("error", e).put("slots", hub.slotsJson(device)))
+            }
+            method == "POST" && path == "/api/tablet/heartbeat" ->
+                ok(org.json.JSONObject().put("ok", hub.heartbeat(slot, device)).put("soldOut", hub.soldOutJson())
+                    .put("wait", hub.waitJson()).put("settings", hub.publicSettings())
+                    .put("htmlHash", RemoteConfig.tabletHtml().contentHashCode())
+                    .put("menuHash", RemoteConfig.tabletMenuJson().contentHashCode()))
+            method == "POST" && path == "/api/tablet/order" -> ok(hub.submit(body()))
+            method == "GET" && path == "/api/tablet/order" -> ok(hub.status(q("id").orEmpty()))
+            method == "GET" && path == "/api/tablet/wait" -> ok(hub.waitJson())
+            // ---- 사장님 앱 '태블릿메뉴판 관리' ----
+            method == "GET" && path == "/api/tablet/admin" -> ok(hub.adminJson().put("menu", org.json.JSONObject(String(RemoteConfig.tabletMenuJson(), Charsets.UTF_8))))
+            method == "POST" && path == "/api/tablet/admin/soldout" -> {
+                hub.setSoldOut(q("name").orEmpty().take(30), q("on") == "1")
+                ok(hub.adminJson())
+            }
+            method == "POST" && path == "/api/tablet/admin/release" -> {
+                hub.release(slot)
+                ok(hub.adminJson())
+            }
+            method == "POST" && path == "/api/tablet/admin/settings" -> {
+                val saved = hub.saveSettings(body())
+                ok(hub.adminJson().put("saved", saved))
             }
             else -> send(sock, 404, "text/plain", "not found".toByteArray())
         }

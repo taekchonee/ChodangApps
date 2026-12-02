@@ -386,6 +386,7 @@ input[type=range]{
     <button class="seg-btn" data-tab="recipes" role="tab">레시피</button>
     <button class="seg-btn" data-tab="say" role="tab">직접 방송</button>
     <button class="seg-btn hidden" data-tab="balju" id="tabBaljuBtn" role="tab">발주</button>
+    <button class="seg-btn hidden" data-tab="tablet" id="tabTabletBtn" role="tab">태블릿</button>
   </div>
 </div>
 
@@ -471,6 +472,47 @@ input[type=range]{
       <button class="btn btn-outline" id="baljuPassBtn" style="flex:1">패스</button>
       <button class="btn btn-primary" id="baljuOrderBtn" style="flex:2">품목을 골라 주세요</button>
     </div>
+  </div>
+</section>
+
+<!-- 5. 태블릿메뉴판 관리 (사장님 전용) -->
+<section id="sec-tablet" class="page hidden">
+  <div id="tabletAlerts"></div>
+  <div class="card">
+    <div class="card-head">
+      <h2 class="card-title" style="font-size:16.5px">품절 관리</h2>
+      <button class="btn btn-tonal btn-sm" id="tabletReloadBtn">새로고침</button>
+    </div>
+    <p class="card-sub" style="margin:4px 0 8px">켜면 손님 태블릿에 "오늘 준비한 수량이 다 떨어졌어요"로 바로 바뀌어요.</p>
+    <div id="tabletSoldOut"></div>
+  </div>
+  <div class="card">
+    <h2 class="card-title" style="font-size:16.5px">태블릿 1~8호</h2>
+    <p class="card-sub" style="margin:4px 0 8px">고장·초기화한 태블릿은 '해제'를 누르면 그 번호를 다른 태블릿이 쓸 수 있어요.</p>
+    <div id="tabletSlots"></div>
+  </div>
+  <div class="card">
+    <h2 class="card-title" style="font-size:16.5px">예약 안내 · 화면 문구</h2>
+    <label class="field-label" for="tbPhone">예약 전용 전화번호 (세컨드 폰)</label>
+    <input class="field" id="tbPhone" inputmode="tel" placeholder="010-0000-0000">
+    <label class="field-label" for="tbNaver">네이버 예약 주소</label>
+    <input class="field" id="tbNaver" inputmode="url" placeholder="https://booking.naver.com/…">
+    <label class="field-label" for="tbSide">오늘의 반찬 (쉼표로 구분, 지금은 저장만)</label>
+    <input class="field" id="tbSide" placeholder="콩나물, 어묵볶음, 깍두기">
+    <label class="field-label" for="tbDelay">지연 안내를 띄울 예상 대기 (분)</label>
+    <input class="field" id="tbDelay" inputmode="numeric" placeholder="20">
+    <button class="btn btn-primary btn-full" id="tbSaveBtn" style="margin-top:14px">저장</button>
+  </div>
+  <div class="card">
+    <h2 class="card-title" style="font-size:16.5px">Q&amp;A 문구</h2>
+    <p class="card-sub" style="margin:4px 0 8px">비워 두면 기본 문구를 써요. '초안' 표시는 AI가 쓴 문구라 확인이 필요해요.</p>
+    <div id="tabletQna"></div>
+    <button class="btn btn-primary btn-full" id="tbQnaSaveBtn" style="margin-top:12px">Q&amp;A 저장</button>
+  </div>
+  <div class="card">
+    <h2 class="card-title" style="font-size:16.5px">최근 태블릿 주문</h2>
+    <p class="card-sub" id="tabletMpb" style="margin:4px 0 8px"></p>
+    <div id="tabletRecent"></div>
   </div>
 </section>
 
@@ -652,12 +694,13 @@ input[type=range]{
 
   /* ---------------- 탭 전환 & ownerMode 동기화 ---------------- */
   function switchTab(tab, forceBaljuRefresh = false) {
-    if (tab === 'balju' && !state.ownerMode) tab = 'kitchen';
+    if ((tab === 'balju' || tab === 'tablet') && !state.ownerMode) tab = 'kitchen';
     state.tab = tab;
     document.querySelectorAll('#mainTabs .seg-btn').forEach((b) => {
       b.classList.toggle('active', b.dataset.tab === tab);
     });
-    ['kitchen', 'recipes', 'say', 'balju'].forEach((t) => {
+    if (tab === 'tablet') loadTabletAdmin();
+    ['kitchen', 'recipes', 'say', 'balju', 'tablet'].forEach((t) => {
       $('sec-' + t).classList.toggle('hidden', t !== tab);
     });
     if (tab === 'kitchen') pollKitchen(true);
@@ -687,7 +730,8 @@ input[type=range]{
     if (s.activeBase !== undefined) state.activeBase = s.activeBase || (isHttpOrigin ? location.origin : '');
 
     $('tabBaljuBtn').classList.toggle('hidden', !state.ownerMode);
-    if (!state.ownerMode && state.tab === 'balju') {
+    $('tabTabletBtn').classList.toggle('hidden', !state.ownerMode);
+    if (!state.ownerMode && (state.tab === 'balju' || state.tab === 'tablet')) {
       switchTab('kitchen');
     }
     if (state.tab === 'kitchen' && (prevConn !== state.connected || prevBase !== state.activeBase)) {
@@ -697,6 +741,105 @@ input[type=range]{
       fetchRecipes();
     }
   }
+
+  /* ---------------- 5. 태블릿메뉴판 관리 (사장님 전용) ---------------- */
+  // 포스기 서빙 표시 앱의 /api/tablet/admin* 를 씁니다. 본문은 text/plain 으로 보내 사전 확인 요청 없이 전달.
+  async function apiPostText(path, text) {
+    const base = apiBase();
+    if (!isHttpOrigin && !base) throw new Error('포스기 미연결');
+    const ctrl = new AbortController();
+    const tid = setTimeout(() => ctrl.abort(), 6000);
+    try {
+      const res = await fetch(base + path, { method: 'POST', body: text, cache: 'no-store', signal: ctrl.signal });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      return await res.json();
+    } finally { clearTimeout(tid); }
+  }
+  const tb = { data: null, busy: false };
+  function tbTime(t) { if (!t) return '-'; const d = new Date(t); return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; }
+  async function loadTabletAdmin() {
+    if (!state.ownerMode) return;
+    try {
+      tb.data = await apiFetch('/api/tablet/admin');
+      renderTabletAdmin();
+    } catch (e) {
+      $('tabletSoldOut').innerHTML = `<p class="card-sub">포스기 서빙 표시 앱과 연결되지 않았어요 (${esc(e.message || '')}). 매장 와이파이인지, 서빙 표시 앱이 최신인지 확인해 주세요.</p>`;
+    }
+  }
+  function renderTabletAdmin() {
+    const d = tb.data; if (!d) return;
+    const menu = d.menu || { items: [] };
+    const so = new Set(d.soldOut || []);
+    // 비상 알림
+    $('tabletAlerts').innerHTML = (d.alerts || []).map(a =>
+      `<div class="card" style="border:2px solid var(--danger)"><span class="badge ${a.level === 'fail' ? 'badge-danger' : 'badge-warn'}">${a.level === 'fail' ? '수동 입력 필요' : '확인 필요'}</span>
+       <p style="margin:8px 0 0;font-size:14.5px;line-height:1.5">${esc(a.text)}</p><p class="card-sub" style="margin-top:4px">${tbTime(a.at)}</p></div>`).join('');
+    // 품절 (손두부김치를 맨 위로)
+    const items = (menu.items || []).filter(i => i.cat !== 'extra').slice().sort((a, b) => (b.id === 'sondubu') - (a.id === 'sondubu'));
+    $('tabletSoldOut').innerHTML = items.map(i => `
+      <div class="switch-row"><span style="font-size:15px;font-weight:${so.has(i.name) ? 800 : 500};color:${so.has(i.name) ? 'var(--danger-text)' : 'inherit'}">${esc(i.name)}${so.has(i.name) ? ' · 품절' : ''}</span>
+      <label class="toggle"><input type="checkbox" data-so="${esc(i.name)}" ${so.has(i.name) ? 'checked' : ''}><span class="toggle-track"></span></label></div>`).join('');
+    // 슬롯
+    $('tabletSlots').innerHTML = (d.slots || []).map(s => `
+      <div class="switch-row" style="border-bottom:1px solid var(--line, #eee);padding:8px 0">
+        <span style="font-size:14.5px"><b>${s.no}호</b> · ${s.taken ? (s.online ? '<span class="badge badge-primary">연결됨</span>' : '<span class="badge badge-subtle">꺼짐</span>') + ` <span style="color:var(--text-3);font-size:12px">기기 ${esc(s.device)} · 마지막 ${tbTime(s.lastSeen)}</span>` : '<span style="color:var(--text-3)">비어 있음</span>'}</span>
+        ${s.taken ? `<button class="btn btn-danger-soft btn-sm" data-release="${s.no}" style="min-height:40px">해제</button>` : ''}
+      </div>`).join('');
+    // 설정
+    const st = d.settings || {};
+    $('tbPhone').value = st.reservePhone || '';
+    $('tbNaver').value = st.naverUrl || '';
+    $('tbSide').value = (st.todaySideDishes || []).join(', ');
+    $('tbDelay').value = st.delayNoticeMin || '';
+    // Q&A
+    const ov = st.qna || {};
+    $('tabletQna').innerHTML = (menu.qna || []).map(q => `
+      <label class="field-label">${esc(q.q)} ${q.draft ? '<span class="badge badge-warn-soft">초안</span>' : ''}</label>
+      <textarea class="field" rows="3" data-qna="${esc(q.id)}" placeholder="${esc(q.a)}">${esc(ov[q.id] || '')}</textarea>`).join('');
+    // 최근 주문
+    $('tabletMpb').textContent = `그릇당 평균 조리 시간(학습값): 약 ${d.minPerBowl}분`;
+    const label = { PENDING: '대기', PROCESSING: '입력 중', COMPLETED: '포스기 입력됨', FAILED: '실패' };
+    $('tabletRecent').innerHTML = (d.recent || []).length ? d.recent.map(o => `
+      <div style="padding:8px 0;border-bottom:1px solid var(--line, #eee);font-size:14px;line-height:1.5">
+        <b>${esc(o.table)}번</b> · ${o.slot}호 · ${tbTime(o.at)} · <span class="badge ${o.status === 'FAILED' ? 'badge-danger' : o.status === 'COMPLETED' ? 'badge-primary' : 'badge-subtle'}">${label[o.status] || esc(o.status)}</span>
+        <div style="color:var(--text-2)">${(o.lines || []).map(l => esc(l.name) + ' ' + l.qty).join(', ')}${(o.requests || []).length ? ' / 요청: ' + o.requests.map(esc).join(', ') : ''}</div>
+        ${o.reason ? `<div style="color:var(--danger-text);font-size:12.5px">${esc(o.reason)}</div>` : ''}
+      </div>`).join('') : '<p class="card-sub">아직 태블릿 주문이 없어요.</p>';
+  }
+  $('sec-tablet').addEventListener('change', async (e) => {
+    const cb = e.target.closest('input[data-so]'); if (!cb) return;
+    try {
+      await apiFetch(`/api/tablet/admin/soldout?name=${encodeURIComponent(cb.dataset.so)}&on=${cb.checked ? 1 : 0}`, 'POST');
+      toast(`${cb.dataset.so} ${cb.checked ? '품절로 바꿨어요' : '다시 팔아요'}`);
+      loadTabletAdmin();
+    } catch (err) { cb.checked = !cb.checked; toast('저장하지 못했어요. 포스기 연결을 확인해 주세요'); }
+  });
+  $('sec-tablet').addEventListener('click', (e) => {
+    const r = e.target.closest('[data-release]'); if (!r) return;
+    const no = r.dataset.release;
+    openConfirm(`${no}호 해제`, `${no}호 태블릿 등록을 풀까요?\n그 태블릿은 직원 화면에서 번호를 다시 골라야 해요.`, '해제', async () => {
+      try { await apiFetch(`/api/tablet/admin/release?slot=${no}`, 'POST'); toast(`${no}호를 해제했어요`); loadTabletAdmin(); }
+      catch (err) { toast('해제하지 못했어요'); }
+    }, true);
+  });
+  $('tabletReloadBtn').addEventListener('click', loadTabletAdmin);
+  $('tbSaveBtn').addEventListener('click', async () => {
+    const delay = parseInt($('tbDelay').value, 10);
+    const body = {
+      reservePhone: $('tbPhone').value.trim(),
+      naverUrl: $('tbNaver').value.trim(),
+      todaySideDishes: $('tbSide').value.split(',').map(s => s.trim()).filter(Boolean),
+    };
+    if (delay > 0) body.delayNoticeMin = delay;
+    try { await apiPostText('/api/tablet/admin/settings', JSON.stringify(body)); toast('저장했어요. 태블릿에 1분 안에 반영돼요'); loadTabletAdmin(); }
+    catch (err) { toast('저장하지 못했어요'); }
+  });
+  $('tbQnaSaveBtn').addEventListener('click', async () => {
+    const qna = {};
+    document.querySelectorAll('#tabletQna textarea[data-qna]').forEach(t => { const v = t.value.trim(); if (v) qna[t.dataset.qna] = v; });
+    try { await apiPostText('/api/tablet/admin/settings', JSON.stringify({ qna })); toast('Q&A 문구를 저장했어요'); loadTabletAdmin(); }
+    catch (err) { toast('저장하지 못했어요'); }
+  });
 
   window.__onNativeState = (s) => applyNativeState(s);
   window.__openTab = (tab, force) => switchTab(tab, !!force);

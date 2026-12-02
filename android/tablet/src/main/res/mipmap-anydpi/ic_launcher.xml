@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- API 24-25 용: 갈색 둥근 판 위 메뉴판 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#7A4B2A"
+        android:pathData="M24,6 H84 A18,18 0 0,1 102,24 V84 A18,18 0 0,1 84,102 H24 A18,18 0 0,1 6,84 V24 A18,18 0 0,1 24,6 Z" />
+    <path
+        android:fillColor="#FAF7F2"
+        android:pathData="M38,24h32a5,5 0,0 1,5 5v50a5,5 0,0 1,-5 5h-32a5,5 0,0 1,-5 -5v-50a5,5 0,0 1,5 -5z" />
+    <path
+        android:fillColor="#7A4B2A"
+        android:pathData="M42,36h24v4h-24z M42,47h24v4h-24z M42,58h16v4h-16z" />
+    <path
+        android:fillColor="#B83B2A"
+        android:pathData="M62,70m-5,0a5,5 0,1 1,10 0a5,5 0,1 1,-10 0" />
+</vector>

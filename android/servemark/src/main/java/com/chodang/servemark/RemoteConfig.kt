@@ -54,6 +54,8 @@ object RemoteConfig {
     @Volatile private var html: ByteArray? = null
     @Volatile private var staff: ByteArray? = null
     @Volatile private var recipes: ByteArray? = null
+    @Volatile private var tablet: ByteArray? = null
+    @Volatile private var tabletMenu: ByteArray? = null
     @Volatile private var lastTry = 0L
     private lateinit var dir: File
     private lateinit var app: Context
@@ -68,6 +70,8 @@ object RemoteConfig {
         File(dir, "kds.html").takeIf { it.exists() }?.let { html = it.readBytes() }
         File(dir, "staff.html").takeIf { it.exists() }?.let { staff = it.readBytes() }
         File(dir, "recipes.json").takeIf { it.exists() }?.let { recipes = it.readBytes() }
+        File(dir, "tablet.html").takeIf { it.exists() }?.let { tablet = it.readBytes() }
+        File(dir, "tablet-menu.json").takeIf { it.exists() }?.let { tabletMenu = it.readBytes() }
         refreshIfDue()
     }
 
@@ -83,6 +87,16 @@ object RemoteConfig {
     fun recipesJson(): ByteArray = recipes ?: runCatching {
         app.assets.open("recipes.json").use { it.readBytes() }
     }.getOrElse { "{\"recipes\":[]}".toByteArray() }
+
+    /** 태블릿 메뉴판 화면 HTML (받은 것 → 앱 기본값) */
+    fun tabletHtml(): ByteArray = tablet ?: runCatching {
+        app.assets.open("tablet.html").use { it.readBytes() }
+    }.getOrElse { "<!doctype html><html lang=ko><head><meta charset=utf-8></head><body>tablet.html 없음</body></html>".toByteArray() }
+
+    /** 태블릿 메뉴·가격·문구 (받은 것 → 앱 기본값) */
+    fun tabletMenuJson(): ByteArray = tabletMenu ?: runCatching {
+        app.assets.open("tablet-menu.json").use { it.readBytes() }
+    }.getOrElse { "{\"categories\":[],\"items\":[]}".toByteArray() }
 
     /** 주방 화면에 넘길 설정 */
     fun forKds(): JSONObject = JSONObject().put("amber", amberSec).put("red", redSec)
@@ -113,6 +127,14 @@ object RemoteConfig {
             runCatching {
                 val rc = Updater.get(Updater.BASE + "recipes.json?t=" + System.currentTimeMillis())
                 if (String(rc, Charsets.UTF_8).contains("\"recipes\"")) { File(dir, "recipes.json").writeBytes(rc); recipes = rc }
+            }
+            runCatching {
+                val th = Updater.get(Updater.BASE + "tablet.html?t=" + System.currentTimeMillis())
+                if (String(th, Charsets.UTF_8).contains("</html>")) { File(dir, "tablet.html").writeBytes(th); tablet = th }
+            }
+            runCatching {
+                val tm = Updater.get(Updater.BASE + "tablet-menu.json?t=" + System.currentTimeMillis())
+                if (String(tm, Charsets.UTF_8).contains("\"items\"")) { File(dir, "tablet-menu.json").writeBytes(tm); tabletMenu = tm }
             }
         }
     }
