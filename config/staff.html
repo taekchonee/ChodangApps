@@ -493,7 +493,7 @@ input[type=range]{
   </div>
   <div class="card">
     <h2 class="card-title" style="font-size:16.5px">예약 안내 · 화면 문구</h2>
-    <label class="field-label" for="tbPhone">예약 전용 전화번호 (세컨드 폰)</label>
+    <label class="field-label" for="tbPhone">예약 전화번호 (손님 태블릿에 보이는 번호)</label>
     <input class="field" id="tbPhone" inputmode="tel" placeholder="010-0000-0000">
     <label class="field-label" for="tbNaver">네이버 예약 주소</label>
     <input class="field" id="tbNaver" inputmode="url" placeholder="https://booking.naver.com/…">
@@ -502,6 +502,22 @@ input[type=range]{
     <label class="field-label" for="tbDelay">지연 안내를 띄울 예상 대기 (분)</label>
     <input class="field" id="tbDelay" inputmode="numeric" placeholder="20">
     <button class="btn btn-primary btn-full" id="tbSaveBtn" style="margin-top:14px">저장</button>
+  </div>
+  <div class="card" id="rvCard">
+    <div class="switch-row">
+      <h2 class="card-title" style="font-size:16.5px;margin:0">예약문자 자동답장</h2>
+      <label class="toggle"><input type="checkbox" id="rvOn"><span class="toggle-track"></span></label>
+    </div>
+    <p class="card-sub" id="rvStatus" style="margin:4px 0 10px"></p>
+    <label class="field-label">답장할 번호 (이 번호로 온 문자에만, 이 번호로 답장)</label>
+    <div id="rvSims"></div>
+    <label class="field-label" for="rvKw">이 단어가 있을 때만 답장 (쉼표로 구분)</label>
+    <input class="field" id="rvKw" placeholder="예약, 초당예반">
+    <button class="btn btn-tonal btn-full" id="rvSaveBtn" style="margin-top:10px">저장</button>
+    <label class="field-label">손님이 받을 문자 (링크는 위 네이버 예약 주소)</label>
+    <div id="rvPreview" style="background:var(--primary-soft, #E8F3E6);border-radius:12px;padding:10px 12px;font-size:14px;line-height:1.55;white-space:pre-wrap"></div>
+    <p class="card-sub" style="margin:10px 0 4px">같은 번호엔 하루 1번 · 하루 60건까지 · 휴대폰 번호에만</p>
+    <div id="rvLog" style="font-size:12.5px;color:var(--text-2);line-height:1.6"></div>
   </div>
   <div class="card">
     <h2 class="card-title" style="font-size:16.5px">Q&amp;A 문구</h2>
@@ -699,7 +715,7 @@ input[type=range]{
     document.querySelectorAll('#mainTabs .seg-btn').forEach((b) => {
       b.classList.toggle('active', b.dataset.tab === tab);
     });
-    if (tab === 'tablet') loadTabletAdmin();
+    if (tab === 'tablet') { loadTabletAdmin(); try { rvLoad(); } catch (e) {} }
     ['kitchen', 'recipes', 'say', 'balju', 'tablet'].forEach((t) => {
       $('sec-' + t).classList.toggle('hidden', t !== tab);
     });
@@ -833,6 +849,46 @@ input[type=range]{
     if (delay > 0) body.delayNoticeMin = delay;
     try { await apiPostText('/api/tablet/admin/settings', JSON.stringify(body)); toast('저장했어요. 태블릿에 1분 안에 반영돼요'); loadTabletAdmin(); }
     catch (err) { toast('저장하지 못했어요'); }
+    rvSave({ naverUrl: body.naverUrl });   // 자동답장 링크도 같은 주소로
+  });
+
+  // ---- 예약문자 자동답장 (이 휴대폰 안에서 동작, 포스기와 무관) ----
+  const rv = { d: null };
+  function rvBridge() { return (window.StaffBridge && window.StaffBridge.reserveGet) ? window.StaffBridge : null; }
+  function rvRender() {
+    const d = rv.d; const card = $('rvCard');
+    if (!rvBridge() || !d || d.enabled === undefined) { card.classList.add('hidden'); return; }
+    card.classList.remove('hidden');
+    $('rvOn').checked = !!d.enabled;
+    const st = $('rvStatus');
+    if (d.enabled && !d.permsOk) { st.textContent = '⚠ 문자 권한이 꺼져 있어 답장을 못 보내요. 껐다 켜 주세요'; st.style.color = 'var(--danger-text)'; }
+    else if (d.enabled) { st.textContent = `켜짐 · 오늘 ${d.today}건 답장`; st.style.color = 'var(--primary-text, #2F7D3A)'; }
+    else { st.textContent = '꺼짐 · 문자가 나가지 않아요'; st.style.color = ''; }
+    const sims = d.sims || [];
+    $('rvSims').innerHTML = sims.length ? sims.map(s => `
+      <label class="switch-row" style="border:${s.id === d.subId ? '2px solid var(--primary, #2F7D3A)' : '1px solid var(--line, #ddd)'};border-radius:10px;padding:10px 12px;margin-bottom:6px;justify-content:flex-start;gap:10px">
+        <input type="radio" name="rvSim" value="${s.id}" ${s.id === d.subId ? 'checked' : ''}> <span style="font-size:15px">${esc(s.label)}</span></label>`).join('')
+      : `<p class="card-sub">${d.permsOk ? '이 휴대폰에서 SIM 을 찾지 못했어요.' : 'SIM 목록을 보려면 스위치를 켜서 문자·전화 권한을 허용해 주세요.'}</p>`;
+    $('rvKw').value = d.keywords || '';
+    $('rvPreview').textContent = d.preview || '';
+    $('rvLog').innerHTML = (d.log || []).slice(0, 6).map(esc).join('<br>') || '아직 기록이 없어요';
+  }
+  function rvLoad() { const b = rvBridge(); if (!b || !state.ownerMode) { rvRender(); return; } try { rv.d = JSON.parse(b.reserveGet()); } catch (e) { rv.d = null; } rvRender(); }
+  function rvSave(o) { const b = rvBridge(); if (!b || !state.ownerMode) return; try { rv.d = JSON.parse(b.reserveSave(JSON.stringify(o))); } catch (e) {} rvRender(); }
+  window.__onReservePerm = () => { rvLoad(); if (rv.d && rv.d.permsOk) toast('권한을 허용했어요. 답장할 번호를 고르고 다시 켜 주세요'); };
+  $('rvSims').addEventListener('change', (e) => { const r = e.target.closest('input[name=rvSim]'); if (r) { rvSave({ subId: Number(r.value) }); toast('답장할 번호를 바꿨어요'); } });
+  $('rvSaveBtn').addEventListener('click', () => { rvSave({ keywords: $('rvKw').value }); toast('저장했어요'); });
+  $('rvOn').addEventListener('change', (e) => {
+    const b = rvBridge(); if (!b) return;
+    if (!e.target.checked) { b.reserveSetEnabled(false); rvLoad(); toast('자동답장을 껐어요'); return; }
+    e.target.checked = false;
+    const sim = (rv.d && rv.d.sims || []).find(s => s.id === rv.d.subId);
+    openConfirm('자동답장을 켤까요?', `이제부터 ${sim ? sim.label + ' 로' : ''} 들어온 '${(rv.d && rv.d.keywords) || '예약'}' 문자에 아래 내용으로 실제 문자가 나가요.\n\n${(rv.d && rv.d.preview) || ''}`, '켜기', () => {
+      const res = b.reserveSetEnabled(true);
+      if (res === 'OK') toast('자동답장을 켰어요');
+      else if (res !== 'PERM') toast(res);
+      rvLoad();
+    });
   });
   $('tbQnaSaveBtn').addEventListener('click', async () => {
     const qna = {};

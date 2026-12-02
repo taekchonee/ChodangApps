@@ -42,6 +42,7 @@ class StaffBridge(
         private const val ACTION_SENT = "com.chodang.staff.BALJU_SMS_SENT"
         const val REQ_SMS_PERM = 7201
         const val REQ_CONTACT = 7202
+        const val REQ_RESERVE_PERM = 7203
     }
 
     private val main = Handler(Looper.getMainLooper())
@@ -224,6 +225,43 @@ class StaffBridge(
     @JavascriptInterface
     fun openSettings() {
         main.post { onOpenSettings() }
+    }
+
+    // ---------------- 예약 문의 자동 답장 (ownerMode 전용) ----------------
+
+    @JavascriptInterface
+    fun reserveGet(): String {
+        if (!prefs.ownerMode) return "{}"
+        return com.chodang.staff.reserve.ReserveRules(act).toJson(act).toString()
+    }
+
+    /** 켜기 외의 설정 저장: {subId, naverUrl, template, keywords} */
+    @JavascriptInterface
+    fun reserveSave(json: String): String {
+        if (!prefs.ownerMode) return "{}"
+        val o = runCatching { JSONObject(json) }.getOrNull() ?: return "{}"
+        val r = com.chodang.staff.reserve.ReserveRules(act)
+        if (o.has("subId")) r.subId = o.optInt("subId", -1)
+        if (o.has("naverUrl")) r.naverUrl = o.optString("naverUrl")
+        if (o.has("template")) r.template = o.optString("template")
+        if (o.has("keywords")) r.keywords = o.optString("keywords").split(",").map { it.trim() }.filter { it.isNotEmpty() }
+        return r.toJson(act).toString()
+    }
+
+    /** 켜기/끄기. 켤 때 조건이 안 되면 이유를 돌려줌 ("PERM" 이면 권한 창을 띄운 것) */
+    @JavascriptInterface
+    fun reserveSetEnabled(on: Boolean): String {
+        if (!prefs.ownerMode) return "사장님 모드에서만 켤 수 있어요."
+        val r = com.chodang.staff.reserve.ReserveRules(act)
+        if (!on) { r.enabled = false; return "OK" }
+        if (!com.chodang.staff.reserve.ReserveRules.permsOk(act)) {
+            main.post { act.requestPermissions(com.chodang.staff.reserve.ReserveRules.PERMS, REQ_RESERVE_PERM) }
+            return "PERM"
+        }
+        if (r.subId < 0) return "답장할 번호(SIM)를 먼저 골라 주세요."
+        if (r.naverUrl.isBlank() && r.template.contains("{url}")) return "네이버 예약 링크를 먼저 넣어 주세요."
+        r.enabled = true
+        return "OK"
     }
 
     // ---------------- 내장 발주에이전트 (ownerMode 전용) ----------------

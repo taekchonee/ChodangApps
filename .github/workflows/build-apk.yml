@@ -40,9 +40,8 @@ jobs:
           cp android/kds/build/outputs/apk/release/kds-release.apk kitchen.apk
           cp android/staff/build/outputs/apk/release/staff-release.apk staff-alert.apk
           cp android/tablet/build/outputs/apk/release/tablet-release.apk tablet-menu.apk
-          cp android/reserve/build/outputs/apk/release/reserve-release.apk reserve-reply.apk
           c() { echo $((100 + $(git rev-list --count HEAD -- "android/$1"))); }
-          echo "{\"led-sign\": $(c app), \"serve-mark\": $(c servemark), \"kitchen\": $(c kds), \"staff-alert\": $(c staff), \"tablet-menu\": $(c tablet), \"reserve-reply\": $(c reserve)}" > version.json
+          echo "{\"led-sign\": $(c app), \"serve-mark\": $(c servemark), \"kitchen\": $(c kds), \"staff-alert\": $(c staff), \"tablet-menu\": $(c tablet)}" > version.json
           cat version.json
           cp config/settings.json settings.json
           cp config/kds.html kds.html
@@ -59,7 +58,6 @@ jobs:
             kitchen.apk
             staff-alert.apk
             tablet-menu.apk
-            reserve-reply.apk
 
       - name: 다운로드용 릴리스에 올리기
         env:
@@ -71,4 +69,4 @@ jobs:
               --title "LED 간판 앱 (최신)" \
               --notes "포스기에서 led-sign.apk 를 내려받아 설치하세요."
           fi
-          gh release upload "$TAG" led-sign.apk serve-mark.apk kitchen.apk staff-alert.apk tablet-menu.apk reserve-reply.apk version.json settings.json kds.html tablet.html tablet-menu.json --clobber
+          gh release upload "$TAG" led-sign.apk serve-mark.apk kitchen.apk staff-alert.apk tablet-menu.apk version.json settings.json kds.html tablet.html tablet-menu.json --clobber

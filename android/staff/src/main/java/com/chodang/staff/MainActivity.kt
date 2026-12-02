@@ -320,6 +320,9 @@ class MainActivity : Activity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == StaffBridge.REQ_RESERVE_PERM && ::webView.isInitialized) {
+            webView.evaluateJavascript("window.__onReservePerm && window.__onReservePerm()", null)
+        }
         if (requestCode == 202) {
             val granted = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
             if (granted) {

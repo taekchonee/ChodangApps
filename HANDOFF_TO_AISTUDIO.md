@@ -1,4 +1,4 @@
-﻿# 인수인계 — 초당예반 태블릿주문 (Google AI Studio / 다른 AI 도구로 넘길 때)
+# 인수인계 — 초당예반 태블릿주문 (Google AI Studio / 다른 AI 도구로 넘길 때)
 
 브랜치: `feature/tablet-menu` · 저장소: `taekchonee/ChodangApps` · 작성 2026-12-03
 
@@ -18,7 +18,7 @@
      ├─ VoiceOrderRunner.kt ─ 이지포스(com.kicc.easypos.tablet) 자동 터치 (태블릿 주문은 enqueueTagged)
      └─ RemoteConfig.kt ─ GitHub 릴리스 led-sign-latest 에서 tablet.html / tablet-menu.json 받아 씀 (없으면 APK 내장본)
 [직원 폰: staff.html "태블릿" 탭(사장님 모드)]  → /api/tablet/admin*
-[예약폰: com.chodang.reserve "예약문자 자동답장"]  독립 앱 (서버 통신 없음)
+[직원 앱 사장님 모드: 예약문자 자동답장]  staff 앱 안 (reserve/ReserveReply.kt), 고른 SIM(eSIM)으로 온 문자에만 같은 SIM 으로 답장
 ```
 
 중앙 DB 는 따로 없음. 포스기 서빙 표시 앱이 곧 서버(매장 LAN 전용).
@@ -36,7 +36,7 @@
 | `android/servemark/.../VoiceOrderRunner.kt` | 포스 자동 입력. `enqueueTagged`, `isBusy`, `UNSURE_PREFIX` | ⚠ 매장 핵심, 건드리면 실기 시험 필수 |
 | `android/servemark/.../ServeService.kt` | 📝 메모 오버레이, TabletHub 생성 | |
 | `android/tablet/` | 태블릿 껍데기 앱 (MainActivity: 포스 탐색, 화면 꺼짐→`chodangReset()`, 켜짐→`chodangWake()`, 뒤로가기 차단, 화면 고정) | |
-| `android/reserve/` | 예약 문자 자동답장 (ReplyRules: 판단 규칙 / SmsReceiver) | |
+| `android/staff/.../reserve/ReserveReply.kt` | 예약 문자 자동답장 (ReserveRules 판단 규칙 + ReserveSmsReceiver), 화면은 staff.html `rvCard` | 사장님 모드 전용, 기본 꺼짐 |
 | `.github/workflows/build-apk.yml` | main 푸시 때만 빌드 → 릴리스 업로드 | |
 
 ## 3. 꼭 지켜야 할 규칙 (바꾸면 사고 남)
@@ -84,7 +84,7 @@ git checkout main
 git merge feature/tablet-menu     # 사장님 승인 후
 git push origin main
 ```
-릴리스 `led-sign-latest` 에 다음이 올라감: `serve-mark.apk`, `tablet-menu.apk`, `reserve-reply.apk`, `kitchen.apk`, `staff-alert.apk`, `led-sign.apk`, `version.json`, `settings.json`, `kds.html`, `tablet.html`, `tablet-menu.json`.
+릴리스 `led-sign-latest` 에 다음이 올라감: `serve-mark.apk`, `tablet-menu.apk`, `kitchen.apk`, `staff-alert.apk`, `led-sign.apk`, `version.json`, `settings.json`, `kds.html`, `tablet.html`, `tablet-menu.json`.
 
 **로컬 빌드** (JDK 17 + Android SDK):
 ```

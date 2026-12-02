@@ -18,6 +18,8 @@
     <!-- 내장 발주에이전트: 거래처 발주 문자 발송 (발주 탭에서 발송 시에만 요청) -->
     <uses-permission android:name="android.permission.SEND_SMS" />
     <uses-permission android:name="android.permission.READ_PHONE_STATE" />
+    <!-- 사장님 모드: 예약 문의 문자 자동 답장 (켤 때만 요청) -->
+    <uses-permission android:name="android.permission.RECEIVE_SMS" />
     <!-- 내장 발주에이전트: 매일 발주 알림 및 예약 발송 -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
@@ -61,6 +63,16 @@
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- 사장님 모드: 예약 문의 자동 답장 (꺼져 있으면 아무것도 안 함) -->
+        <receiver
+            android:name=".reserve.ReserveSmsReceiver"
+            android:exported="true"
+            android:permission="android.permission.BROADCAST_SMS">
+            <intent-filter>
+                <action android:name="android.provider.Telephony.SMS_RECEIVED" />
             </intent-filter>
         </receiver>
 
