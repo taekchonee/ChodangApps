@@ -17,7 +17,7 @@
 ## 설치
 
 1. 포스기 브라우저에서 아래 주소를 열어 `led-sign.apk`를 받아 설치합니다.
-   https://github.com/taekchonee/chodang-payroll/releases/download/led-sign-latest/led-sign.apk
+   https://github.com/taekchonee/ChodangApps/releases/download/led-sign-latest/led-sign.apk
 2. **LED 간판** 앱을 열고 **블루투스 권한을 허용**합니다.
 3. **절전 예외 설정**을 눌러 허용합니다. (화면이 꺼져도 계속 동작하도록)
 4. CoolLED1248 앱을 닫고 **패널 찾기**를 누릅니다. 패널 이름(CoolLEDX-…)과 크기(96×16)가 나오면 준비 완료입니다.
@@ -64,10 +64,10 @@ APK는 고정된 공개 디버그 키로 서명합니다. 업데이트 설치가
 ## 설치
 
 1. 포스기 크롬에서 받아 설치합니다. (Play 프로텍트가 막으면 Play 스토어 → Play 프로텍트 → 설정에서 "앱 검사"를 잠시 끄고 설치)
-   https://github.com/taekchonee/chodang-payroll/releases/download/led-sign-latest/serve-mark.apk
+   https://github.com/taekchonee/ChodangApps/releases/download/led-sign-latest/serve-mark.apk
 2. 포스기 **설정 → 접근성 → 서빙 표시**를 켭니다. (한 번만. 재부팅·업데이트 후에도 유지)
 3. 주방 태블릿에 **주방 화면** 앱을 설치하고 엽니다. 같은 와이파이에서 포스기를 자동으로 찾고, 화면이 계속 켜져 있으며 알림음도 바로 납니다. (크롬으로 서빙 표시 앱에 나오는 주소를 열어도 됨)
-   https://github.com/taekchonee/chodang-payroll/releases/download/led-sign-latest/kitchen.apk
+   https://github.com/taekchonee/ChodangApps/releases/download/led-sign-latest/kitchen.apk
 4. 주방 화면을 한 번 눌러 알림음을 켜 둡니다. 태블릿 화면 꺼짐 시간은 길게 해 둡니다.
 
 ## 홀 포스기 화면
@@ -106,7 +106,7 @@ APK는 고정된 공개 디버그 키로 서명합니다. 업데이트 설치가
 **매장주방홈미니**: 서빙 표시 앱 → 홈어시스턴트 웹훅 → Edge TTS. `homeassistant/kitchen-announce.yaml` 자동화(볼륨 100%) 필요.
 
 **주방 직원 폰 (주방 알림 앱, staff-alert.apk)**: 홈어시스턴트를 거치지 않고, 매장 와이파이로 포스기에서 문장을 받아 폰 자체 음성으로 읽습니다(유튜브 위에 잠깐 끼어듦).
-- 설치: https://github.com/taekchonee/chodang-payroll/releases/download/led-sign-latest/staff-alert.apk
+- 설치: https://github.com/taekchonee/ChodangApps/releases/download/led-sign-latest/staff-alert.apk
 - 처음 한 번: 알림 허용, 배터리 "제한 없음", (삼성) 사용하지 않는 앱 절전 목록에서 빼기
 - 매장 와이파이에 연결돼 있을 때만 동작(퇴근하면 저절로 멈춤). 권한은 인터넷·알림뿐(앱 첫 화면에 하는 일/하지 않는 일 표시)
 - 안내 전에 약 1.5초 짧은 멜로디(앞 0.4초로 쉬던 이어폰을 깨워 첫 글자 씹힘 방지). 볼륨은 폰 볼륨 그대로, 안내 동안 유튜브 등 다른 소리는 멈췄다가 끝나면 원래대로

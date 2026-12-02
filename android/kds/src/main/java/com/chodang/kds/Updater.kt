@@ -25,7 +25,7 @@ import kotlin.concurrent.thread
 class Updater(private val act: Activity, private val apkName: String) {
 
     companion object {
-        const val BASE = "https://github.com/taekchonee/chodang-payroll/releases/download/led-sign-latest/"
+        const val BASE = "https://github.com/taekchonee/ChodangApps/releases/download/led-sign-latest/"
         private var registered = false
 
         fun get(url: String): ByteArray = (URL(url).openConnection() as HttpURLConnection).run {

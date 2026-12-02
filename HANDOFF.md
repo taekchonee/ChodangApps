@@ -38,8 +38,8 @@
 
 ### 4. 빌드·배포
 - 브랜치 `ccr-c38959e8-cjrwuv` 에 push 하면 GitHub Actions(`.github/workflows/build-apk.yml`)가 빌드하고 릴리스 `led-sign-latest` 에 apk 4종, `version.json`, `settings.json`, `kds.html` 을 올림. 트리거: `android/**` 또는 `config/**` 변경.
-- 릴리스 주소: https://github.com/taekchonee/chodang-payroll/releases/tag/led-sign-latest
-- 빌드 결과 확인: `gh` CLI 는 없음 → `curl https://api.github.com/repos/taekchonee/chodang-payroll/actions/runs?per_page=1`
+- 릴리스 주소: https://github.com/taekchonee/ChodangApps/releases/tag/led-sign-latest
+- 빌드 결과 확인: `gh` CLI 는 없음 → `curl https://api.github.com/repos/taekchonee/ChodangApps/actions/runs?per_page=1`
 - 설치 없이 바뀌는 것: `config/settings.json`, `config/kds.html`. 포스기가 5분마다 받고 태블릿은 자동 새로고침.
 - 설치 방법: 각 앱의 "앱 업데이트" 버튼(처음 한 번 "출처를 알 수 없는 앱 설치" 허용).
 - 코틀린 수정은 `node -e '...'` 로 하지 말 것(`\n` 이 진짜 줄바꿈이 되어 깨짐). Edit 도구나 파일로.
@@ -100,7 +100,7 @@
 - 앱: `android/` (코틀린, AndroidX 없음, minSdk 24 / targetSdk 34)
 - 빌드: 브랜치에 push 하면 GitHub Actions(`.github/workflows/build-apk.yml`)가 APK를 만들어
   `led-sign-latest` 릴리스에 올림 → 포스기에서
-  https://github.com/taekchonee/chodang-payroll/releases/download/led-sign-latest/led-sign.apk
+  https://github.com/taekchonee/ChodangApps/releases/download/led-sign-latest/led-sign.apk
 - 작업 브랜치: `ccr-c38959e8-cjrwuv`
 - 2026-11-26 포스기에 설치 완료, 실제 간판 테스트 통과: 시간표 자동 전환("영업 종료", 17:41), 직접 보내기 "재료소진|조기마감"(18:09) → 사장님이 간판에서 두 화면이 번갈아 잘 보이는 것 확인. 테스트 후 "지금 시간표대로 다시 보내기"로 "영업 종료" 복구.
 - 2026-11-26 v0.9.0 화면 재디자인(탭 3개: 지금/시간표·문구/설정) 포스기에 설치·정상 전송 확인. Gemini 와 따로 설계 후 비교(.ai-collab/, git 제외).
