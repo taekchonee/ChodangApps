@@ -48,6 +48,8 @@ jobs:
           # 태블릿 화면·메뉴판은 포스기 서빙 앱이 릴리스에서 받아 씀 (앱 재설치 없이 메뉴·문구 수정)
           cp config/tablet.html tablet.html
           cp config/tablet-menu.json tablet-menu.json
+          # 직원 앱 화면도 포스기 서빙 표시 앱이 릴리스에서 받아 직원 폰에 내려줌 (서빙 앱 재설치 없이 반영)
+          cp config/staff.html staff.html
 
       - uses: actions/upload-artifact@v4
         with:
@@ -69,4 +71,4 @@ jobs:
               --title "LED 간판 앱 (최신)" \
               --notes "포스기에서 led-sign.apk 를 내려받아 설치하세요."
           fi
-          gh release upload "$TAG" led-sign.apk serve-mark.apk kitchen.apk staff-alert.apk tablet-menu.apk version.json settings.json kds.html tablet.html tablet-menu.json --clobber
+          gh release upload "$TAG" led-sign.apk serve-mark.apk kitchen.apk staff-alert.apk tablet-menu.apk version.json settings.json kds.html tablet.html tablet-menu.json staff.html --clobber
