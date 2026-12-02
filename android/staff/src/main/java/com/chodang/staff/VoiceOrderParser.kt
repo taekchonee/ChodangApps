@@ -1,0 +1,715 @@
+package com.chodang.staff
+
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * 한국어 자연어 음성 파서 (로컬 규칙 기반 · 좌→우 문맥 스캐너).
+ * 1) 서버(홀) 음성 주문:
+ *    - 풀네임/중간축약/한글자축약/띄어쓰기 유무/추가·더 표현 모두 인식:
+ *      "3번 테이블 초 셋" / "초당셋" / "초당순두부셋" / "초당 세개"
+ *      "5번 테이블에 초당 두개더" / "5번 테이블에 초당하나추가"
+ *      "3번 테이블에 짬뽕하나 초당둘 제육하나 세트할인 하나"
+ *    -> 축약 복창: "3번, 짬뽕 1, 초당 2, 제육 1, 세트할인 1"
+ * 2) 주방(직원/사장) 음성 조리완료:
+ *    - 전체 완료: "3번 테이블 다 나갔어" / "3번 완료"
+ *    - 일부 제외 완료: "3번 테이블 손두부김치만 빼고 다 나갔어"
+ *    - 특정 메뉴만 완료: "3번 제육만 나갔어"
+ */
+object VoiceOrderParser {
+
+    data class OrderItem(val name: String, val qty: Int)
+
+    data class ParsedOrder(
+        val table: String,
+        val items: List<OrderItem>,
+        val raw: String
+    ) {
+        fun toJson(): JSONObject = JSONObject()
+            .put("table", table)
+            .put("raw", raw)
+            .put("items", JSONArray().apply {
+                items.forEach { put(JSONObject().put("name", it.name).put("qty", it.qty)) }
+            })
+
+        fun spokenTable(): String = formatTable(table, short = false)
+        fun shortTable(): String = formatTable(table, short = true)
+
+        /** 이어폰 음성 복창용 축약 문장 (예: "3번, 짬뽕 1, 초당 2, 제육 1, 세트할인 1") */
+        fun spokenSummary(): String {
+            val itemText = items.joinToString(", ") { "${shortMenuName(it.name)} ${it.qty}" }
+            return "${shortTable()}, $itemText"
+        }
+
+        fun shortSummary(): String {
+            val itemText = items.joinToString(" · ") { "${shortMenuName(it.name)} ${it.qty}" }
+            return "${shortTable()} — $itemText"
+        }
+    }
+
+    /** 주방 조리완료 명령: mode = "all" | "exclude" | "only" */
+    data class ParsedCook(
+        val table: String,
+        val mode: String,
+        val menus: List<String>,
+        val raw: String
+    ) {
+        fun toJson(): JSONObject = JSONObject()
+            .put("table", table)
+            .put("mode", mode)
+            .put("raw", raw)
+            .put("menus", JSONArray().apply { menus.forEach { put(it) } })
+
+        fun spokenTable(): String = formatTable(table, short = false)
+        fun shortTable(): String = formatTable(table, short = true)
+
+        /** 이어폰 음성 복창용 축약 문장 */
+        fun spokenSummary(): String = when (mode) {
+            "exclude" -> "${shortTable()}, ${menus.joinToString(", ") { shortMenuName(it) }} 빼고 완료"
+            "only" -> "${shortTable()}, ${menus.joinToString(", ") { shortMenuName(it) }}만 완료"
+            else -> "${shortTable()}, 전체 완료"
+        }
+
+        fun shortSummary(): String = spokenSummary()
+    }
+
+    sealed class ParseResult {
+        data class Ok(val order: ParsedOrder) : ParseResult()
+        data class Error(val message: String) : ParseResult()
+    }
+
+    sealed class VoiceCommand {
+        data class Order(val order: ParsedOrder) : VoiceCommand()
+        data class Cook(val cook: ParsedCook) : VoiceCommand()
+        data class Error(val message: String) : VoiceCommand()
+    }
+
+    private data class MenuAlias(val canonical: String, val shortLabel: String, val aliases: List<String>)
+    private data class BundleSpec(val aliases: List<String>, val items: List<OrderItem>)
+
+    /** 묶음(세트) 축약어: 하나의 세트 발화를 개별 포스 메뉴 + 세트할인으로 자동 전개 */
+    private val BUNDLE_CATALOG = listOf(
+        BundleSpec(
+            aliases = listOf(
+                "초당순두부세트", "초당순두부셋트",
+                "1번세트", "1번셋트", "1번세투",
+                "일번세트", "일번셋트", "일번세투",
+                "세트1번", "셋트1번", "세투1번",
+                "세트일번", "셋트일번",
+                "초당세트", "초당셋트", "초당세투",
+                "순두부세트", "순두부셋트",
+                "초세트", "초셋트"
+            ),
+            items = listOf(
+                OrderItem("초당순두부", 1),
+                OrderItem("짬뽕순두부", 1),
+                OrderItem("제육불고기", 1),
+                OrderItem("세트할인", 1)
+            )
+        ),
+        BundleSpec(
+            aliases = listOf(
+                "열무비빔국수세트", "열무비빔국수셋트",
+                "2번세트", "2번셋트", "2번세투",
+                "이번세트", "이번셋트", "이번세투",
+                "세트2번", "셋트2번", "세투2번",
+                "세트이번", "셋트이번",
+                "열무세트", "열무셋트", "열무세투",
+                "국수세트", "국수셋트",
+                "열세트", "열셋트"
+            ),
+            items = listOf(
+                OrderItem("열무비빔국수", 1),
+                OrderItem("짬뽕순두부", 1),
+                OrderItem("제육불고기", 1),
+                OrderItem("세트할인", 1)
+            )
+        )
+    )
+
+    private val BUNDLE_ALIASES: List<Pair<String, List<OrderItem>>> = BUNDLE_CATALOG
+        .flatMap { b -> b.aliases.map { a -> a.replace(" ", "") to b.items } }
+        .distinctBy { it.first }
+        .sortedByDescending { it.first.length }
+
+    private val MENU_CATALOG = listOf(
+        MenuAlias(
+            "초당순두부", "초당",
+            listOf(
+                "초당순두부", "초당두부", "초당순", "초순두부", "초순",
+                "초당", "흰순두부", "백순두부", "하얀순두부", "순두부"
+            )
+        ),
+        MenuAlias(
+            "짬뽕순두부", "짬뽕",
+            listOf(
+                "짬뽕순두부", "짬뽕두부", "짬뽕순", "짬순두부", "짬순",
+                "짬뽕", "빨간순두부", "매운순두부"
+            )
+        ),
+        MenuAlias(
+            "열무비빔국수", "열무",
+            listOf("열무비빔국수", "열무비빔", "열무국수", "비빔국수", "열비", "열무", "국수")
+        ),
+        MenuAlias(
+            "제육불고기", "제육",
+            listOf("제육불고기", "제육볶음", "제육고기", "불고기", "제불", "제육")
+        ),
+        MenuAlias(
+            "세트할인", "세트할인",
+            listOf("세트할인", "셋트할인", "세투할인", "셋할", "세할", "세트", "셋트", "할인")
+        ),
+        MenuAlias(
+            "전복미역국", "전미",
+            listOf("전복미역국", "전복미역", "전복국", "전미", "전복")
+        ),
+        MenuAlias(
+            "한우미역국", "한미",
+            listOf("한우미역국", "소고기미역국", "한우미역", "한우국", "한미", "한우", "미역국", "미역")
+        ),
+        MenuAlias(
+            "황태해장국", "황태",
+            listOf("황태해장국", "황태국", "황해", "황태", "해장국")
+        ),
+        MenuAlias(
+            "손두부김치", "손두부김치",
+            listOf("손두부김치", "두부김치", "손두부", "손김", "두김")
+        ),
+        MenuAlias(
+            "공기밥", "공기밥",
+            listOf("공기밥", "공깃밥", "밥추가", "공기", "공깃")
+        ),
+        MenuAlias(
+            "면추가", "면추가",
+            listOf("면추가", "국수사리", "면사리", "사리추가", "사리")
+        ),
+        MenuAlias(
+            "지평막걸리", "막걸리",
+            listOf("지평막걸리", "지평", "막걸리", "막걸")
+        ),
+        MenuAlias("소주", "소주", listOf("소주", "참이슬", "처음처럼", "진로", "새로", "이슬")),
+        MenuAlias("맥주", "맥주", listOf("맥주", "카스", "테라", "켈리")),
+        MenuAlias("모주", "모주", listOf("모주")),
+        MenuAlias("콜라", "콜라", listOf("코카콜라", "제로콜라", "콜라")),
+        MenuAlias("사이다", "사이다", listOf("칠성사이다", "사이다")),
+        MenuAlias("음료", "음료", listOf("음료수", "음료")),
+        MenuAlias("젓갈", "젓갈", listOf("오징어젓갈", "낙지젓갈", "젓갈")),
+        MenuAlias("반찬판매", "반찬", listOf("반찬판매", "반찬")),
+        MenuAlias("매실청", "매실청", listOf("매실청", "매실")),
+        MenuAlias("고추장", "고추장", listOf("고추장")),
+    )
+
+    /** 2글자 이상 안전 별칭 (긴 단어 우선) */
+    private val MULTI_ALIASES: List<Pair<String, String>> = MENU_CATALOG
+        .flatMap { m -> m.aliases.map { a -> a.replace(" ", "") to m.canonical } }
+        .filter { it.first.length >= 2 }
+        .distinctBy { it.first }
+        .sortedByDescending { it.first.length }
+
+    /** 1글자 초축약어 (단어 경계·문맥 검증 통과 시에만 매칭) */
+    private val SINGLE_CHAR_ALIASES: Map<Char, String> = mapOf(
+        '초' to "초당순두부",
+        '짬' to "짬뽕순두부",
+        '제' to "제육불고기",
+        '열' to "열무비빔국수",
+        '한' to "한우미역국",
+        '전' to "전복미역국",
+        '황' to "황태해장국",
+        '밥' to "공기밥",
+        '면' to "면추가",
+    )
+
+    /** '한'/'열'처럼 수사(1, 10)와 겹치는 1글자 축약어 */
+    private val NUM_OVERLAP_SINGLE_CHARS = setOf('한', '열')
+
+    private val SHORT_MAP: Map<String, String> = MENU_CATALOG.associate { it.canonical to it.shortLabel }
+    private val CATALOG_ORDER: Map<String, Int> = MENU_CATALOG.mapIndexed { idx, m -> m.canonical to idx }.toMap()
+
+    fun shortMenuName(canonical: String): String = SHORT_MAP[canonical] ?: canonical
+
+    fun formatTable(table: String, short: Boolean): String = when {
+        table.startsWith("포장") -> {
+            val num = table.removePrefix("포장").trim()
+            if (num.isNotEmpty() && num != "0") "포장 ${num}번" else "포장"
+        }
+        table.all { it.isDigit() } -> if (short) "${table}번" else "${table}번 테이블"
+        else -> table
+    }
+
+    private val KOREAN_TABLE_NUMS = mapOf(
+        "일" to 1, "한" to 1, "하나" to 1,
+        "이" to 2, "두" to 2, "둘" to 2,
+        "삼" to 3, "세" to 3, "셋" to 3,
+        "사" to 4, "네" to 4, "넷" to 4,
+        "오" to 5, "다섯" to 5,
+        "육" to 6, "여섯" to 6,
+        "칠" to 7, "일곱" to 7,
+        "팔" to 8, "여덟" to 8,
+        "구" to 9, "아홉" to 9,
+        "십" to 10, "열" to 10,
+        "십일" to 11, "열하나" to 11, "열한" to 11,
+        "십이" to 12, "열둘" to 12, "열두" to 12,
+        "십삼" to 13, "열셋" to 13, "열세" to 13,
+        "십사" to 14, "열넷" to 14, "열네" to 14,
+        "십오" to 15, "열다섯" to 15,
+        "십육" to 16, "심육" to 16, "열여섯" to 16,
+        "십칠" to 17, "열일곱" to 17,
+        "십팔" to 18, "열여덟" to 18,
+        "십구" to 19, "열아홉" to 19,
+        "이십" to 20, "스무" to 20, "스물" to 20
+    )
+
+    private data class QtyToken(val text: String, val value: Int, val strictBoundary: Boolean)
+
+    private val KOREAN_QTY_TOKENS: List<QtyToken> = listOf(
+        QtyToken("열다섯", 15, false), QtyToken("열네", 14, false), QtyToken("열넷", 14, false),
+        QtyToken("열세", 13, false), QtyToken("열셋", 13, false),
+        QtyToken("열두", 12, false), QtyToken("열둘", 12, false),
+        QtyToken("열한", 11, false), QtyToken("열하나", 11, false),
+        QtyToken("스물", 20, false), QtyToken("스무", 20, false),
+        QtyToken("다섯", 5, false), QtyToken("여섯", 6, false),
+        QtyToken("일곱", 7, false), QtyToken("여덟", 8, false), QtyToken("여덜", 8, false),
+        QtyToken("아홉", 9, false),
+        QtyToken("하나", 1, false), QtyToken("둘", 2, false), QtyToken("셋", 3, false), QtyToken("넷", 4, false),
+        QtyToken("한", 1, true), QtyToken("두", 2, true), QtyToken("세", 3, true), QtyToken("네", 4, true),
+        QtyToken("열", 10, true), QtyToken("십", 10, true),
+        QtyToken("일", 1, true), QtyToken("이", 2, true), QtyToken("삼", 3, true),
+        QtyToken("사", 4, true), QtyToken("오", 5, true), QtyToken("육", 6, true),
+        QtyToken("칠", 7, true), QtyToken("팔", 8, true), QtyToken("구", 9, true),
+    ).sortedByDescending { it.text.length }
+
+    private val UNITS = listOf("인분", "그릇", "공기", "접시", "개씩", "개만", "개도", "개요", "개", "병", "잔", "캔", "판", "줄")
+    private val BUNDLE_UNITS = listOf("세트", "셋트") + UNITS
+
+    private val PRE_QTY_TOKENS = listOf("추가로", "추가", "더", "이랑", "하고", "으로", "랑", "을", "를", "은", "는", "가", "만", "도", "로")
+
+    private val TRAILING_MODIFIERS = listOf(
+        "추가해주세요", "추가해줘요", "추가해줘", "추가해요", "추가요", "추가로", "추가",
+        "더주세요", "더줘요", "더줘", "더요", "더",
+        "넣어주세요", "넣어줘요", "넣어줘", "올려주세요", "올려줘",
+        "주문해주세요", "주문해줘요", "주문해줘", "주문해요", "주문요", "주문",
+        "부탁드립니다", "부탁해요", "부탁해",
+        "주시구요", "주시고", "주세요", "주세여", "줘요", "줘",
+        "에다가", "에다", "에서", "에는",
+        "이랑", "하고", "그리고", "랑", "또", "및", "만", "도", "요", "에", "와", "과"
+    ).sortedByDescending { it.length }
+
+    private val SINGLE_CHAR_GLUED_FOLLOWERS = listOf(
+        "추가", "더", "빼고", "제외", "말고", "완료", "나갔", "나왔", "주세요", "줘",
+        "이랑", "하고", "랑", "만", "도", "은", "는", "이", "가", "을", "를", "와", "과"
+    ).sortedByDescending { it.length }
+
+    // 1번세트 / 2번셋트 / 이번셋트 등을 테이블 번호로 오인하지 않도록 negative lookahead 적용
+    private val TAKEOUT_REGEX = Regex(
+        "(?:포장|테이크아웃)(?:\\s*(\\d{1,2})\\s*(?:번|테이블)?(?!\\s*(?:세트|셋트|세투)))?(?:에서|에는|엔|에|으로|로|요)?"
+    )
+    private val DIGIT_TABLE_REGEX = Regex(
+        "(?:테이블\\s*)?(\\d{1,2})\\s*(?:번\\s*(?:테이블)?|테이블)(?!\\s*(?:세트|셋트|세투))(?:에서|에는|엔|에|으로|로|요|도|은|는)?"
+    )
+    private val TABLE_PREFIX_DIGIT_REGEX = Regex(
+        "테이블\\s*(\\d{1,2})(?!\\s*(?:번\\s*)?(?:세트|셋트|세투))(?:에서|에는|엔|에|으로|로|요|도|은|는)?"
+    )
+    private val KOREAN_TABLE_REGEX = Regex(
+        "(${KOREAN_TABLE_NUMS.keys.sortedByDescending { it.length }.joinToString("|")})\\s*번\\s*(?:테이블)?(?!\\s*(?:세트|셋트|세투))(?:에서|에는|엔|에|으로|로|요|도|은|는)?"
+    )
+
+    private val COOK_KEYWORDS = listOf("나갔", "나왔", "완료", "다됐", "다 됐", "끝났", "끝", "출고", "나감", "나옴", "서빙")
+    private val EXCLUDE_KEYWORDS = listOf("빼고", "제외", "말고", "남기고", "안나갔", "안 나갔", "안나왔", "안 나왔", "만남", "만 남")
+
+    /** 역할에 맞는 자연어 명령 해석 (서버=주문, 직원=조리완료, 사장님=문구로 자동 판별) */
+    fun parseForRole(role: String, rawInput: String): VoiceCommand {
+        val cleaned = rawInput.trim()
+        if (cleaned.isEmpty()) return VoiceCommand.Error("음성이 인식되지 않았습니다.")
+        return when (role) {
+            Prefs.ROLE_SERVER -> when (val r = parse(cleaned)) {
+                is ParseResult.Ok -> VoiceCommand.Order(r.order)
+                is ParseResult.Error -> VoiceCommand.Error(r.message)
+            }
+            Prefs.ROLE_STAFF -> parseKitchenCook(cleaned)
+            else -> {
+                val compact = cleaned.replace(" ", "")
+                val looksLikeCook = COOK_KEYWORDS.any { compact.contains(it.replace(" ", "")) } ||
+                    EXCLUDE_KEYWORDS.any { compact.contains(it.replace(" ", "")) }
+                if (looksLikeCook) parseKitchenCook(cleaned)
+                else when (val r = parse(cleaned)) {
+                    is ParseResult.Ok -> VoiceCommand.Order(r.order)
+                    is ParseResult.Error -> VoiceCommand.Error(r.message)
+                }
+            }
+        }
+    }
+
+    /** 주방 조리완료 명령 파싱 ("3번 테이블 다 나갔어" / "3번 테이블 손두부김치만 빼고 다 나갔어" / "3번 제육만 나갔어") */
+    fun parseKitchenCook(rawInput: String): VoiceCommand {
+        val cleaned = normalizeText(rawInput)
+        if (cleaned.isEmpty()) return VoiceCommand.Error("음성이 인식되지 않았습니다.")
+
+        val (table, rest) = extractTable(cleaned)
+            ?: return VoiceCommand.Error("테이블 번호를 못 들었습니다. 몇 번 테이블인지 먼저 말씀해 주세요.")
+
+        val compact = rest.replace(" ", "")
+        val hasExclude = EXCLUDE_KEYWORDS.any { compact.contains(it.replace(" ", "")) }
+        val hasCookWord = COOK_KEYWORDS.any { compact.contains(it.replace(" ", "")) }
+        val mentionedMenus = extractItems(rest)
+            .map { it.name }
+            .filter { it != "세트할인" }
+            .distinct()
+
+        return when {
+            hasExclude && mentionedMenus.isNotEmpty() -> {
+                VoiceCommand.Cook(ParsedCook(table = table, mode = "exclude", menus = mentionedMenus, raw = rawInput.trim()))
+            }
+            hasExclude && mentionedMenus.isEmpty() -> {
+                VoiceCommand.Error("어떤 메뉴를 빼야 할지 못 들었습니다. 다시 말씀해 주세요.")
+            }
+            mentionedMenus.isNotEmpty() && hasCookWord -> {
+                VoiceCommand.Cook(ParsedCook(table = table, mode = "only", menus = mentionedMenus, raw = rawInput.trim()))
+            }
+            hasCookWord || compact.isEmpty() -> {
+                VoiceCommand.Cook(ParsedCook(table = table, mode = "all", menus = emptyList(), raw = rawInput.trim()))
+            }
+            else -> {
+                VoiceCommand.Error("조리완료 명령을 이해하지 못했습니다. 예: 3번 다 나갔어, 또는 3번 제육 빼고 다 나갔어.")
+            }
+        }
+    }
+
+    fun parse(rawInput: String): ParseResult {
+        val cleaned = normalizeText(rawInput)
+        if (cleaned.isEmpty()) return ParseResult.Error("음성이 인식되지 않았습니다.")
+
+        val (table, rest) = extractTable(cleaned)
+            ?: return ParseResult.Error("테이블 번호를 못 들었습니다. 몇 번 테이블인지 먼저 말씀해 주세요.")
+
+        val items = extractItems(rest)
+        if (items.isEmpty()) {
+            return ParseResult.Error("메뉴를 인식하지 못했습니다. 메뉴 이름과 수량을 다시 말씀해 주세요.")
+        }
+        return ParseResult.Ok(ParsedOrder(table = table, items = items, raw = rawInput.trim()))
+    }
+
+    private fun normalizeText(raw: String): String =
+        raw.trim().replace(Regex("[,./!?;·]+"), " ").replace(Regex("\\s+"), " ")
+
+    private fun extractTable(text: String): Pair<String, String>? {
+        TAKEOUT_REGEX.find(text)?.let { m ->
+            val num = m.groupValues[1].ifEmpty { "0" }
+            val remain = text.removeRange(m.range).trim().replace(Regex("\\s+"), " ")
+            return "포장$num" to remain
+        }
+        DIGIT_TABLE_REGEX.find(text)?.let { m ->
+            val num = m.groupValues[1].toIntOrNull()
+            if (num != null && num in 1..99) {
+                val remain = text.removeRange(m.range).trim().replace(Regex("\\s+"), " ")
+                return num.toString() to remain
+            }
+        }
+        TABLE_PREFIX_DIGIT_REGEX.find(text)?.let { m ->
+            val num = m.groupValues[1].toIntOrNull()
+            if (num != null && num in 1..99) {
+                val remain = text.removeRange(m.range).trim().replace(Regex("\\s+"), " ")
+                return num.toString() to remain
+            }
+        }
+        KOREAN_TABLE_REGEX.find(text)?.let { m ->
+            val num = KOREAN_TABLE_NUMS[m.groupValues[1]]
+            if (num != null && num in 1..99) {
+                val remain = text.removeRange(m.range).trim().replace(Regex("\\s+"), " ")
+                return num.toString() to remain
+            }
+        }
+        Regex("^(\\d{1,2})\\s+(.+)$").find(text)?.let { m ->
+            val num = m.groupValues[1].toIntOrNull()
+            val after = m.groupValues[2].trim()
+            if (num != null && num in 1..99 && !after.startsWith("세트") && !after.startsWith("셋트") && !after.startsWith("세투")) {
+                return num.toString() to after
+            }
+        }
+        return null
+    }
+
+    /**
+     * 좌→우 문맥 스캐너:
+     * 1) 묶음 세트(1번세트/초당세트, 2번세트/열무세트) 최우선 매칭 및 개별 메뉴 전개
+     * 2) 2글자 이상 별칭 우선 매칭 (중간 공백 무시)
+     * 3) 단어 경계 또는 직전 메뉴 수량 종료 직후에만 1글자 초축약어('초','짬','제','한','전','황','열','밥','면') 안전 매칭
+     * 4) 매칭 직후 수량·단위·추가/더 표현을 즉시 소비해 다음 메뉴와 충돌 방지
+     */
+    private fun extractItems(text: String): List<OrderItem> {
+        val cleaned = normalizeText(text)
+        if (cleaned.isEmpty()) return emptyList()
+
+        val counts = LinkedHashMap<String, Int>()
+        var i = 0
+        var afterItemBoundary = true
+
+        while (i < cleaned.length) {
+            if (cleaned[i] == ' ') {
+                i++
+                continue
+            }
+
+            val bundle = matchBundleAlias(cleaned, i)
+            if (bundle != null) {
+                val (bundleItems, endIdx) = bundle
+                val (qty, nextIdx) = parseQtyAndModifiers(cleaned, endIdx, allowSetUnit = true)
+                val mult = qty.coerceIn(1, 20)
+                bundleItems.forEach { bi ->
+                    counts[bi.name] = (counts[bi.name] ?: 0) + (bi.qty * mult)
+                }
+                i = nextIdx
+                afterItemBoundary = true
+                continue
+            }
+
+            val multi = matchMultiAlias(cleaned, i)
+            if (multi != null) {
+                val (canonical, endIdx) = multi
+                val (qty, nextIdx) = parseQtyAndModifiers(cleaned, endIdx)
+                counts[canonical] = (counts[canonical] ?: 0) + qty.coerceIn(1, 20)
+                i = nextIdx
+                afterItemBoundary = true
+                continue
+            }
+
+            val atWordBoundary = i == 0 || cleaned[i - 1] == ' ' || afterItemBoundary
+            if (atWordBoundary) {
+                val singleCanonical = matchSingleCharAlias(cleaned, i)
+                if (singleCanonical != null) {
+                    val (qty, nextIdx) = parseQtyAndModifiers(cleaned, i + 1)
+                    counts[singleCanonical] = (counts[singleCanonical] ?: 0) + qty.coerceIn(1, 20)
+                    i = nextIdx
+                    afterItemBoundary = true
+                    continue
+                }
+            }
+
+            i++
+            afterItemBoundary = false
+        }
+
+        // 메뉴 카탈로그 순서(초당→짬뽕→열무→제육→…)로 정렬하고 세트할인은 항상 마지막에 배치
+        val ordered = counts.entries.sortedWith(
+            compareBy<Map.Entry<String, Int>> { it.key == "세트할인" }
+                .thenBy { CATALOG_ORDER[it.key] ?: Int.MAX_VALUE }
+        )
+        return ordered.map { OrderItem(it.key, it.value) }
+    }
+
+    private fun matchBundleAlias(text: String, start: Int): Pair<List<OrderItem>, Int>? {
+        for ((alias, items) in BUNDLE_ALIASES) {
+            val end = matchSkippingSpaces(text, start, alias)
+            if (end > start) {
+                // "초당 세트할인 하나"에서 "초당 세트"가 묶음 세트로 잘못 먹히지 않도록 뒤에 "할인"이 오면 제외
+                val after = skipSpaces(text, end)
+                if ((alias.endsWith("세트") || alias.endsWith("셋트") || alias.endsWith("세투")) &&
+                    text.startsWith("할인", after)
+                ) {
+                    continue
+                }
+                return items to end
+            }
+        }
+        return null
+    }
+
+    private fun matchMultiAlias(text: String, start: Int): Pair<String, Int>? {
+        for ((alias, canonical) in MULTI_ALIASES) {
+            val end = matchSkippingSpaces(text, start, alias)
+            if (end > start) return canonical to end
+        }
+        return null
+    }
+
+    private fun hasNextAlias(text: String, pos: Int): Boolean =
+        matchBundleAlias(text, pos) != null || matchMultiAlias(text, pos) != null
+
+    private fun matchSkippingSpaces(text: String, start: Int, needleNoSpaces: String): Int {
+        if (start >= text.length || text[start] != needleNoSpaces[0]) return -1
+        var ti = start
+        var ni = 0
+        while (ni < needleNoSpaces.length) {
+            while (ni > 0 && ti < text.length && text[ti] == ' ') ti++
+            if (ti >= text.length || text[ti] != needleNoSpaces[ni]) return -1
+            ti++
+            ni++
+        }
+        return ti
+    }
+
+    private fun matchSingleCharAlias(text: String, pos: Int): String? {
+        val ch = text[pos]
+        val canonical = SINGLE_CHAR_ALIASES[ch] ?: return null
+        val nextPos = pos + 1
+        val nextImmediate = if (nextPos < text.length) text[nextPos] else '\u0000'
+        val afterSpaces = skipSpaces(text, nextPos)
+
+        // 공백 없이 바로 다른 글자가 붙은 경우 (예: "초셋", "초3", "초하나추가", "제외" 구분)
+        if (nextImmediate != '\u0000' && nextImmediate != ' ') {
+            if (!startsWithQtyOrFollower(text, nextPos)) return null
+        }
+
+        // '한'/'열'은 수사(1, 10)와 겹치므로 뒤에 단위('한 개', '열 그릇')가 바로 오면 메뉴가 아닌 것으로 제외
+        if (ch in NUM_OVERLAP_SINGLE_CHARS) {
+            if (afterSpaces < text.length && startsWithAny(text, afterSpaces, UNITS) > 0) return null
+            if (afterSpaces < text.length && text[afterSpaces] in listOf('번', '명', '분')) return null
+            val okAfter = afterSpaces >= text.length ||
+                startsWithNumber(text, afterSpaces) ||
+                hasNextAlias(text, afterSpaces) ||
+                SINGLE_CHAR_ALIASES.containsKey(text[afterSpaces]) ||
+                startsWithAny(text, afterSpaces, SINGLE_CHAR_GLUED_FOLLOWERS) > 0
+            if (!okAfter) return null
+        }
+
+        return canonical
+    }
+
+    private fun startsWithQtyOrFollower(text: String, pos: Int): Boolean {
+        if (pos >= text.length) return true
+        if (startsWithNumber(text, pos)) return true
+        if (startsWithAny(text, pos, SINGLE_CHAR_GLUED_FOLLOWERS) > 0) return true
+        return false
+    }
+
+    private fun startsWithNumber(text: String, pos: Int): Boolean {
+        if (pos >= text.length) return false
+        if (hasNextAlias(text, pos)) return false
+        if (text[pos].isDigit()) return true
+        for (tok in KOREAN_QTY_TOKENS) {
+            if (text.startsWith(tok.text, pos)) {
+                val end = pos + tok.text.length
+                if (!tok.strictBoundary || isValidStrictQtyEnd(text, end)) return true
+            }
+        }
+        return false
+    }
+
+    private fun parseQtyAndModifiers(text: String, start: Int, allowSetUnit: Boolean = false): Pair<Int, Int> {
+        var pos = skipSpaces(text, start)
+
+        // 메뉴와 수량 사이 조사/전치 표현 (예: "초당을 두개", "초당 추가 두개", "초당 더 하나")
+        while (pos < text.length) {
+            // 바로 다음이 세트 또는 2글자 이상 메뉴 별칭이면 수량 생략(1개)하고 즉시 종료
+            if (hasNextAlias(text, pos)) return 1 to pos
+            val preLen = matchPreQtyToken(text, pos)
+            if (preLen > 0) {
+                pos = skipSpaces(text, pos + preLen)
+            } else {
+                break
+            }
+        }
+
+        // 다음이 세트/메뉴 별칭이면 수량 파싱 중단 (예: "1번세트 2번세트", "초당 한미 하나")
+        if (pos >= text.length || hasNextAlias(text, pos)) {
+            return 1 to pos
+        }
+
+        var qty = 1
+        var matchedQty = false
+
+        // 1) 아라비아 숫자 (1~20)
+        val digitMatch = Regex("^(\\d{1,2})").find(text.substring(pos))
+        if (digitMatch != null) {
+            val v = digitMatch.groupValues[1].toIntOrNull()
+            if (v != null && v in 1..20) {
+                qty = v
+                pos += digitMatch.value.length
+                matchedQty = true
+            }
+        }
+
+        // 2) 한글 수사 (하나/둘/셋/한/두/세/다섯/열하나 등)
+        if (!matchedQty) {
+            for (tok in KOREAN_QTY_TOKENS) {
+                if (text.startsWith(tok.text, pos)) {
+                    val end = pos + tok.text.length
+                    // 예: "초당 셋트 하나"는 위 matchMultiAlias에서 이미 차단되었지만, 안전하게 재확인
+                    if (hasNextAlias(text, pos)) break
+                    if (!tok.strictBoundary || isValidStrictQtyEnd(text, end)) {
+                        qty = tok.value
+                        pos = end
+                        matchedQty = true
+                        break
+                    }
+                }
+            }
+        }
+
+        // 3) 단위 소비 (개, 그릇, 인분, 병, 잔, 공기 등; 묶음 세트 뒤에는 "2세트/두 세트"의 "세트/셋트"도 단위로 소비)
+        pos = skipSpaces(text, pos)
+        if (matchedQty && pos < text.length) {
+            val units = if (allowSetUnit) BUNDLE_UNITS else UNITS
+            val unitLen = startsWithAny(text, pos, units)
+            if (unitLen > 0) {
+                pos = skipSpaces(text, pos + unitLen)
+            }
+        }
+
+        // 4) 후치 수식어·추가 표현 소비 ("더", "추가", "추가요", "주세요", "랑", "하고" 등)
+        while (pos < text.length) {
+            if (hasNextAlias(text, pos)) break
+            val modLen = startsWithAny(text, pos, TRAILING_MODIFIERS)
+            if (modLen > 0) {
+                pos = skipSpaces(text, pos + modLen)
+            } else {
+                break
+            }
+        }
+
+        return qty to pos
+    }
+
+    private fun matchPreQtyToken(text: String, pos: Int): Int {
+        // '이'는 뒤에 단위(개/그릇/인분 등)가 오면 숫자 2이므로 조사로 지우지 않음
+        if (text.startsWith("이", pos) && !text.startsWith("이랑", pos)) {
+            val after = skipSpaces(text, pos + 1)
+            if (startsWithAny(text, after, UNITS) > 0) return 0
+            // '이' 뒤에 숫자나 한글 수사가 오는 경우에만 조사로 소비 ("짬뽕이 하나")
+            if (startsWithNumber(text, after)) return 1
+            return 0
+        }
+        for (tok in PRE_QTY_TOKENS) {
+            if (text.startsWith(tok, pos)) {
+                val end = pos + tok.length
+                // 단일 글자 조사는 뒤에 공백/숫자/수사/추가 표현이 올 때만 소비
+                if (tok.length == 1 && end < text.length && text[end] != ' ' && !startsWithNumber(text, end)) {
+                    continue
+                }
+                return tok.length
+            }
+        }
+        return 0
+    }
+
+    /** 한/두/세/네/일/이/삼/사 등 1글자 수사가 단어 일부("세상", "한번", "사장")가 아닌지 검증 */
+    private fun isValidStrictQtyEnd(text: String, end: Int): Boolean {
+        if (end >= text.length) return true
+        val ch = text[end]
+        if (ch == ' ') {
+            val after = skipSpaces(text, end)
+            if (after >= text.length) return true
+            if (startsWithAny(text, after, UNITS) > 0) return true
+            if (startsWithAny(text, after, TRAILING_MODIFIERS) > 0) return true
+            if (hasNextAlias(text, after)) return true
+            if (SINGLE_CHAR_ALIASES.containsKey(text[after])) return true
+            return false
+        }
+        if (startsWithAny(text, end, UNITS) > 0) return true
+        if (startsWithAny(text, end, TRAILING_MODIFIERS) > 0) return true
+        if (hasNextAlias(text, end)) return true
+        return false
+    }
+
+    private fun skipSpaces(text: String, start: Int): Int {
+        var i = start
+        while (i < text.length && text[i] == ' ') i++
+        return i
+    }
+
+    private fun startsWithAny(text: String, pos: Int, candidates: List<String>): Int {
+        for (c in candidates) {
+            if (text.startsWith(c, pos)) return c.length
+        }
+        return 0
+    }
+}

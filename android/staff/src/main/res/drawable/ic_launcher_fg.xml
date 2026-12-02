@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Subtle warm gold emblem halo ring (inside 52dp adaptive safe zone) -->
+    <path
+        android:fillColor="#14FFFFFF"
+        android:strokeColor="#38FBBF24"
+        android:strokeWidth="1.5"
+        android:pathData="M54,25 A29,29 0 1,0 54,83 A29,29 0 1,0 54,25 Z" />
+
+    <!-- Graceful steam / sound wave curves rising from bowl (left, center, right) -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#CCFBF1"
+        android:strokeWidth="2.8"
+        android:strokeLineCap="round"
+        android:pathData="M43,45 C40.5,41.5 44.5,38.5 42.5,35" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="round"
+        android:pathData="M54,43.5 C51.2,39.2 56.8,35.8 54,31.5" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#CCFBF1"
+        android:strokeWidth="2.8"
+        android:strokeLineCap="round"
+        android:pathData="M65,45 C62.5,41.5 66.5,38.5 64.5,35" />
+
+    <!-- Modern minimalist Korean ttukbaegi / ceramic bowl rim -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M33,49 L75,49 C76.4,49 77.5,50.1 77.5,51.5 C77.5,52.9 76.4,54 75,54 L33,54 C31.6,54 30.5,52.9 30.5,51.5 C30.5,50.1 31.6,49 33,49 Z" />
+
+    <!-- Ceramic bowl body (soft rounded silhouette) -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M35.5,55.5 L72.5,55.5 C72,66.2 64.2,72.5 54,72.5 C43.8,72.5 36,66.2 35.5,55.5 Z" />
+
+    <!-- Bowl foot / base stand -->
+    <path
+        android:fillColor="#CCFBF1"
+        android:pathData="M44.5,74.5 L63.5,74.5 C64.5,74.5 65.2,75.3 65.2,76.3 C65.2,77.3 64.5,78 63.5,78 L44.5,78 C43.5,78 42.8,77.3 42.8,76.3 C42.8,75.3 43.5,74.5 44.5,74.5 Z" />
+
+    <!-- Subtle emerald inner highlight line on bowl -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#0D9488"
+        android:strokeWidth="1.8"
+        android:strokeLineCap="round"
+        android:pathData="M41,60.5 C44,65.2 48.5,67.2 54,67.2" />
+
+    <!-- Signature warm amber notification pearl accent -->
+    <path
+        android:fillColor="#FBBF24"
+        android:strokeColor="#0D9488"
+        android:strokeWidth="2.2"
+        android:pathData="M71.5,33.5 A5.5,5.5 0 1,0 71.5,44.5 A5.5,5.5 0 1,0 71.5,33.5 Z" />
+</vector>

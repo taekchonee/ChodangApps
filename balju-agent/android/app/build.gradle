@@ -1,0 +1,40 @@
+plugins {
+    id 'com.android.application'
+}
+
+// 웹앱 주소/토큰은 ../config.local.json 에서 읽어 앱에 기본값으로 넣습니다 (앱 설정에서 변경 가능).
+def cfgFile = rootProject.file('../config.local.json')
+def cfg = cfgFile.exists() ? new groovy.json.JsonSlurper().parse(cfgFile, 'UTF-8') : [:]
+def baseFile = rootProject.file('../config.json')
+def base = baseFile.exists() ? new groovy.json.JsonSlurper().parse(baseFile, 'UTF-8') : [:]
+
+android {
+    namespace 'kr.chodang.ordersms'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'kr.chodang.ordersms'
+        minSdk 26
+        targetSdk 34
+        versionCode 14
+        versionName '2.8'
+        buildConfigField 'String', 'WEB_APP_URL', "\"${cfg.webAppUrl ?: ''}\""
+        buildConfigField 'String', 'TOKEN', "\"${cfg.token ?: ''}\""
+        buildConfigField 'String', 'RECIPIENT', "\"${cfg.recipient ?: ''}\""
+        buildConfigField 'String', 'STORE_NAME', "\"${base.storeName ?: ''}\""
+    }
+
+    buildFeatures { buildConfig true }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.debug
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}

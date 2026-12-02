@@ -1,0 +1,866 @@
+package com.chodang.staff
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioFormat
+import android.media.AudioManager
+import android.media.AudioTrack
+import android.media.MediaPlayer
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
+import org.json.JSONObject
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.Inet4Address
+import java.net.URL
+import java.net.URLEncoder
+import java.security.MessageDigest
+import java.util.Locale
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.concurrent.thread
+
+/**
+ * 초당예반 주방 알림 서비스.
+ * - 매장 Wi-Fi 우선 연결 → 외부 LTE(포트포워딩) 자동 폴백
+ * - 2-Tier 하이브리드 음성: Tier 1 포스기 `/api/tts` 고급 AI 여성 음성(로컬 캐시 50건) → 실패/404 시 0ms Tier 2 내장 TTS 자동 폴백
+ * - 고급 컨시어지 3음 벨 차임 / 기존 실로폰 / 무음 선택 지원
+ */
+class AlertService : Service() {
+
+    companion object {
+        const val PORT = 8080
+        private const val CH = "alert"
+        private const val MAX_TTS_CACHE_FILES = 50
+        @Volatile var status = "꺼짐"; private set
+        @Volatile var instance: AlertService? = null; private set
+
+        fun start(ctx: Context) {
+            val i = Intent(ctx, AlertService::class.java)
+            if (Build.VERSION.SDK_INT >= 26) ctx.startForegroundService(i) else ctx.startService(i)
+        }
+        fun stop(ctx: Context) { ctx.stopService(Intent(ctx, AlertService::class.java)) }
+
+        fun baseUrl(prefs: Prefs): String = prefs.activeBase.ifEmpty {
+            if (prefs.host.isNotEmpty()) "http://${prefs.host}:$PORT"
+            else if (prefs.extHost.isNotBlank() && prefs.extPort > 0) "http://${prefs.extHost.trim()}:${prefs.extPort}"
+            else ""
+        }
+    }
+
+    private val lock = Object()
+    @Volatile private var running = false
+    private lateinit var prefs: Prefs
+    private lateinit var cm: ConnectivityManager
+    private var tts: TextToSpeech? = null
+    @Volatile private var ttsReady = false
+    private var mediaPlayer: MediaPlayer? = null
+    lateinit var voiceOrder: VoiceOrderController
+        private set
+
+    private val netCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) = wake()
+        override fun onLost(network: Network) = wake()
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        instance = this
+        prefs = Prefs(this)
+        cm = getSystemService(ConnectivityManager::class.java)
+        val nm = getSystemService(NotificationManager::class.java)
+        if (Build.VERSION.SDK_INT >= 26) {
+            nm.createNotificationChannel(NotificationChannel(CH, "초당예반 주방 알림", NotificationManager.IMPORTANCE_LOW))
+        }
+        startForegroundSafe("시작하는 중…")
+        cm.registerDefaultNetworkCallback(netCallback)
+        initTts()
+        voiceOrder = VoiceOrderController(
+            ctx = this,
+            prefs = prefs,
+            speakFn = { msg, onDone -> speak(msg, playChime = false, onDone = onDone) },
+            stopSpeakFn = { stopSpeaking() },
+            logFn = { msg -> sendLog(msg) },
+            onSelfBroadcastSent = { sentText -> markSelfBroadcast(sentText) },
+            onSelfAudioIdSent = { clipId -> markSelfAudioId(clipId) }
+        )
+        voiceOrder.syncActivation()
+        running = true
+        thread(name = "alert-loop", isDaemon = true) { loop() }
+    }
+
+    private fun startForegroundSafe(text: String) {
+        val n = notification(text)
+        if (Build.VERSION.SDK_INT >= 34) {
+            val hasMic = checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) ==
+                android.content.pm.PackageManager.PERMISSION_GRANTED
+            val fgsType = if (prefs.isVoiceCmdActive && hasMic) {
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+            } else {
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+            }
+            runCatching { startForeground(1, n, fgsType) }
+                .onFailure { startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE) }
+        } else {
+            startForeground(1, n)
+        }
+    }
+
+    fun syncRoleAndVoice() {
+        if (::voiceOrder.isInitialized) voiceOrder.syncActivation()
+        startForegroundSafe(status.ifEmpty { "알림 받는 중" })
+        wake()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        syncRoleAndVoice()
+        return START_STICKY
+    }
+
+    override fun onDestroy() {
+        running = false
+        wake()
+        if (::voiceOrder.isInitialized) voiceOrder.destroy()
+        runCatching { cm.unregisterNetworkCallback(netCallback) }
+        main.removeCallbacks(speakWatchdog)
+        releasePlayer()
+        releaseFocus()
+        tts?.shutdown()
+        instance = null
+        status = "꺼짐"
+        super.onDestroy()
+    }
+
+    fun wake() = synchronized(lock) { lock.notifyAll() }
+    private fun sleep(ms: Long) = synchronized(lock) { if (running) lock.wait(ms) }
+
+    // ---------------- 2-Tier 하이브리드 음성 (AI 여성 보이스 + 내장 TTS 즉시 폴백) ----------------
+
+    fun initTts() {
+        ttsReady = false
+        tts?.shutdown()
+        val engine = prefs.engine.ifEmpty { null }
+        tts = TextToSpeech(this, { ok ->
+            if (ok == TextToSpeech.SUCCESS) {
+                val t = tts ?: return@TextToSpeech
+                t.language = Locale.KOREAN
+                t.setPitch(0.98f)
+                t.voices?.firstOrNull { it.name == prefs.voice }?.let { t.voice = it }
+                t.setAudioAttributes(navAttrs)
+                t.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                    override fun onStart(id: String?) {}
+                    override fun onDone(id: String?) { if (id == null || id == currentUtteranceId) afterSpeak() }
+                    @Deprecated("Deprecated in Java")
+                    override fun onError(id: String?) { if (id == null || id == currentUtteranceId) afterSpeak() }
+                })
+                ttsReady = true
+                sendLog("TTS 준비 완료")
+            } else {
+                sendLog("TTS 초기화 실패 ($ok)")
+            }
+        }, engine)
+    }
+
+    private var focus: AudioFocusRequest? = null
+    private val navAttrs = AudioAttributes.Builder()
+        .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
+        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+        .build()
+    private data class SpeakItem(
+        val text: String,
+        val chime: Boolean = true,
+        val onDone: (() -> Unit)? = null,
+        val audioClipId: String? = null
+    )
+    private val main = Handler(Looper.getMainLooper())
+    private val speakQueue = ArrayDeque<SpeakItem>()
+    private var speaking = false
+    private var currentOnDone: (() -> Unit)? = null
+    @Volatile private var currentUtteranceId: String? = null
+    @Volatile private var lastSelfBroadcastText: String = ""
+    @Volatile private var lastSelfBroadcastAt: Long = 0L
+    @Volatile private var lastSelfAudioId: String = ""
+    @Volatile private var lastSelfAudioAt: Long = 0L
+    private var ttsErrors = 0
+
+    private fun markSelfBroadcast(text: String) {
+        lastSelfBroadcastText = text.trim()
+        lastSelfBroadcastAt = System.currentTimeMillis()
+    }
+
+    private fun markSelfAudioId(id: String) {
+        lastSelfAudioId = id.trim()
+        lastSelfAudioAt = System.currentTimeMillis()
+    }
+    private val speakWatchdog = Runnable {
+        if (speaking) {
+            releasePlayer()
+            currentUtteranceId = null
+            val cb = currentOnDone
+            currentOnDone = null
+            cb?.invoke()
+            drainSpeak()
+        }
+    }
+
+    fun isTtsReady(): Boolean = (tts != null && ttsReady) || (prefs.ttsMode == "auto" && baseUrl(prefs).isNotEmpty())
+
+    /**
+     * 다른 소리(유튜브 등)를 잠깐 멈추고 → 고급 차임(블루투스 이어폰 깨우기 포함)
+     * → Tier 1 고급 AI 여성 음성(캐시/포스기 `/api/tts`) 또는 0ms Tier 2 내장 TTS 읽기
+     * → 끝나면 다른 소리 원래대로 복귀. 여러 문장이 와도 하나씩 순서대로 재생.
+     */
+    fun speak(text: String, playChime: Boolean = true, onDone: (() -> Unit)? = null) {
+        main.post {
+            if (!isTtsReady()) {
+                onDone?.invoke()
+                return@post
+            }
+            speakQueue.addLast(SpeakItem(text, playChime, onDone))
+            if (!speaking) drainSpeak()
+        }
+    }
+
+    /** 워키토키 생음성 WAV 클립 재생 (TTS 거치지 않음, 원음 1.0배속) */
+    fun playWalkieAudio(audioId: String, label: String) {
+        main.post {
+            speakQueue.addLast(SpeakItem(label, chime = true, onDone = null, audioClipId = audioId))
+            if (!speaking) drainSpeak()
+        }
+    }
+
+    fun stopSpeaking() {
+        main.post {
+            main.removeCallbacks(speakWatchdog)
+            speakQueue.clear()
+            currentOnDone = null
+            currentUtteranceId = null
+            speaking = false
+            releasePlayer()
+            runCatching { tts?.stop() }
+            releaseFocus()
+        }
+    }
+
+    private fun drainSpeak() {
+        main.removeCallbacks(speakWatchdog)
+        releasePlayer()
+        if (!running || speakQueue.isEmpty()) {
+            speaking = false
+            currentOnDone = null
+            currentUtteranceId = null
+            releaseFocus()
+            return
+        }
+        speaking = true
+        val item = speakQueue.removeFirst()
+        val next = item.text
+        currentOnDone = item.onDone
+        val uid = "a" + System.nanoTime()
+        currentUtteranceId = uid
+        main.postDelayed(speakWatchdog, 25_000L)
+
+        val base = baseUrl(prefs)
+        val clipId = item.audioClipId
+        if (!clipId.isNullOrEmpty() && base.isNotEmpty()) {
+            thread(name = "walkie-fetch", isDaemon = true) {
+                val wavFile = fetchWalkieClip(base, clipId)
+                main.post {
+                    if (!running || currentUtteranceId != uid) return@post
+                    if (wavFile == null) {
+                        sendLog("워키토키 음성 다운로드 실패($clipId)")
+                        afterSpeak()
+                        return@post
+                    }
+                    requestSpeechFocus()
+                    val chimeMs = if (item.chime) playChime() else 0L
+                    val gapMs = if (chimeMs > 0L) chimeMs + 100L else 0L
+                    main.postDelayed({
+                        if (!running || currentUtteranceId != uid) return@postDelayed
+                        if (!playAudioFile(wavFile, uid, fallbackText = "", applySpeed = false)) {
+                            sendLog("워키토키 음성 재생 실패($clipId)")
+                            afterSpeak()
+                        }
+                    }, gapMs)
+                }
+            }
+            return
+        }
+
+        val useAi = prefs.ttsMode == "auto" && base.isNotEmpty()
+        if (useAi) {
+            val preset = prefs.ttsVoicePreset
+            val cached = findCachedTts(preset, next)
+            if (cached != null) {
+                // 이미 로컬 캐시에 있으면 즉시 차임 + AI 음성 재생 (대기 0ms)
+                requestSpeechFocus()
+                val chimeMs = if (item.chime) playChime() else 0L
+                val gapMs = if (chimeMs > 0L) chimeMs + 100L else 0L
+                main.postDelayed({
+                    if (!running || currentUtteranceId != uid) return@postDelayed
+                    if (playAudioFile(cached, uid, next)) return@postDelayed
+                    speakWithDeviceTts(next, uid)
+                }, gapMs)
+            } else {
+                // 새 문장(워키토키 등)은 AI 음성을 먼저 받아온 뒤 차임 + 음성 재생 (띠링 후 묵음/타임아웃 방지)
+                thread(name = "tts-fetch", isDaemon = true) {
+                    val audioFile = fetchOrCacheTts(base, preset, next)
+                    main.post {
+                        if (!running || currentUtteranceId != uid) return@post
+                        requestSpeechFocus()
+                        val chimeMs = if (item.chime) playChime() else 0L
+                        val gapMs = if (chimeMs > 0L) chimeMs + 100L else 0L
+                        main.postDelayed({
+                            if (!running || currentUtteranceId != uid) return@postDelayed
+                            if (audioFile != null && playAudioFile(audioFile, uid, next)) {
+                                return@postDelayed
+                            }
+                            sendLog("TTS 내장 폴백(${if (audioFile == null) "다운로드실패" else "재생실패"}): ${next.take(24)}")
+                            speakWithDeviceTts(next, uid)
+                        }, gapMs)
+                    }
+                }
+            }
+        } else {
+            requestSpeechFocus()
+            val chimeMs = if (item.chime) playChime() else 0L
+            val gapMs = if (chimeMs > 0L) chimeMs + 100L else 0L
+            main.postDelayed({
+                if (!running || currentUtteranceId != uid) return@postDelayed
+                speakWithDeviceTts(next, uid)
+            }, gapMs)
+        }
+    }
+
+    private fun requestSpeechFocus() {
+        val am = getSystemService(AudioManager::class.java)
+        if (Build.VERSION.SDK_INT >= 26 && focus == null) {
+            focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
+                .setAudioAttributes(navAttrs)
+                .build()
+            am.requestAudioFocus(focus!!)
+        }
+    }
+
+    private fun playAudioFile(file: File, uid: String, fallbackText: String, applySpeed: Boolean = true): Boolean {
+        return runCatching {
+            releasePlayer()
+            var started = false
+            val mp = MediaPlayer().apply {
+                setAudioAttributes(navAttrs)
+                setDataSource(file.absolutePath)
+                setOnCompletionListener {
+                    if (currentUtteranceId == uid) afterSpeak()
+                }
+                setOnErrorListener { _, what, extra ->
+                    releasePlayer()
+                    if (currentUtteranceId == uid) {
+                        if (!started && fallbackText.isNotEmpty()) {
+                            sendLog("AI 음성 오류($what/$extra) → 내장 폴백")
+                            speakWithDeviceTts(fallbackText, uid)
+                        } else {
+                            afterSpeak()
+                        }
+                    }
+                    true
+                }
+                prepare()
+                if (applySpeed) {
+                    val speed = prefs.rate.coerceIn(0.5f, 2.0f)
+                    if (kotlin.math.abs(speed - 1.0f) >= 0.05f) {
+                        runCatching { playbackParams = playbackParams.setSpeed(speed) }
+                    }
+                }
+                start()
+                started = true
+            }
+            mediaPlayer = mp
+            true
+        }.getOrElse {
+            releasePlayer()
+            false
+        }
+    }
+
+    private fun speakWithDeviceTts(text: String, uid: String) {
+        if (!running || currentUtteranceId != uid) return
+        val t = tts
+        if (t == null || !ttsReady) {
+            sendLog("내장 TTS 미준비로 건너뜀: ${text.take(24)}")
+            afterSpeak()
+            return
+        }
+        t.setSpeechRate(prefs.rate)
+        val rc = t.speak(text, TextToSpeech.QUEUE_FLUSH, null, uid)
+        if (rc != TextToSpeech.SUCCESS) {
+            ttsErrors++
+            if (ttsErrors >= 2) {
+                ttsErrors = 0
+                initTts()
+            }
+            afterSpeak()
+        } else {
+            ttsErrors = 0
+        }
+    }
+
+    private fun findCachedTts(preset: String, text: String): File? {
+        val dir = File(cacheDir, "tts_cache")
+        if (!dir.exists()) return null
+        val key = md5("$preset|$text")
+        for (ext in listOf("mp3", "wav")) {
+            val f = File(dir, "$key.$ext")
+            if (f.exists() && f.length() > 256L) {
+                runCatching { f.setLastModified(System.currentTimeMillis()) }
+                return f
+            }
+        }
+        return null
+    }
+
+    private fun fetchOrCacheTts(base: String, preset: String, text: String): File? {
+        findCachedTts(preset, text)?.let { return it }
+        val dir = File(cacheDir, "tts_cache").apply { if (!exists()) mkdirs() }
+        val key = md5("$preset|$text")
+        return runCatching {
+            val qText = URLEncoder.encode(text, "UTF-8")
+            val qVoice = URLEncoder.encode(preset, "UTF-8")
+            val conn = (URL("$base/api/tts?text=$qText&voice=$qVoice").openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 1500
+                readTimeout = 8500
+            }
+            try {
+                if (conn.responseCode != 200) return@runCatching null
+                val ct = conn.contentType?.lowercase(Locale.US).orEmpty()
+                val ext = if (ct.contains("mpeg") || ct.contains("mp3")) "mp3" else "wav"
+                val bytes = conn.inputStream.use { it.readBytes() }
+                if (bytes.size <= 256) return@runCatching null
+                val target = File(dir, "$key.$ext")
+                val tmp = File(dir, "$key.tmp")
+                tmp.writeBytes(bytes)
+                if (!tmp.renameTo(target)) {
+                    target.writeBytes(bytes)
+                    tmp.delete()
+                }
+                pruneTtsCache(dir)
+                target
+            } finally {
+                conn.disconnect()
+            }
+        }.getOrNull()
+    }
+
+    private fun pruneTtsCache(dir: File) {
+        val files = dir.listFiles { f -> f.isFile && (f.name.endsWith(".mp3") || f.name.endsWith(".wav")) } ?: return
+        if (files.size <= MAX_TTS_CACHE_FILES) return
+        files.sortedBy { it.lastModified() }
+            .take(files.size - MAX_TTS_CACHE_FILES)
+            .forEach { runCatching { it.delete() } }
+    }
+
+    private fun fetchWalkieClip(base: String, clipId: String): File? {
+        val dir = File(cacheDir, "walkie_cache").apply { if (!exists()) mkdirs() }
+        val safeId = clipId.replace(Regex("[^a-zA-Z0-9_-]"), "").ifEmpty { "clip" }.take(32)
+        val target = File(dir, "walkie_$safeId.wav")
+        if (target.exists() && target.length() > 64L) return target
+        return runCatching {
+            val qId = URLEncoder.encode(clipId, "UTF-8")
+            val conn = (URL("$base/api/walkie/clip?id=$qId").openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 1500
+                readTimeout = 4000
+            }
+            try {
+                if (conn.responseCode != 200) return@runCatching null
+                val bytes = conn.inputStream.use { it.readBytes() }
+                if (bytes.size <= 64) return@runCatching null
+                val tmp = File(dir, "walkie_$safeId.tmp")
+                tmp.writeBytes(bytes)
+                if (!tmp.renameTo(target)) {
+                    target.writeBytes(bytes)
+                    tmp.delete()
+                }
+                val files = dir.listFiles { f -> f.isFile && f.name.endsWith(".wav") }
+                if (files != null && files.size > 10) {
+                    files.sortedBy { it.lastModified() }
+                        .take(files.size - 10)
+                        .forEach { runCatching { it.delete() } }
+                }
+                target
+            } finally {
+                conn.disconnect()
+            }
+        }.getOrNull()
+    }
+
+    private fun md5(input: String): String {
+        val digest = MessageDigest.getInstance("MD5").digest(input.toByteArray(Charsets.UTF_8))
+        return digest.joinToString("") { "%02x".format(it) }
+    }
+
+    private fun releasePlayer() {
+        mediaPlayer?.let { mp ->
+            runCatching { if (mp.isPlaying) mp.stop() }
+            runCatching { mp.release() }
+        }
+        mediaPlayer = null
+    }
+
+    private fun releaseFocus() {
+        val am = getSystemService(AudioManager::class.java)
+        if (Build.VERSION.SDK_INT >= 26) {
+            focus?.let { runCatching { am.abandonAudioFocusRequest(it) } }
+            focus = null
+        }
+    }
+
+    /**
+     * 알림음 스타일별 멜로디 생성 및 재생 (ms 길이 반환).
+     * - "luxury" (기본): 0.95초 호텔·라운지 스타일 따뜻한 3음 벨 화음 (G4-D5-A5 + BT 깨우기 0.35초)
+     * - "xylophone": 기존 4음 실로폰 (C5-E5-G5-C6 + BT 깨우기 0.40초)
+     * - "off": 무음 (0ms)
+     */
+    private fun playChime(): Long {
+        val style = prefs.chimeStyle
+        if (style == "off") return 0L
+
+        val rate = 44100
+        val buf: DoubleArray
+        if (style == "xylophone") {
+            val lead = 0.40
+            val notes = listOf(523.25, 659.25, 783.99, 1046.50) // C5 E5 G5 C6
+            val step = 0.16
+            val ring = 0.75
+            val total = ((lead + step * (notes.size - 1) + ring) * rate).toInt()
+            buf = DoubleArray(total)
+            for (i in 0 until (lead * rate).toInt()) buf[i] = Math.sin(2 * Math.PI * 200 * i / rate) * 0.002
+            notes.forEachIndexed { k, f ->
+                val start = ((lead + step * k) * rate).toInt()
+                val n = (ring * rate).toInt()
+                for (i in 0 until n) {
+                    val t = i.toDouble() / rate
+                    val env = minOf(1.0, t / 0.008) * Math.exp(-t * 5.0)
+                    val v = Math.sin(2 * Math.PI * f * t) + 0.25 * Math.sin(4 * Math.PI * f * t) + 0.08 * Math.sin(6 * Math.PI * f * t)
+                    if (start + i < total) buf[start + i] += v * env * (if (k == notes.size - 1) 0.30 else 0.24)
+                }
+            }
+        } else {
+            // luxury: 0.95초 호텔·라운지 3음 마림바/벨 화음 (G4 392Hz → D5 587.33Hz → A5 880Hz)
+            val lead = 0.35
+            val notes = listOf(392.00, 587.33, 880.00)
+            val step = 0.13
+            val ring = 0.34
+            val total = ((lead + step * (notes.size - 1) + ring) * rate).toInt()
+            buf = DoubleArray(total)
+            // 블루투스 이어폰 깨우기용 극미세 저음 0.35초
+            for (i in 0 until (lead * rate).toInt()) buf[i] = Math.sin(2 * Math.PI * 200 * i / rate) * 0.002
+            notes.forEachIndexed { k, f ->
+                val start = ((lead + step * k) * rate).toInt()
+                val n = (ring * rate).toInt()
+                val gain = when (k) {
+                    0 -> 0.24
+                    1 -> 0.27
+                    else -> 0.31
+                }
+                for (i in 0 until n) {
+                    val t = i.toDouble() / rate
+                    val env = minOf(1.0, t / 0.012) * Math.exp(-t * 6.4)
+                    val v = Math.sin(2 * Math.PI * f * t) +
+                        0.16 * Math.sin(4 * Math.PI * f * t) +
+                        0.05 * Math.sin(6 * Math.PI * f * t) +
+                        0.06 * Math.sin(2 * Math.PI * (f * 1.003) * t)
+                    if (start + i < total) buf[start + i] += v * env * gain
+                }
+            }
+        }
+
+        val pcm = ShortArray(buf.size) { (buf[it].coerceIn(-1.0, 1.0) * Short.MAX_VALUE).toInt().toShort() }
+        return runCatching {
+            val track = AudioTrack.Builder()
+                .setAudioAttributes(navAttrs)
+                .setAudioFormat(
+                    AudioFormat.Builder()
+                        .setSampleRate(rate)
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                        .build()
+                )
+                .setTransferMode(AudioTrack.MODE_STATIC)
+                .setBufferSizeInBytes(pcm.size * 2)
+                .build()
+            track.write(pcm, 0, pcm.size)
+            track.play()
+            val ms = buf.size * 1000L / rate
+            main.postDelayed({ runCatching { track.release() } }, ms + 500)
+            ms
+        }.getOrDefault(0L)
+    }
+
+    private fun afterSpeak() {
+        main.post {
+            main.removeCallbacks(speakWatchdog)
+            releasePlayer()
+            currentUtteranceId = null
+            val cb = currentOnDone
+            currentOnDone = null
+            cb?.invoke()
+            drainSpeak()
+        }
+    }
+
+    // ---------------- 포스기 기다리기 (와이파이 우선 → LTE 자동 전환) ----------------
+
+    private fun loop() {
+        var since = -1L
+        var fails = 0
+        var backoffMs = 15_000L
+        var lastOkAt = 0L
+        while (running) {
+            val prefix = wifiPrefix()
+            var base: String? = null
+            var viaLte = false
+            if (prefix != null) {
+                val host = prefs.host.takeIf { it.isNotEmpty() && it.startsWith("$prefix.") && aliveBase("http://$it:$PORT") } ?: find(prefix)
+                if (host != null) {
+                    prefs.host = host
+                    base = "http://$host:$PORT"
+                }
+            }
+            if (base == null && hasNetwork() && prefs.extHost.isNotBlank() && prefs.extPort > 0) {
+                val ext = "http://${prefs.extHost.trim()}:${prefs.extPort}"
+                if (aliveBase(ext)) { base = ext; viaLte = true }
+            }
+            if (base == null) {
+                prefs.activeBase = ""
+                since = -1L
+                set("포스기 대기 중 (와이파이·LTE)")
+                sleep(backoffMs)
+                backoffMs = (backoffMs * 2).coerceAtMost(120_000L)
+                continue
+            }
+            if (lastOkAt > 0L && System.currentTimeMillis() - lastOkAt > 90_000L) since = -1L
+            prefs.activeBase = base
+            backoffMs = 15_000L
+            val roleLabel = if (prefs.isServerMode) "서빙 알림" else "주방 알림"
+            set(if (viaLte) "$roleLabel 받는 중 (LTE)" else "$roleLabel 받는 중")
+            try {
+                val j = get("$base/api/announce?since=$since", 35_000)
+                if (j.has("rate")) {
+                    val srvRate = j.optDouble("rate", -1.0).toFloat()
+                    if (srvRate in 0.5f..2.0f && kotlin.math.abs(srvRate - prefs.rate) >= 0.05f) {
+                        prefs.rate = srvRate
+                    }
+                }
+                val seq = j.optLong("seq", since)
+                val items = j.optJSONArray("items")
+                if (since >= 0 && items != null) {
+                    if (items.length() > 8) {
+                        sendLog("밀린 방송 ${items.length()}건 건너뜀")
+                    } else {
+                        for (i in 0 until items.length()) {
+                            val item = items.getJSONObject(i)
+                            val target = item.optString("target", "all")
+                            val shouldPlay = when (prefs.role) {
+                                Prefs.ROLE_SERVER -> target == "server"
+                                Prefs.ROLE_OWNER -> target == "all" || target == "phones" || target == "owner"
+                                else -> target == "all" || target == "phones"
+                            }
+                            if (!shouldPlay) continue
+                            val baseTxt = item.optString("text", "")
+                            val audioId = item.optString("audioId", "").trim()
+                            if (audioId.isNotEmpty()) {
+                                if (audioId == lastSelfAudioId &&
+                                    System.currentTimeMillis() - lastSelfAudioAt < 30_000L
+                                ) {
+                                    continue
+                                }
+                                playWalkieAudio(audioId, baseTxt)
+                                sendLog("워키토키 재생: $baseTxt ($audioId)")
+                                continue
+                            }
+                            if (baseTxt.trim() == lastSelfBroadcastText &&
+                                System.currentTimeMillis() - lastSelfBroadcastAt < 12_000L
+                            ) {
+                                continue
+                            }
+                            val fullTxt = item.optString("textWithMenu", "").trim()
+                            val txt = if (prefs.announceMenu && fullTxt.isNotEmpty()) fullTxt else baseTxt
+                            speak(txt)
+                            sendLog("방송 읽음: $txt")
+                        }
+                    }
+                }
+                since = seq
+                fails = 0
+                lastOkAt = System.currentTimeMillis()
+            } catch (e: Exception) {
+                fails++
+                if (fails == 3) sendLog("연결 끊김 (${e.message ?: "오류"})")
+                if (fails >= 3) {
+                    if (!viaLte) prefs.host = ""
+                    prefs.activeBase = ""
+                    since = -1L
+                    fails = 0
+                }
+                sleep(5_000)
+            }
+        }
+    }
+
+    private fun hasNetwork(): Boolean {
+        val n = cm.activeNetwork ?: return false
+        val caps = cm.getNetworkCapabilities(n) ?: return false
+        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    }
+
+    /** 지금 와이파이에 붙어 있으면 그 주소 앞 3자리 (예: 192.168.0) */
+    private fun wifiPrefix(): String? {
+        val n = cm.activeNetwork ?: return null
+        val caps = cm.getNetworkCapabilities(n) ?: return null
+        if (!caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) return null
+        return cm.getLinkProperties(n)?.linkAddresses?.map { it.address }
+            ?.firstOrNull { it is Inet4Address && !it.isLoopbackAddress }?.hostAddress?.substringBeforeLast('.')
+    }
+
+    private fun find(prefix: String): String? {
+        set("포스기 찾는 중…")
+        val found = AtomicReference<String?>(null)
+        val pool = Executors.newFixedThreadPool(32)
+        (1..254).forEach { i -> pool.execute { if (found.get() == null && aliveBase("http://$prefix.$i:$PORT")) found.compareAndSet(null, "$prefix.$i") } }
+        pool.shutdown()
+        pool.awaitTermination(15, TimeUnit.SECONDS)
+        pool.shutdownNow()
+        return found.get()
+    }
+
+    private fun aliveBase(base: String) = runCatching {
+        val j = get("$base/api/announce?since=-1", 1500)
+        j.has("seq") && j.has("items")
+    }.getOrDefault(false)
+
+    private fun get(url: String, readMs: Int): JSONObject = (URL(url).openConnection() as HttpURLConnection).run {
+        connectTimeout = 800; readTimeout = readMs
+        try { JSONObject(inputStream.bufferedReader().readText()) } finally { disconnect() }
+    }
+
+    // ---------------- 알림창 ----------------
+
+    private fun set(s: String) {
+        if (s == status) return
+        status = s
+        sendLog("상태: $s")
+        getSystemService(NotificationManager::class.java).notify(1, notification(s))
+    }
+
+    private fun sendLog(text: String) {
+        val b = baseUrl(prefs).ifEmpty { return }
+        thread(isDaemon = true) {
+            runCatching {
+                val q = URLEncoder.encode(text, "UTF-8")
+                (URL("$b/api/log?app=staff&msg=$q").openConnection() as HttpURLConnection).run {
+                    requestMethod = "POST"; connectTimeout = 1000; readTimeout = 1500
+                    responseCode; disconnect()
+                }
+            }
+        }
+    }
+
+    private fun notification(text: String): Notification {
+        val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        val b = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CH) else @Suppress("DEPRECATION") Notification.Builder(this)
+        return b.setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+            .setContentTitle("초당예반")
+            .setContentText(text)
+            .setOngoing(true)
+            .setContentIntent(open)
+            .build()
+    }
+}
+
+/** 설정 (이 폰 안에만 저장) */
+class Prefs(ctx: Context) {
+    private val p = ctx.getSharedPreferences("staff", Context.MODE_PRIVATE)
+    init {
+        if (!p.getBoolean("extPortMigrated3338", false)) {
+            val savedHost = p.getString("extHost", "taekchonee.iptime.org")?.trim().orEmpty()
+            val savedPort = p.getInt("extPort", 3338)
+            val ed = p.edit().putBoolean("extPortMigrated3338", true)
+            if (savedHost == "taekchonee.iptime.org" && savedPort == 8080) {
+                ed.putInt("extPort", 3338).putString("activeBase", "")
+            }
+            ed.apply()
+        }
+    }
+    companion object {
+        const val ROLE_STAFF = "staff"
+        const val ROLE_SERVER = "server"
+        const val ROLE_OWNER = "owner"
+    }
+    var on: Boolean get() = p.getBoolean("on", true); set(v) = p.edit().putBoolean("on", v).apply()
+    var host: String get() = p.getString("host", "") ?: ""; set(v) = p.edit().putString("host", v).apply()
+    var extHost: String get() = p.getString("extHost", "taekchonee.iptime.org") ?: "taekchonee.iptime.org"; set(v) = p.edit().putString("extHost", v.trim()).apply()
+    var extPort: Int get() = p.getInt("extPort", 3338); set(v) = p.edit().putInt("extPort", v).apply()
+    /** 3단 사용 모드: staff(직원/주방) · server(서버/홀) · owner(사장님) */
+    var role: String
+        get() {
+            val saved = p.getString("role", null)
+            return when (saved) {
+                ROLE_STAFF, ROLE_SERVER, ROLE_OWNER -> saved
+                else -> if (p.getBoolean("ownerMode", false)) ROLE_OWNER else ROLE_STAFF
+            }
+        }
+        set(v) {
+            val normalized = when (v) {
+                ROLE_SERVER, ROLE_OWNER -> v
+                else -> ROLE_STAFF
+            }
+            p.edit()
+                .putString("role", normalized)
+                .putBoolean("ownerMode", normalized == ROLE_OWNER)
+                .apply()
+        }
+    var ownerMode: Boolean
+        get() = role == ROLE_OWNER
+        set(v) {
+            role = if (v) ROLE_OWNER else if (role == ROLE_SERVER) ROLE_SERVER else ROLE_STAFF
+        }
+    val isServerMode: Boolean get() = role == ROLE_SERVER
+    /** 기기별 개인 설정: 신규주문 메뉴 축약 읽기 (다른 기기에 영향 없음) */
+    val hasAnnounceMenuPref: Boolean get() = p.contains("announceMenu")
+    var announceMenu: Boolean get() = p.getBoolean("announceMenu", false); set(v) = p.edit().putBoolean("announceMenu", v).apply()
+    /** 직원/사장 모드에서 TWS 이어폰 음성 명령(조리완료 등) 사용 여부 (태블릿은 기본 OFF) */
+    var voiceCmdEnabled: Boolean get() = p.getBoolean("voiceCmdEnabled", false); set(v) = p.edit().putBoolean("voiceCmdEnabled", v).apply()
+    /** 현재 기기에서 TWS 이어폰 음성 명령(MediaSession)을 켜야 하는지 */
+    val isVoiceCmdActive: Boolean get() = isServerMode || voiceCmdEnabled
+    var activeBase: String get() = p.getString("activeBase", "") ?: ""; set(v) = p.edit().putString("activeBase", v).apply()
+    var engine: String get() = p.getString("engine", "") ?: ""; set(v) = p.edit().putString("engine", v).apply()
+    var voice: String get() = p.getString("voice", "") ?: ""; set(v) = p.edit().putString("voice", v).apply()
+    var rate: Float get() = p.getFloat("rate", 1.2f).coerceIn(0.5f, 2.0f); set(v) = p.edit().putFloat("rate", v.coerceIn(0.5f, 2.0f)).apply()
+    /** 설정 화면에서 '확인 완료'를 한 번 눌렀는지 */
+    var setupDone: Boolean get() = p.getBoolean("setupDone", false); set(v) = p.edit().putBoolean("setupDone", v).apply()
+    /** 음성 모드: "auto" (고급 AI 여성 음성 자동 + 폴백) / "device" (폰 기본 음성만) */
+    var ttsMode: String get() = p.getString("ttsMode", "auto") ?: "auto"; set(v) = p.edit().putString("ttsMode", v).apply()
+    /** 고급 AI 보이스 프리셋: "F3" / "F1" / "F4" / "F5" */
+    var ttsVoicePreset: String get() = p.getString("ttsVoicePreset", "F3") ?: "F3"; set(v) = p.edit().putString("ttsVoicePreset", v).apply()
+    /** 알림음 스타일: "luxury" (고급 벨) / "xylophone" (기존 실로폰) / "off" (끔) */
+    var chimeStyle: String get() = p.getString("chimeStyle", "luxury") ?: "luxury"; set(v) = p.edit().putString("chimeStyle", v).apply()
+}

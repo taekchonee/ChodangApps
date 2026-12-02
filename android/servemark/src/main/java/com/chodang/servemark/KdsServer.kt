@@ -1,0 +1,758 @@
+package com.chodang.servemark
+
+import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import java.io.BufferedInputStream
+import java.io.ByteArrayOutputStream
+import java.net.HttpURLConnection
+import java.net.ServerSocket
+import java.net.Socket
+import java.net.SocketException
+import java.net.URL
+import java.net.URLEncoder
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.ThreadFactory
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.concurrent.thread
+
+/**
+ * 주방 태블릿용 아주 작은 웹 서버 (매장 와이파이 안에서만, 포트 8080).
+ *  GET  /             → 주방 화면 (assets/kds.html)
+ *  GET  /staff        → 직원 앱 하이브리드 화면 (config/staff.html, 5분 자동 갱신)
+ *  GET  /api/state    → 주문표 JSON
+ *  POST /api/cook?id= → 조리완료
+ *  POST /api/undo?id= → 되돌리기
+ *  GET  /api/announce?since= → 직원 폰: 새 방송 문장 (없으면 25초까지 기다림)
+ *  GET  /say           → 사장님 폰용 직접 방송 화면
+ *  POST /api/say?text= → 직접 방송 (홈미니 + 직원 폰)
+ *  GET  /api/soup      → 국·공기밥 남은 양
+ *  POST /api/soup/open?key= → 국 조리완료(+1배치) / key=rice 면 새로 지음(40분 뒤 +1솥)
+ *  POST /api/soup/rice_done → 스마트 플러그 보온 전환 시 짓는 중인 밥 1솥 즉시 완료
+ *  POST /api/soup/undo?key= → 방금 누른 것 되돌리기 (15초 안)
+ *  POST /api/rice/start?pots= → 아침 시작 밥 솥 수
+ *  POST /api/soup/set?key=&i=&pct= → 직원이 바트/솥 남은 % 를 고침
+ *  GET  /api/busy      → 포스 혼잡 상태 (5분/10분 그릇 수)
+ *  GET/POST /api/announce/menu → 신규주문 메뉴 첫 글자 읽기 토글
+ *  POST /api/log?app=&msg= → 다른 앱(간판·주방·알림) 원격 로그 접수
+ *  GET  /api/tts?text=&voice= → 고급 여성 TTS 오디오 프록시 + 메모리 LRU 캐시
+ */
+class KdsServer(
+    context: Context,
+    private val kitchen: Kitchen,
+    private val announcer: Announcer,
+    private val soup: Soup,
+    private val busy: BusyMonitor,
+    private val getMenu: () -> Boolean,
+    private val setMenu: (Boolean) -> Unit,
+    private val getShorts: () -> String,
+    private val setShorts: (String) -> Boolean,
+    private val getTtsRate: () -> Float = { 1.2f },
+    private val setTtsRate: (Float) -> Unit = {},
+    private val voiceOrder: VoiceOrderRunner? = null,
+    private val onChange: () -> Unit
+) {
+
+    companion object {
+        const val PORT = 8080
+        private const val TTS_CACHE_MAX_ITEMS = 40
+        private const val TTS_CACHE_MAX_BYTES = 8 * 1024 * 1024
+        private const val TTS_ITEM_MAX_BYTES = 2 * 1024 * 1024
+        private const val WALKIE_MAX_CLIPS = 10
+        private const val WALKIE_MAX_BYTES = 512 * 1024
+        private val TTS_UPSTREAMS = listOf("http://127.0.0.1:8880/tts", "http://192.168.0.95:8880/tts")
+    }
+
+    private data class CachedAudio(val contentType: String, val bytes: ByteArray)
+
+    private val app = context.applicationContext
+    private val main = Handler(Looper.getMainLooper())
+    @Volatile private var server: ServerSocket? = null
+    @Volatile private var httpPool: ThreadPoolExecutor? = null
+    private val ttsCache = LinkedHashMap<String, CachedAudio>(TTS_CACHE_MAX_ITEMS, 0.75f, true)
+    private var ttsCacheBytes = 0
+    private val walkieClips = LinkedHashMap<String, ByteArray>(12, 0.75f, false)
+    private val todos = TodoStore(app)
+    private val dashPrefs = app.getSharedPreferences("kds_dash", Context.MODE_PRIVATE)
+    @Volatile private var lastCallOwnerAt = 0L
+    @Volatile private var dashTofuTemp = ""
+    @Volatile private var dashTofuAt = 0L
+    @Volatile private var dashCookerStatus = ""
+    @Volatile private var dashWeatherToday = ""
+    @Volatile private var dashWeatherTodayTemp = ""
+    @Volatile private var dashWeather = ""
+    @Volatile private var dashWeatherTemp = ""
+    @Volatile private var dashWeatherAfter = ""
+    @Volatile private var dashWeatherAfterTemp = ""
+    @Volatile private var weatherFetchAt = 0L
+    @Volatile private var weatherFetching = false
+
+    init {
+        val savedAt = dashPrefs.getLong("tofu_at", 0L)
+        val savedTemp = dashPrefs.getString("tofu_temp", "").orEmpty().trim()
+        if (savedTemp.isNotEmpty() && savedAt > 0L && System.currentTimeMillis() - savedAt <= 12 * 3600_000L) {
+            dashTofuTemp = savedTemp
+            dashTofuAt = savedAt
+        }
+    }
+
+    private fun soupJsonWithStats(): String {
+        val obj = org.json.JSONObject(soup.json())
+        obj.put("stats", kitchen.statsJson())
+        return obj.toString()
+    }
+
+    private fun refreshWeatherIfDue() {
+        val now = System.currentTimeMillis()
+        if (weatherFetching || now - weatherFetchAt < 15 * 60_000L) return
+        weatherFetching = true
+        thread(name = "kds-weather", isDaemon = true) {
+            try {
+                val url = "https://api.open-meteo.com/v1/forecast?latitude=37.46&longitude=126.95&hourly=temperature_2m,precipitation_probability,weathercode&timezone=Asia%2FSeoul&forecast_days=3"
+                val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 3000
+                    readTimeout = 3000
+                }
+                val body = try {
+                    if (conn.responseCode != 200) return@thread
+                    conn.inputStream.bufferedReader(Charsets.UTF_8).readText()
+                } finally {
+                    conn.disconnect()
+                }
+                val root = org.json.JSONObject(body)
+                val hourly = root.optJSONObject("hourly") ?: return@thread
+                val times = hourly.optJSONArray("time") ?: return@thread
+                val temps = hourly.optJSONArray("temperature_2m") ?: return@thread
+                val probs = hourly.optJSONArray("precipitation_probability") ?: return@thread
+                val codes = hourly.optJSONArray("weathercode") ?: return@thread
+
+                val fmt = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+                fun summarizeDay(dayOffset: Int, prefixLabel: String): Pair<String, String> {
+                    val cal = java.util.Calendar.getInstance().apply { add(java.util.Calendar.DAY_OF_YEAR, dayOffset) }
+                    val dayPrefix = fmt.format(cal.time)
+                    var maxT = -99.0
+                    var minT = 99.0
+                    var rainHour = -1
+                    var snowHour = -1
+                    var cloudy = false
+                    for (i in 0 until times.length()) {
+                        val ts = times.optString(i)
+                        if (!ts.startsWith(dayPrefix)) continue
+                        val hr = ts.substringAfter("T").substringBefore(":").toIntOrNull() ?: continue
+                        val t = temps.optDouble(i, 0.0)
+                        if (t > maxT) maxT = t
+                        if (t < minT) minT = t
+                        if (hr in 6..22) {
+                            val code = codes.optInt(i, 0)
+                            val prob = probs.optInt(i, 0)
+                            val isSnow = code in 71..77 || code == 85 || code == 86
+                            val isRain = code in 51..67 || code in 80..82 || code in 95..99 || prob >= 50
+                            if (isSnow && snowHour < 0) snowHour = hr
+                            else if (isRain && rainHour < 0) rainHour = hr
+                            if (code in 2..48) cloudy = true
+                        }
+                    }
+                    val tempRange = if (maxT > -50 && minT < 60) "${kotlin.math.round(minT).toInt()}~${kotlin.math.round(maxT).toInt()}°C" else ""
+                    val desc = when {
+                        snowHour >= 0 -> "${prefixLabel}${snowHour}시부터 눈"
+                        rainHour >= 0 -> "${prefixLabel}${rainHour}시부터 비"
+                        cloudy -> "${prefixLabel}구름·흐림"
+                        else -> "${prefixLabel}맑음"
+                    }
+                    return desc to tempRange
+                }
+
+                val (tDesc, tTemp) = summarizeDay(0, "")
+                val (tmDesc, tmTemp) = summarizeDay(1, "내일 ")
+                val (aDesc, aTemp) = summarizeDay(2, "")
+                dashWeatherToday = tDesc
+                dashWeatherTodayTemp = tTemp
+                dashWeather = tmDesc
+                dashWeatherTemp = tmTemp
+                dashWeatherAfter = aDesc
+                dashWeatherAfterTemp = aTemp
+                weatherFetchAt = System.currentTimeMillis()
+            } catch (_: Exception) {
+            } finally {
+                weatherFetching = false
+            }
+        }
+    }
+
+    private fun stateJson(): String {
+        refreshWeatherIfDue()
+        val obj = org.json.JSONObject(kitchen.json())
+        obj.put("notice", todos.getNotice())
+        obj.put("todos", org.json.JSONObject(todos.listJson()).optJSONArray("items") ?: org.json.JSONArray())
+        obj.put("soup", org.json.JSONObject(soup.json()))
+        val now = System.currentTimeMillis()
+        val tofuValid = dashTofuTemp.isNotEmpty() && (dashTofuAt == 0L || now - dashTofuAt <= 12 * 3600_000L)
+        obj.put("dash", org.json.JSONObject()
+            .put("weatherToday", dashWeatherToday)
+            .put("weatherTodayTemp", dashWeatherTodayTemp)
+            .put("weather", dashWeather)
+            .put("weatherTemp", dashWeatherTemp)
+            .put("weatherAfter", dashWeatherAfter)
+            .put("weatherAfterTemp", dashWeatherAfterTemp)
+            .put("tofuTemp", if (tofuValid) dashTofuTemp else "")
+            .put("tofuUpdatedAt", if (tofuValid) dashTofuAt else 0L)
+            .put("cooker", soup.cookerStatus().ifEmpty { dashCookerStatus }))
+        return obj.toString()
+    }
+
+    private fun createHttpPool(): ThreadPoolExecutor {
+        val seq = AtomicInteger(1)
+        val factory = ThreadFactory { r ->
+            Thread(r, "kds-http-${seq.getAndIncrement()}").apply { isDaemon = true }
+        }
+        return ThreadPoolExecutor(
+            6,
+            32,
+            30L,
+            TimeUnit.SECONDS,
+            LinkedBlockingQueue(64),
+            factory
+        ).apply { allowCoreThreadTimeOut(true) }
+    }
+
+    fun start() {
+        if (server != null) return
+        val pool = createHttpPool().also { httpPool = it }
+        thread(name = "kds-server", isDaemon = true) {
+            var attempt = 0
+            while (server == null && attempt < 5) {
+                try {
+                    val s = ServerSocket().apply {
+                        reuseAddress = true
+                        bind(java.net.InetSocketAddress(PORT))
+                    }.also { server = it }
+                    Diag.add("주방 화면 서버 시작 (포트 $PORT)")
+                    while (!s.isClosed) {
+                        val c = try { s.accept() } catch (_: SocketException) { break }
+                        try {
+                            pool.execute { runCatching { handle(c) } }
+                        } catch (_: RejectedExecutionException) {
+                            runCatching {
+                                c.use { sock ->
+                                    sock.soTimeout = 1000
+                                    send(sock, 503, "text/plain", "busy".toByteArray())
+                                }
+                            }
+                        }
+                    }
+                    break
+                } catch (e: Exception) {
+                    attempt++
+                    Diag.add("주방 화면 서버 오류($attempt): ${e.message}")
+                    server = null
+                    if (attempt < 5) runCatching { Thread.sleep(2000) }
+                }
+            }
+        }
+    }
+
+    fun stop() {
+        runCatching { server?.close() }
+        server = null
+        runCatching { httpPool?.shutdownNow() }
+        httpPool = null
+    }
+
+    private fun handle(c: Socket) = c.use { sock ->
+        sock.soTimeout = 10_000
+        val bis = BufferedInputStream(sock.getInputStream())
+        val first = readHttpLine(bis) ?: return@use
+        var contentLength = 0
+        while (true) {
+            val l = readHttpLine(bis) ?: break
+            if (l.isEmpty()) break
+            if (l.startsWith("Content-Length:", ignoreCase = true)) {
+                contentLength = l.substringAfter(':').trim().toIntOrNull()?.coerceAtLeast(0) ?: 0
+            }
+        }
+        val parts = first.split(" ")
+        val method = parts.getOrNull(0) ?: ""
+        val target = parts.getOrNull(1) ?: "/"
+        val path = target.substringBefore('?')
+        val id = Regex("id=(\\d+)").find(target)?.groupValues?.get(1)?.toLongOrNull()
+
+        fun q(name: String) = Regex("[?&]$name=([^&]*)").find(target)?.groupValues?.get(1)
+            ?.let { java.net.URLDecoder.decode(it, "UTF-8") }
+        when {
+            method == "GET" && (path == "/" || path == "/index.html") -> {
+                RemoteConfig.refreshIfDue()
+                send(sock, 200, "text/html; charset=utf-8", RemoteConfig.kdsHtml())
+            }
+            method == "GET" && (path == "/staff" || path == "/staff.html") -> {
+                RemoteConfig.refreshIfDue()
+                send(sock, 200, "text/html; charset=utf-8", RemoteConfig.staffHtml())
+            }
+            method == "GET" && path == "/api/state" ->
+                send(sock, 200, "application/json; charset=utf-8", stateJson().toByteArray())
+            method == "GET" && path == "/api/recipes" ->
+                send(sock, 200, "application/json; charset=utf-8", RemoteConfig.recipesJson())
+            method == "GET" && path == "/api/notice" ->
+                send(sock, 200, "application/json; charset=utf-8", todos.getNoticeJson().toByteArray())
+            method == "POST" && path == "/api/notice" ->
+                send(sock, 200, "application/json; charset=utf-8", todos.setNotice(q("text").orEmpty()).toByteArray())
+            method == "POST" && path == "/api/dash" -> {
+                q("tofu")?.trim()?.let {
+                    if (it.isNotEmpty()) {
+                        val now = System.currentTimeMillis()
+                        dashTofuTemp = it
+                        dashTofuAt = now
+                        dashPrefs.edit().putString("tofu_temp", it).putLong("tofu_at", now).apply()
+                    }
+                }
+                val cookerQ = q("cooker")?.trim().orEmpty()
+                val powerQ = q("power")?.trim()?.toDoubleOrNull()
+                if (cookerQ.isNotEmpty() || powerQ != null) {
+                    val resolved = soup.updateCookerStatus(cookerQ, powerQ)
+                    if (resolved.isNotEmpty()) dashCookerStatus = resolved
+                }
+                send(sock, 200, "application/json", "{\"ok\":true}".toByteArray())
+            }
+            method == "POST" && path == "/api/dash/refresh" -> {
+                weatherFetchAt = 0L
+                refreshWeatherIfDue()
+                RemoteConfig.refreshIfDue()
+                Diag.add("대시보드 수동 새로고침 요청")
+                thread(name = "dash-ha-refresh", isDaemon = true) {
+                    runCatching {
+                        val conn = (URL("http://192.168.0.45/api/webhook/chodang_dash_refresh").openConnection() as HttpURLConnection).apply {
+                            requestMethod = "POST"
+                            connectTimeout = 2000
+                            readTimeout = 2000
+                        }
+                        try { conn.responseCode } finally { conn.disconnect() }
+                    }
+                }
+                send(sock, 200, "application/json", "{\"ok\":true}".toByteArray())
+            }
+            method == "POST" && path == "/api/call_owner" -> {
+                val now = System.currentTimeMillis()
+                val left = ((30_000L - (now - lastCallOwnerAt)) / 1000L).toInt()
+                if (left > 0) {
+                    send(sock, 200, "application/json", "{\"ok\":false,\"cooldownSec\":$left}".toByteArray())
+                } else {
+                    lastCallOwnerAt = now
+                    Diag.add("주방 → 사장님 호출")
+                    announcer.say("주방에서 사장님을 호출했습니다. 빨리 내려오세요.", mini = false, phones = true, target = "owner")
+                    thread(name = "call-owner", isDaemon = true) {
+                        runCatching {
+                            val conn = (URL("http://192.168.0.45/api/webhook/chodang_call_owner").openConnection() as HttpURLConnection).apply {
+                                requestMethod = "POST"
+                                connectTimeout = 3000
+                                readTimeout = 3000
+                            }
+                            try { conn.responseCode } finally { conn.disconnect() }
+                        }
+                    }
+                    send(sock, 200, "application/json", "{\"ok\":true,\"cooldownSec\":30}".toByteArray())
+                }
+            }
+            method == "POST" && path == "/api/cook" && id != null -> {
+                main.post {
+                    val table = kitchen.cook(id, System.currentTimeMillis())
+                    Diag.add("주방 조리완료: $id${if (table != null) " ($table)" else ""}")
+                    if (table != null) {
+                        val msg = formatTableReadyMsg(table)
+                        announcer.say(msg, mini = false, phones = true, target = "server")
+                    }
+                    onChange()
+                }
+                send(sock, 200, "application/json", "{\"ok\":true}".toByteArray())
+            }
+            method == "POST" && path == "/api/cook_voice" -> {
+                val raw = q("data").orEmpty()
+                val reqObj = runCatching { org.json.JSONObject(raw) }.getOrNull()
+                val table = reqObj?.optString("table", "")?.trim().orEmpty()
+                val mode = reqObj?.optString("mode", "all")?.trim().orEmpty().ifEmpty { "all" }
+                val menusArr = reqObj?.optJSONArray("menus")
+                val menus = mutableListOf<String>()
+                if (menusArr != null) {
+                    for (i in 0 until menusArr.length()) {
+                        menusArr.optString(i).trim().takeIf { it.isNotEmpty() }?.let { menus += it }
+                    }
+                }
+                if (table.isEmpty()) {
+                    send(sock, 200, "application/json; charset=utf-8", "{\"ok\":false,\"error\":\"테이블 번호가 없습니다.\"}".toByteArray())
+                } else {
+                    var res: Kitchen.CookVoiceResult? = null
+                    val latch = java.util.concurrent.CountDownLatch(1)
+                    main.post {
+                        val r = kitchen.cookByVoice(table, mode, menus, System.currentTimeMillis())
+                        res = r
+                        if (r.ok) {
+                            Diag.add("음성 조리완료($mode): $table 완료=${r.cookedItems} 남음=${r.remainingItems}")
+                            val tblPrefix = formatTablePrefix(table)
+                            val serverMsg = when {
+                                r.remainingItems.isEmpty() -> formatTableReadyMsg(table)
+                                mode == "exclude" && menus.isNotEmpty() -> {
+                                    val ex = menus.joinToString(", ") { shortVoiceMenu(it) }
+                                    "$tblPrefix, $ex 빼고 음식 나왔습니다."
+                                }
+                                else -> {
+                                    val doneTxt = r.cookedItems.entries.joinToString(", ") { (k, v) ->
+                                        if (v > 1) "${shortVoiceMenu(k)} $v" else shortVoiceMenu(k)
+                                    }
+                                    "$tblPrefix, $doneTxt 나왔습니다."
+                                }
+                            }
+                            announcer.say(serverMsg, mini = false, phones = true, target = "server")
+                            onChange()
+                        } else {
+                            Diag.add("음성 조리완료 실패($table): ${r.error}")
+                        }
+                        latch.countDown()
+                    }
+                    runCatching { latch.await(2000, java.util.concurrent.TimeUnit.MILLISECONDS) }
+                    val r = res
+                    val out = if (r != null && r.ok) {
+                        val rem = r.remainingItems.keys.joinToString(", ") { shortVoiceMenu(it) }
+                        org.json.JSONObject()
+                            .put("ok", true)
+                            .put("partial", r.remainingItems.isNotEmpty())
+                            .put("remaining", rem)
+                    } else {
+                        org.json.JSONObject()
+                            .put("ok", false)
+                            .put("error", r?.error ?: "처리 시간 초과")
+                    }
+                    send(sock, 200, "application/json; charset=utf-8", out.toString().toByteArray())
+                }
+            }
+            method == "POST" && path == "/api/undo" && id != null -> {
+                main.post { kitchen.undo(id); Diag.add("주방 되돌리기: $id"); onChange() }
+                send(sock, 200, "application/json", "{\"ok\":true}".toByteArray())
+            }
+            method == "GET" && path == "/api/announce" -> {
+                sock.soTimeout = 40_000
+                val since = q("since")?.toLongOrNull() ?: -1L
+                val ip = sock.inetAddress?.hostAddress ?: "?"
+                val res = announcer.poll(since, ip, 25_000)
+                res.put("rate", getTtsRate().toDouble())
+                send(sock, 200, "application/json; charset=utf-8", res.toString().toByteArray())
+            }
+            method == "GET" && path == "/api/diag" -> {
+                val appFilter = q("app")
+                val limit = q("n")?.toIntOrNull()?.coerceIn(1, 3000) ?: 500
+                send(sock, 200, "text/plain; charset=utf-8", (Diag.readLogs(appFilter, limit) +
+                    "\n\n마지막 화면 읽기: " + Diag.lastScan).toByteArray())
+            }
+            method == "POST" && path == "/api/log" -> {
+                val appName = q("app")?.trim().orEmpty().ifEmpty { "etc" }.take(20)
+                val msgText = q("msg")?.trim().orEmpty().take(500)
+                if (msgText.isNotEmpty()) Diag.add(appName, msgText)
+                send(sock, 200, "application/json", "{\"ok\":${msgText.isNotEmpty()}}".toByteArray())
+            }
+            method == "GET" && path == "/api/soup" ->
+                send(sock, 200, "application/json; charset=utf-8", soupJsonWithStats().toByteArray())
+            method == "GET" && path == "/api/busy" ->
+                send(sock, 200, "application/json; charset=utf-8", busy.json().toByteArray())
+            method == "POST" && path == "/api/soup/open" -> {
+                val manual = q("manual") == "1" || q("manual") == "true"
+                val ok = q("key")?.let { soup.open(it, manual) } ?: false
+                send(sock, 200, "application/json; charset=utf-8", soupJsonWithStats().replaceFirst("{", "{\"ok\":$ok,").toByteArray())
+            }
+            method == "POST" && path == "/api/soup/miyeok_timer" -> {
+                val action = q("action") ?: "start"
+                val ok = if (action == "cancel") soup.cancelMiyeokTimer() else soup.startMiyeokTimer()
+                send(sock, 200, "application/json; charset=utf-8", soupJsonWithStats().replaceFirst("{", "{\"ok\":$ok,").toByteArray())
+            }
+            method == "POST" && path == "/api/soup/rice_done" -> {
+                val manual = q("manual") == "1" || q("manual") == "true"
+                val ok = soup.finishRiceCook(manual)
+                send(sock, 200, "application/json; charset=utf-8", soupJsonWithStats().replaceFirst("{", "{\"ok\":$ok,").toByteArray())
+            }
+            method == "POST" && path == "/api/soup/undo" -> {
+                val ok = q("key")?.let { soup.undo(it) } ?: false
+                send(sock, 200, "application/json; charset=utf-8", soupJsonWithStats().replaceFirst("{", "{\"ok\":$ok,").toByteArray())
+            }
+            method == "POST" && path == "/api/soup/set" -> {
+                val ok = run {
+                    val k = q("key"); val i = q("i")?.toIntOrNull(); val p = q("pct")?.toIntOrNull()
+                    if (k == null || i == null || p == null) false else soup.set(k, i, p)
+                }
+                send(sock, 200, "application/json; charset=utf-8", soupJsonWithStats().replaceFirst("{", "{\"ok\":$ok,").toByteArray())
+            }
+            method == "POST" && path == "/api/rice/start" -> {
+                val ok = q("pots")?.toDoubleOrNull()?.let { soup.riceStart(it) } ?: false
+                send(sock, 200, "application/json; charset=utf-8", soupJsonWithStats().replaceFirst("{", "{\"ok\":$ok,").toByteArray())
+            }
+            method == "GET" && path == "/say" ->
+                send(sock, 200, "text/html; charset=utf-8", sayPage().toByteArray())
+            method == "POST" && path == "/api/say" -> {
+                val t = q("text")?.trim().orEmpty().take(200)
+                val to = q("to") ?: "both"   // both / mini / phones / owner / server
+                if (t.isNotEmpty()) {
+                    when (to) {
+                        "owner" -> announcer.say(t, mini = false, phones = true, target = "owner")
+                        "server" -> announcer.say(t, mini = false, phones = true, target = "server")
+                        "phones" -> announcer.say(t, mini = false, phones = true, target = "phones")
+                        "mini" -> announcer.say(t, mini = true, phones = false, target = "mini")
+                        else -> announcer.say(t, mini = true, phones = true, target = "all")
+                    }
+                }
+                send(sock, 200, "application/json", "{\"ok\":${t.isNotEmpty()}}".toByteArray())
+            }
+            path == "/api/announce/menu" -> {
+                if (method == "POST") {
+                    val v = q("on")
+                    val next = when (v) { "1", "true" -> true; "0", "false" -> false; else -> !getMenu() }
+                    main.post { setMenu(next) }
+                    send(sock, 200, "application/json", "{\"ok\":true,\"on\":$next}".toByteArray())
+                } else {
+                    send(sock, 200, "application/json", "{\"on\":${getMenu()}}".toByteArray())
+                }
+            }
+            path == "/api/announce/shorts" -> {
+                if (method == "POST") {
+                    val ok = q("data")?.let { setShorts(it) } ?: false
+                    send(sock, 200, "application/json; charset=utf-8", "{\"ok\":$ok,\"shorts\":${getShorts()}}".toByteArray())
+                } else {
+                    send(sock, 200, "application/json; charset=utf-8", "{\"shorts\":${getShorts()}}".toByteArray())
+                }
+            }
+            path == "/api/tts/rate" -> {
+                if (method == "POST") {
+                    val v = q("rate")?.toFloatOrNull()
+                    if (v != null) {
+                        val clamped = v.coerceIn(0.5f, 2.0f)
+                        main.post { setTtsRate(clamped) }
+                        send(sock, 200, "application/json", "{\"ok\":true,\"rate\":${"%.2f".format(java.util.Locale.US, clamped)}}".toByteArray())
+                    } else {
+                        send(sock, 200, "application/json", "{\"ok\":false,\"rate\":${"%.2f".format(java.util.Locale.US, getTtsRate())}}".toByteArray())
+                    }
+                } else {
+                    send(sock, 200, "application/json", "{\"rate\":${"%.2f".format(java.util.Locale.US, getTtsRate())}}".toByteArray())
+                }
+            }
+            method == "GET" && path == "/api/tts" -> {
+                val text = q("text")?.trim().orEmpty().take(200)
+                val voice = q("voice")?.trim().orEmpty().ifEmpty { "F3" }.take(20)
+                val audio = if (text.isNotEmpty()) fetchOrCachedTts(voice, text) else null
+                if (audio != null) send(sock, 200, audio.contentType, audio.bytes)
+                else send(sock, 404, "text/plain", "tts unavailable".toByteArray())
+            }
+            method == "POST" && path == "/api/walkie/upload" -> {
+                if (contentLength !in 64..WALKIE_MAX_BYTES) {
+                    send(sock, 400, "application/json", "{\"ok\":false,\"error\":\"invalid size\"}".toByteArray())
+                } else {
+                    val bytes = readExactBytes(bis, contentLength)
+                    if (bytes == null) {
+                        send(sock, 400, "application/json", "{\"ok\":false,\"error\":\"incomplete body\"}".toByteArray())
+                    } else {
+                        val reqId = q("id")?.trim()?.replace(Regex("[^a-zA-Z0-9_-]"), "").orEmpty().take(32)
+                        val clipId = reqId.ifEmpty { "w${System.currentTimeMillis()}" }
+                        val to = when (q("to")?.trim()) {
+                            "server" -> "server"
+                            "owner" -> "owner"
+                            "all" -> "all"
+                            else -> "phones"
+                        }
+                        val from = q("from")?.trim().orEmpty()
+                        val label = when (from) {
+                            "server" -> "홀 워키토키"
+                            "staff" -> "주방 워키토키"
+                            "owner" -> "사장님 워키토키"
+                            else -> "워키토키"
+                        }
+                        synchronized(walkieClips) {
+                            walkieClips.remove(clipId)
+                            walkieClips[clipId] = bytes
+                            while (walkieClips.size > WALKIE_MAX_CLIPS) {
+                                val oldestKey = walkieClips.entries.iterator().next().key
+                                walkieClips.remove(oldestKey)
+                            }
+                        }
+                        Diag.add("워키토키 생음성($label → $to, ${bytes.size / 1024}KB)")
+                        announcer.sayAudio(clipId, label, to)
+                        send(sock, 200, "application/json; charset=utf-8", "{\"ok\":true,\"id\":\"$clipId\",\"size\":${bytes.size}}".toByteArray())
+                    }
+                }
+            }
+            method == "GET" && path == "/api/walkie/clip" -> {
+                val clipId = q("id")?.trim().orEmpty()
+                val bytes = if (clipId.isNotEmpty()) synchronized(walkieClips) { walkieClips[clipId] } else null
+                if (bytes != null) send(sock, 200, "audio/wav", bytes)
+                else send(sock, 404, "text/plain", "clip not found".toByteArray())
+            }
+            method == "GET" && path == "/api/todos" ->
+                send(sock, 200, "application/json; charset=utf-8", todos.listJson().toByteArray())
+            method == "POST" && path == "/api/todos/add" -> {
+                val text = q("text")?.trim().orEmpty()
+                send(sock, 200, "application/json; charset=utf-8", todos.add(text).toByteArray())
+            }
+            method == "POST" && path == "/api/todos/state" -> {
+                val id = q("id").orEmpty()
+                val st = q("status").orEmpty()
+                send(sock, 200, "application/json; charset=utf-8", todos.setState(id, st).toByteArray())
+            }
+            method == "POST" && path == "/api/todos/delete" -> {
+                val id = q("id").orEmpty()
+                send(sock, 200, "application/json; charset=utf-8", todos.delete(id).toByteArray())
+            }
+            method == "POST" && path == "/api/voice_order" -> {
+                val runner = voiceOrder
+                val data = q("data").orEmpty()
+                if (runner == null) {
+                    send(sock, 200, "application/json; charset=utf-8", "{\"ok\":false,\"error\":\"음성주문 기능 비활성\"}".toByteArray())
+                } else {
+                    val (ok, idleNow, err) = runner.enqueueJson(data)
+                    val out = org.json.JSONObject().put("ok", ok).put("idle", idleNow).put("error", err)
+                    send(sock, 200, "application/json; charset=utf-8", out.toString().toByteArray())
+                }
+            }
+            method == "GET" && path == "/api/voice_order/status" -> {
+                val body = voiceOrder?.statusJson() ?: "{\"executing\":false,\"queueSize\":0,\"idle\":false}"
+                send(sock, 200, "application/json; charset=utf-8", body.toByteArray())
+            }
+            method == "POST" && path == "/api/voice_order/cancel" -> {
+                voiceOrder?.cancelAll()
+                send(sock, 200, "application/json; charset=utf-8", "{\"ok\":true}".toByteArray())
+            }
+            else -> send(sock, 404, "text/plain", "not found".toByteArray())
+        }
+    }
+
+    /** 메모리 LRU 캐시(최대 40건 / 8MB)에서 TTS 오디오를 찾고, 없으면 로컬 TTS 서버에 요청 */
+    private fun fetchOrCachedTts(voice: String, text: String): CachedAudio? {
+        val key = "$voice|$text"
+        synchronized(ttsCache) {
+            ttsCache[key]?.let { return it }
+        }
+        val encText = URLEncoder.encode(text, "UTF-8")
+        val encVoice = URLEncoder.encode(voice, "UTF-8")
+        for (base in TTS_UPSTREAMS) {
+            val fetched = runCatching {
+                val conn = (URL("$base?text=$encText&voice=$encVoice").openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 1200
+                    readTimeout = 8000
+                    useCaches = false
+                }
+                try {
+                    if (conn.responseCode != 200) return@runCatching null
+                    val bytes = conn.inputStream.use { it.readBytes() }
+                    if (bytes.isEmpty() || bytes.size > TTS_ITEM_MAX_BYTES) return@runCatching null
+                    val rawType = conn.contentType?.substringBefore(';')?.trim().orEmpty()
+                    val contentType = if (rawType.startsWith("audio/")) rawType else "audio/wav"
+                    CachedAudio(contentType, bytes)
+                } finally {
+                    conn.disconnect()
+                }
+            }.getOrNull()
+            if (fetched != null) {
+                synchronized(ttsCache) {
+                    ttsCache.remove(key)?.let { ttsCacheBytes -= it.bytes.size }
+                    ttsCache[key] = fetched
+                    ttsCacheBytes += fetched.bytes.size
+                    val it = ttsCache.entries.iterator()
+                    while (it.hasNext() && (ttsCache.size > TTS_CACHE_MAX_ITEMS || ttsCacheBytes > TTS_CACHE_MAX_BYTES)) {
+                        val oldest = it.next()
+                        ttsCacheBytes -= oldest.value.bytes.size
+                        it.remove()
+                    }
+                }
+                return fetched
+            }
+        }
+        return null
+    }
+
+    /** 사장님 폰 크롬용: 문구 입력 */
+    private fun sayPage(): String {
+        return """<!doctype html><html lang=ko><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+<title>직접 방송</title><style>
+body{margin:0;font-family:-apple-system,"Noto Sans KR",sans-serif;background:#0F1117;color:#E8EAF0;padding:18px}
+h1{font-size:20px;margin:0 0 4px}p{color:#888780;font-size:13px;margin:0 0 14px}
+textarea{width:100%;box-sizing:border-box;height:110px;font-size:20px;border-radius:12px;border:1px solid #262A35;background:#181B23;color:#E8EAF0;padding:12px}
+#go{width:100%;height:58px;margin-top:10px;border:none;border-radius:12px;background:#1D9E75;color:#fff;font-size:20px;font-weight:700}
+.p{display:block;width:100%;margin-top:8px;height:50px;border-radius:10px;border:1px solid #262A35;background:#181B23;color:#E8EAF0;font-size:17px;text-align:left;padding:0 14px}
+#m{margin-top:12px;color:#5DCAA5;min-height:20px}</style></head><body>
+<h1>직접 방송</h1><p>매장주방홈미니와 주방 직원 폰으로 보냅니다. 매장 와이파이에서만 됩니다.</p>
+<textarea id=t placeholder="보낼 문구"></textarea>
+<div style="margin-top:10px;font-size:17px"><label><input type=checkbox id=cm checked style="width:20px;height:20px;vertical-align:-4px"> 홈미니</label>
+&nbsp;&nbsp;<label><input type=checkbox id=cp checked style="width:20px;height:20px;vertical-align:-4px"> 직원 폰</label></div>
+<button id=go>보내기</button><div id=m></div>
+<script>
+async function send(x){x=x.trim();if(!x)return;
+const to=cm.checked&&cp.checked?'both':cm.checked?'mini':cp.checked?'phones':'';if(!to){m.textContent='보낼 곳을 하나 이상 골라 주세요';return}
+go.disabled=true;m.textContent='보내는 중…';
+try{const r=await fetch('/api/say?text='+encodeURIComponent(x)+'&to='+to,{method:'POST'});
+if(r.ok){m.textContent='보냄: '+x;t.value=''}else{m.textContent='실패'}}catch(e){m.textContent='실패 (매장 와이파이인지 확인)'}finally{go.disabled=false}}
+go.onclick=()=>send(t.value);
+</script></body></html>"""
+    }
+
+    private fun formatTablePrefix(table: String): String = when {
+        table.startsWith("포장") -> {
+            val num = table.removePrefix("포장").trim()
+            if (num.isNotEmpty()) "포장 ${num}번" else "포장"
+        }
+        table.all { it.isDigit() } -> "${table}번 테이블"
+        else -> "${table} 테이블"
+    }
+
+    private fun formatTableReadyMsg(table: String): String = when {
+        table.startsWith("포장") -> "${formatTablePrefix(table)} 음식 나왔습니다."
+        else -> "${formatTablePrefix(table)} 음식 나왔습니다."
+    }
+
+    private fun shortVoiceMenu(name: String): String {
+        val clean = name.trim()
+        return when {
+            clean.contains("초당순두부") -> "초당"
+            clean.contains("짬뽕순두부") -> "짬뽕"
+            clean.contains("제육") -> "제육"
+            clean.contains("열무") -> "열무"
+            clean.contains("한우미역국") -> "한미"
+            clean.contains("전복미역국") -> "전미"
+            clean.contains("황태") -> "황태"
+            clean.contains("손두부김치") -> "손두부김치"
+            clean.contains("지평막걸리") -> "막걸리"
+            else -> clean
+        }
+    }
+
+    private fun readHttpLine(bis: BufferedInputStream): String? {
+        val out = ByteArrayOutputStream(128)
+        while (true) {
+            val b = bis.read()
+            if (b == -1) return if (out.size() == 0) null else out.toString("UTF-8")
+            if (b == '\n'.code) break
+            if (b != '\r'.code && out.size() < 8192) out.write(b)
+        }
+        return out.toString("UTF-8")
+    }
+
+    private fun readExactBytes(bis: BufferedInputStream, length: Int): ByteArray? {
+        val buf = ByteArray(length)
+        var off = 0
+        while (off < length) {
+            val n = bis.read(buf, off, length - off)
+            if (n <= 0) return null
+            off += n
+        }
+        return buf
+    }
+
+    private fun send(sock: Socket, code: Int, type: String, body: ByteArray) {
+        val reason = when (code) {
+            200 -> "OK"
+            400 -> "Bad Request"
+            503 -> "Service Unavailable"
+            else -> "Not Found"
+        }
+        val head = "HTTP/1.1 $code $reason\r\n" +
+            "Content-Type: $type\r\nContent-Length: ${body.size}\r\n" +
+            "Access-Control-Allow-Origin: *\r\n" +
+            "Cache-Control: no-store\r\nConnection: close\r\n\r\n"
+        sock.getOutputStream().apply { write(head.toByteArray()); write(body); flush() }
+    }
+}

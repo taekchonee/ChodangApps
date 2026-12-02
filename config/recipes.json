@@ -1,0 +1,340 @@
+{
+  "recipes": [
+    {
+      "name": "오이무침",
+      "baseName": "오이",
+      "baseAmount": 3200,
+      "unit": "g",
+      "items": [
+        {
+          "name": "다진마늘",
+          "baseAmount": 300.0
+        },
+        {
+          "name": "고추가루",
+          "baseAmount": 150.0
+        },
+        {
+          "name": "간장",
+          "baseAmount": 150.0
+        },
+        {
+          "name": "설탕",
+          "baseAmount": 150.0
+        },
+        {
+          "name": "2배사과식초",
+          "baseAmount": 90.0
+        },
+        {
+          "name": "참기름",
+          "baseAmount": 90.0
+        },
+        {
+          "name": "통깨",
+          "baseAmount": 40.0
+        }
+      ]
+    },
+    {
+      "name": "봄동겉절이",
+      "baseName": "봄동",
+      "baseAmount": 800,
+      "unit": "g",
+      "items": [
+        {
+          "name": "다진마늘",
+          "baseAmount": 112.5
+        },
+        {
+          "name": "고추가루",
+          "baseAmount": 56.25
+        },
+        {
+          "name": "간장",
+          "baseAmount": 56.25
+        },
+        {
+          "name": "설탕",
+          "baseAmount": 56.25
+        },
+        {
+          "name": "2배사과식초",
+          "baseAmount": 33.75
+        },
+        {
+          "name": "참기름",
+          "baseAmount": 33.75
+        },
+        {
+          "name": "통깨",
+          "baseAmount": 15.0
+        }
+      ]
+    },
+    {
+      "name": "닭가슴살냉채",
+      "baseName": "닭가슴살",
+      "baseAmount": 3200,
+      "unit": "g",
+      "items": [
+        {
+          "name": "파프리카",
+          "baseAmount": 800.0
+        },
+        {
+          "name": "겨자참소스",
+          "baseAmount": 290.91
+        },
+        {
+          "name": "겨자냉채소스",
+          "baseAmount": 218.18
+        },
+        {
+          "name": "진간장",
+          "baseAmount": 75.0
+        },
+        {
+          "name": "참소스",
+          "baseAmount": 150.0
+        },
+        {
+          "name": "2배사과식초",
+          "baseAmount": 60.0
+        }
+      ]
+    },
+    {
+      "name": "아삭이고추",
+      "baseName": "아삭이",
+      "baseAmount": 800,
+      "unit": "g",
+      "items": [
+        {
+          "name": "쌈장",
+          "baseAmount": 266.67
+        },
+        {
+          "name": "고추가루",
+          "baseAmount": 26.67
+        },
+        {
+          "name": "미원",
+          "baseAmount": 3.33
+        },
+        {
+          "name": "통깨",
+          "baseAmount": 13.33
+        },
+        {
+          "name": "땅콩분태",
+          "baseAmount": 40.0
+        },
+        {
+          "name": "참기름",
+          "baseAmount": 26.67
+        },
+        {
+          "name": "다진마늘",
+          "baseAmount": 40.0
+        }
+      ]
+    },
+    {
+      "name": "미역국",
+      "baseName": "자른미역",
+      "baseAmount": 190,
+      "unit": "g",
+      "items": [
+        {
+          "name": "다진마늘",
+          "baseAmount": 166.25
+        },
+        {
+          "name": "참기름",
+          "baseAmount": 142.5
+        },
+        {
+          "name": "물",
+          "baseAmount": 9500.0
+        },
+        {
+          "name": "디포리액기스",
+          "baseAmount": 95.0
+        },
+        {
+          "name": "후추",
+          "baseAmount": 2.0
+        },
+        {
+          "name": "소고기다시다",
+          "baseAmount": 23.75
+        },
+        {
+          "name": "미담채황태내음",
+          "baseAmount": 23.75
+        },
+        {
+          "name": "한주꽃소금",
+          "baseAmount": 23.75
+        },
+        {
+          "name": "국간장",
+          "baseAmount": 71.25
+        }
+      ]
+    },
+    {
+      "name": "황태해장국",
+      "baseName": "황태채",
+      "baseAmount": 220,
+      "unit": "g",
+      "items": [
+        {
+          "name": "무우",
+          "baseAmount": 1320.0
+        },
+        {
+          "name": "참기름/들기름 각각",
+          "baseAmount": 82.5
+        },
+        {
+          "name": "다진마늘",
+          "baseAmount": 192.5
+        },
+        {
+          "name": "물",
+          "baseAmount": 11000.0
+        },
+        {
+          "name": "디포리액기스",
+          "baseAmount": 110.0
+        },
+        {
+          "name": "후추",
+          "baseAmount": 5.5
+        },
+        {
+          "name": "미담채황태내음",
+          "baseAmount": 77.0
+        },
+        {
+          "name": "한주꽃소금",
+          "baseAmount": 33.0
+        },
+        {
+          "name": "청양초조미분말",
+          "baseAmount": 16.5
+        }
+      ]
+    },
+    {
+      "name": "장조림",
+      "baseName": "깐메추리알",
+      "baseAmount": 12000,
+      "unit": "g",
+      "items": [
+        {
+          "name": "진간장",
+          "baseAmount": 1100.0
+        },
+        {
+          "name": "국간장",
+          "baseAmount": 500.0
+        },
+        {
+          "name": "물",
+          "baseAmount": 6000.0
+        },
+        {
+          "name": "노추간장",
+          "baseAmount": 175.0
+        },
+        {
+          "name": "참치액",
+          "baseAmount": 175.0
+        },
+        {
+          "name": "물엿",
+          "baseAmount": 400.0
+        },
+        {
+          "name": "혼다시",
+          "baseAmount": 20.0
+        },
+        {
+          "name": "미림",
+          "baseAmount": 175.0
+        }
+      ]
+    },
+    {
+      "name": "쌈장소스(당조고추)",
+      "baseName": "쌈장",
+      "baseAmount": 600,
+      "unit": "g",
+      "items": [
+        {
+          "name": "물",
+          "baseAmount": 200.0
+        },
+        {
+          "name": "올리고당",
+          "baseAmount": 120.0
+        },
+        {
+          "name": "참기름",
+          "baseAmount": 30.0
+        },
+        {
+          "name": "연두(순)",
+          "baseAmount": 50.0
+        },
+        {
+          "name": "고추가루",
+          "baseAmount": 20.0
+        },
+        {
+          "name": "땅콩분태",
+          "baseAmount": 40.0
+        },
+        {
+          "name": "들깨가루",
+          "baseAmount": 20.0
+        }
+      ]
+    },
+    {
+      "name": "꼬막(문어)샐러드",
+      "baseName": "다진마늘",
+      "baseAmount": 150,
+      "unit": "g",
+      "items": [
+        {
+          "name": "고추가루",
+          "baseAmount": 20.0
+        },
+        {
+          "name": "백설탕",
+          "baseAmount": 20.0
+        },
+        {
+          "name": "통깨",
+          "baseAmount": 20.0
+        },
+        {
+          "name": "참기름",
+          "baseAmount": 80.0
+        },
+        {
+          "name": "해선간장",
+          "baseAmount": 60.0
+        },
+        {
+          "name": "연두(순)",
+          "baseAmount": 30.0
+        }
+      ]
+    }
+  ]
+}

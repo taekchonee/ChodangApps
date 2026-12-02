@@ -1,0 +1,3179 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>초당예반</title>
+<style>
+:root{
+  --bg:#F4F6F9;
+  --surface:#FFFFFF;
+  --subtle:#F1F5F9;
+  --input:#F8FAFC;
+  --border:#E2E8F0;
+  --border-strong:#CBD5E1;
+  --text:#0F172A;
+  --text-2:#475569;
+  --text-3:#94A3B8;
+  --primary:#0D9488;
+  --primary-dark:#0F766E;
+  --primary-soft:#CCFBF1;
+  --primary-tint:#F0FDFA;
+  --primary-border:#99F6E4;
+  --danger:#DC2626;
+  --danger-text:#B91C1C;
+  --danger-soft:#FEF2F2;
+  --danger-border:#FECACA;
+  --warn:#D97706;
+  --warn-text:#B45309;
+  --warn-soft:#FFFBEB;
+  --warn-border:#FDE68A;
+  --info:#2563EB;
+  --info-text:#1D4ED8;
+  --info-soft:#EFF6FF;
+  --info-border:#BFDBFE;
+  --dark:#1E293B;
+  --radius-card:20px;
+  --radius-btn:14px;
+  --shadow-card:0 2px 10px rgba(15,23,42,.04);
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;padding:0;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Noto Sans KR","Apple SD Gothic Neo",sans-serif;font-size:15px;line-height:1.45;-webkit-font-smoothing:antialiased;overscroll-behavior-y:contain}
+button,input,textarea{font-family:inherit;font-size:inherit;color:inherit}
+button{cursor:pointer;border:none;background:none;padding:0;outline:none}
+button:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+.hidden{display:none!important}
+
+/* 상단 고정 세그먼트 탭 */
+.top-tabs-wrap{
+  position:sticky;top:0;z-index:30;
+  background:rgba(244,246,249,.94);
+  backdrop-filter:blur(10px);
+  padding:10px 16px 8px;
+}
+.seg{
+  display:flex;align-items:center;gap:4px;
+  background:#E2E8F0;border-radius:14px;padding:4px;
+}
+.seg-btn{
+  flex:1;min-height:48px;border-radius:11px;
+  font-size:14.5px;font-weight:700;color:var(--text-2);
+  display:flex;align-items:center;justify-content:center;gap:4px;
+  transition:background .16s,color .16s,box-shadow .16s;
+  white-space:nowrap;padding:0 6px;
+}
+.seg-btn.active{
+  background:var(--surface);color:var(--primary-dark);
+  box-shadow:0 1px 4px rgba(15,23,42,.08);
+}
+.seg-sm .seg-btn{min-height:48px;font-size:14px}
+
+/* 본문 컨테이너 */
+.page{padding:6px 16px calc(32px + env(safe-area-inset-bottom));max-width:640px;margin:0 auto}
+.page.has-sticky{padding-bottom:calc(112px + env(safe-area-inset-bottom))}
+
+/* 카드 & 공통 */
+.card{
+  background:var(--surface);border:1px solid var(--border);
+  border-radius:var(--radius-card);padding:16px;
+  box-shadow:var(--shadow-card);margin-bottom:12px;
+}
+.card.danger{background:var(--danger-soft);border:1.5px solid var(--danger)}
+.card.warn{background:var(--warn-soft);border:1.5px solid var(--warn)}
+.card.muted{background:var(--input);box-shadow:none}
+.card.info{background:var(--info-soft);border:1px solid var(--info-border)}
+.card-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.card-title{font-size:17.5px;font-weight:800;letter-spacing:-.02em;margin:0}
+.card-sub{font-size:12.5px;color:var(--text-2);margin-top:2px}
+.card-sub.danger{color:var(--danger-text);font-weight:700;font-size:14px}
+
+.badge{
+  display:inline-flex;align-items:center;justify-content:center;
+  padding:4px 10px;border-radius:999px;font-size:12px;font-weight:700;
+  white-space:nowrap;flex-shrink:0;
+}
+.badge-primary{background:var(--primary-soft);color:var(--primary-dark);border:1px solid var(--primary-border)}
+.badge-danger{background:var(--danger);color:#fff}
+.badge-warn{background:var(--warn);color:#fff}
+.badge-warn-soft{background:var(--warn-soft);color:var(--warn-text);border:1px solid var(--warn-border)}
+.badge-subtle{background:var(--subtle);color:var(--text-2)}
+.badge-info{background:var(--info-soft);color:var(--info-text);border:1px solid var(--info-border)}
+
+.hero-num{font-size:22px;font-weight:800;letter-spacing:-.02em;color:var(--text);white-space:nowrap}
+
+/* 버튼 */
+.btn{
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;
+  min-height:48px;padding:0 16px;border-radius:var(--radius-btn);
+  font-size:15px;font-weight:700;transition:transform .08s,opacity .15s,background .15s;
+  user-select:none;
+}
+.btn:active{transform:scale(.98)}
+.btn:disabled{opacity:.48;pointer-events:none}
+.btn-full{width:100%}
+.btn-sm{min-height:48px;padding:0 14px;font-size:13.5px;border-radius:12px}
+.btn-primary{background:var(--primary);color:#fff;box-shadow:0 2px 6px rgba(13,148,136,.22)}
+.btn-primary:active{background:var(--primary-dark)}
+.btn-tonal{background:var(--primary-soft);color:var(--primary-dark)}
+.btn-secondary{background:var(--subtle);color:var(--text)}
+.btn-outline{background:var(--surface);color:var(--text);border:1px solid var(--border-strong)}
+.btn-danger{background:var(--danger);color:#fff}
+.btn-danger-soft{background:var(--danger-soft);color:var(--danger-text);border:1px solid var(--danger-border)}
+.btn-ghost{background:transparent;color:var(--primary-dark)}
+.btn-row{display:flex;gap:8px;align-items:center}
+.btn-row > .btn{flex:1}
+.btn-row > .btn.grow-15{flex:1.4}
+.btn-row > .btn.grow-2{flex:2}
+.icon-btn{
+  width:48px;height:48px;border-radius:14px;flex-shrink:0;
+  display:inline-flex;align-items:center;justify-content:center;
+  background:var(--surface);border:1px solid var(--border);color:var(--text-2);
+}
+.icon-btn:active{background:var(--subtle)}
+
+/* 입력 */
+.field{
+  width:100%;background:var(--input);border:1.5px solid var(--border);
+  border-radius:14px;padding:12px 14px;font-size:15px;color:var(--text);
+  outline:none;transition:border-color .15s,background .15s;
+}
+.field:focus{border-color:var(--primary);background:var(--surface)}
+textarea.field{resize:vertical;min-height:96px;line-height:1.5}
+.field-label{display:block;font-size:12.5px;font-weight:700;color:var(--text-2);margin:12px 0 6px}
+.field-label:first-child{margin-top:0}
+
+/* 공지 배너 */
+.notice-banner{
+  display:flex;align-items:center;gap:10px;min-height:48px;
+  background:var(--warn-soft);border:1px solid var(--warn-border);
+  border-radius:16px;padding:11px 14px;margin-bottom:12px;cursor:pointer;
+}
+.notice-banner:active{opacity:.88}
+.notice-text{flex:1;font-size:13.5px;font-weight:700;color:var(--text);word-break:keep-all}
+.notice-text.empty{font-weight:500;color:var(--text-3)}
+.notice-edit{font-size:12px;font-weight:700;color:var(--warn-text);flex-shrink:0}
+.nt-editor-wrap{position:relative}
+.nt-popup{
+  position:absolute;z-index:40;min-width:128px;max-width:220px;max-height:190px;
+  overflow-y:auto;-webkit-overflow-scrolling:touch;
+  background:var(--surface);border:1px solid var(--border-strong);border-radius:12px;
+  box-shadow:0 8px 24px rgba(15,23,42,.16);padding:4px;
+}
+.nt-pop-item{
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+  width:100%;min-height:48px;text-align:left;padding:10px 12px;border-radius:8px;
+  font-size:13.5px;font-weight:700;color:var(--text);background:transparent;
+}
+.nt-pop-item:active,.nt-pop-item:hover{background:var(--primary-tint);color:var(--primary-dark)}
+.nt-pop-sub{font-size:11.5px;font-weight:600;color:var(--text-3)}
+.nt-opt-row{
+  display:flex;align-items:center;justify-content:space-between;gap:10px;
+  margin-top:12px;min-height:48px;padding:10px 12px;border-radius:12px;
+  background:var(--primary-tint);border:1px solid var(--primary-border);
+  font-size:13px;font-weight:700;color:var(--primary-dark);cursor:pointer;
+}
+.nt-opt-row input{width:20px;height:20px;accent-color:var(--primary);margin:0;flex-shrink:0}
+
+/* 오늘 할 일 칩 */
+.flow{display:flex;flex-wrap:wrap;gap:8px}
+.todo-chip{
+  display:inline-flex;align-items:center;gap:4px;min-height:48px;
+  padding:8px 14px;border-radius:999px;font-size:14px;
+  border:1px solid var(--border-strong);background:var(--surface);color:var(--text);
+  cursor:pointer;user-select:none;
+}
+.todo-chip:active{opacity:.82}
+.todo-chip.doing{background:var(--primary-soft);border-color:var(--primary);color:var(--primary-dark);font-weight:700}
+.todo-chip.tomorrow{background:var(--warn-soft);border-color:var(--warn-border);color:var(--warn-text)}
+.todo-chip.done{background:var(--subtle);border-color:var(--border);color:var(--text-3);text-decoration:line-through}
+
+/* 용기(바트·밥솥) SVG 시각화 */
+.vessels{
+  display:flex;align-items:flex-end;justify-content:center;gap:10px;
+  margin-top:14px;padding:6px 4px 2px;overflow-x:auto;
+}
+.vessel-item{
+  display:flex;flex-direction:column;align-items:center;
+  user-select:none;-webkit-user-select:none;touch-action:manipulation;
+  cursor:pointer;position:relative;flex-shrink:0;
+}
+.vessel-item:active{transform:scale(.96)}
+.vessel-lbl{font-size:11.5px;font-weight:700;color:var(--text-2);margin-top:5px;white-space:nowrap}
+.vessel-lbl.now{color:var(--primary-dark)}
+.vessel-hint{font-size:12px;color:var(--text-3);margin-top:8px}
+.insight-pill{
+  margin-top:10px;padding:8px 12px;border-radius:12px;
+  background:var(--info-soft);border:1px solid var(--info-border);
+  color:var(--info-text);font-size:13px;font-weight:700;
+}
+.timer-pill{
+  display:inline-flex;align-items:center;gap:6px;margin-top:10px;
+  padding:6px 12px;border-radius:999px;
+  background:var(--primary-soft);border:1px solid var(--primary-border);
+  color:var(--primary-dark);font-size:13.5px;font-weight:800;
+}
+
+/* 빈 상태 / 미연결 */
+.empty-card{text-align:center;padding:24px 20px}
+.empty-icon{width:44px;height:44px;margin:0 auto 10px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:var(--subtle);color:var(--text-3)}
+.empty-icon.warn{background:var(--warn-soft);color:var(--warn)}
+.empty-title{font-size:16.5px;font-weight:800;margin:0 0 6px}
+.empty-desc{font-size:13.5px;color:var(--text-2);margin:0 0 16px;white-space:pre-line}
+
+/* 레시피 카드 */
+.recipe-card{display:flex;align-items:center;justify-content:space-between;gap:12px;cursor:pointer;padding:14px 16px}
+.recipe-card:active{background:var(--input)}
+.ing-row{display:flex;align-items:center;justify-content:space-between;padding:10px 4px;border-bottom:1px solid var(--border)}
+.ing-row:last-child{border-bottom:none}
+.ing-name{font-size:15px;color:var(--text);font-weight:500}
+.ing-amt{font-size:16.5px;font-weight:800;color:var(--primary-dark)}
+
+/* 최근 방송 */
+.recent-item{
+  display:flex;align-items:center;gap:10px;padding:11px 14px;
+  background:var(--surface);border:1px solid var(--border);border-radius:14px;
+  margin-bottom:8px;cursor:pointer;
+}
+.recent-item:active{background:var(--subtle)}
+.recent-msg{flex:1;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* 발주 전용 UI */
+.balju-top{display:flex;align-items:center;gap:8px;margin-bottom:10px}
+.balju-top .seg{flex:1}
+.sec-head{display:flex;align-items:center;justify-content:space-between;padding:12px 4px 6px}
+.sec-title{font-size:13px;font-weight:800;color:var(--text-2);letter-spacing:.01em}
+.sec-meta{font-size:12px;color:var(--text-3);font-weight:600}
+.balju-swipe-wrap{
+  position:relative;overflow:hidden;border-radius:14px;background:var(--surface);
+}
+.balju-swipe-wrap + .balju-swipe-wrap{border-top:1px solid var(--subtle)}
+.balju-swipe-actions{
+  position:absolute;top:0;right:0;bottom:0;display:flex;align-items:stretch;
+  opacity:0;pointer-events:none;transition:opacity .12s;
+}
+.balju-swipe-wrap.swiping .balju-swipe-actions,
+.balju-swipe-wrap.swiped .balju-swipe-actions{opacity:1;pointer-events:auto}
+.balju-sw-btn{
+  width:64px;border:none;color:#fff;font-size:13px;font-weight:800;
+  display:flex;align-items:center;justify-content:center;cursor:pointer;
+  user-select:none;-webkit-user-select:none;
+}
+.balju-sw-btn.hold{background:var(--warn)}
+.balju-sw-btn.hold:active{background:var(--warn-text)}
+.balju-sw-btn.del{background:var(--danger)}
+.balju-sw-btn.del:active{background:var(--danger-text)}
+.balju-row{
+  position:relative;z-index:1;background:var(--surface);
+  display:flex;align-items:center;gap:10px;padding:12px 10px;border-radius:14px;
+  cursor:pointer;transition:transform .18s ease,background .12s;
+  touch-action:pan-y;user-select:none;-webkit-user-select:none;
+}
+.balju-row.dragging{transition:none}
+.balju-row.checked{background:var(--primary-tint)}
+.chk{
+  width:24px;height:24px;border-radius:8px;flex-shrink:0;
+  border:1.5px solid var(--border-strong);background:var(--surface);
+  display:flex;align-items:center;justify-content:center;color:#fff;
+  transition:background .12s,border-color .12s;
+}
+.balju-row.checked .chk{background:var(--primary);border-color:var(--primary)}
+.balju-info{flex:1;min-width:0}
+.balju-line{font-size:15px;font-weight:700;color:var(--text);word-break:break-word}
+.balju-sub{font-size:12px;color:var(--text-2);margin-top:2px;display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.ai-list-scroll{
+  margin-top:6px;max-height:46vh;overflow-y:auto;-webkit-overflow-scrolling:touch;
+  padding-right:2px;
+}
+.suggest-row{
+  display:flex;align-items:center;justify-content:space-between;gap:10px;
+}
+.chip-btn{
+  display:inline-flex;align-items:center;gap:4px;min-height:48px;
+  padding:8px 14px;border-radius:999px;font-size:14px;font-weight:600;
+  background:var(--surface);border:1px solid var(--border-strong);color:var(--text);
+}
+.chip-btn.active{background:var(--primary-soft);border-color:var(--primary);color:var(--primary-dark);font-weight:700}
+.chip-btn:active{opacity:.82}
+.sup-row{display:flex;align-items:center;gap:12px;padding:10px;border-radius:14px;cursor:pointer}
+.sup-row:active{background:var(--subtle)}
+.sup-row + .sup-row{border-top:1px solid var(--subtle)}
+.sup-avatar{
+  width:42px;height:42px;border-radius:12px;flex-shrink:0;
+  background:var(--primary-soft);border:1px solid var(--primary-border);
+  color:var(--primary-dark);font-size:17px;font-weight:800;
+  display:flex;align-items:center;justify-content:center;
+}
+.sticky-cta{
+  position:fixed;left:0;right:0;bottom:0;z-index:25;
+  padding:14px 16px calc(14px + env(safe-area-inset-bottom));
+  background:linear-gradient(to bottom,rgba(244,246,249,0),var(--bg) 24%,var(--bg));
+}
+.sticky-cta-inner{max-width:608px;margin:0 auto;display:flex;gap:10px}
+.suggest-item{
+  padding:10px 12px;border-radius:12px;background:var(--input);
+  border:1px solid var(--border);margin-top:6px;cursor:pointer;
+}
+.suggest-item:active{background:var(--primary-tint);border-color:var(--primary-border)}
+.preview-box{
+  background:var(--input);border:1px solid var(--border);border-radius:14px;
+  padding:12px 14px;font-size:14px;white-space:pre-wrap;line-height:1.5;
+  max-height:220px;overflow-y:auto;color:var(--text);
+}
+
+/* 스위치 */
+.switch-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:6px 0}
+.toggle{position:relative;width:48px;height:28px;flex-shrink:0}
+.toggle input{opacity:0;width:0;height:0}
+.toggle-track{
+  position:absolute;inset:0;border-radius:999px;background:#CBD5E1;transition:.2s;cursor:pointer;
+}
+.toggle-track:before{
+  content:"";position:absolute;width:22px;height:22px;left:3px;top:3px;
+  border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.2);transition:.2s;
+}
+.toggle input:checked + .toggle-track{background:var(--primary)}
+.toggle input:checked + .toggle-track:before{transform:translateX(20px)}
+
+/* 슬라이더 */
+input[type=range]{
+  width:100%;accent-color:var(--primary);height:28px;cursor:pointer;
+}
+
+/* 바텀시트 모달 */
+.sheet-backdrop{
+  position:fixed;inset:0;z-index:80;background:rgba(15,23,42,.48);
+  display:flex;align-items:flex-end;justify-content:center;
+  opacity:0;pointer-events:none;transition:opacity .18s;
+}
+.sheet-backdrop.open{opacity:1;pointer-events:auto}
+.sheet{
+  width:100%;max-width:560px;max-height:88vh;overflow-y:auto;
+  background:var(--surface);border-radius:24px 24px 0 0;
+  padding:12px 20px calc(22px + env(safe-area-inset-bottom));
+  transform:translateY(28px);transition:transform .2s ease-out;
+  box-shadow:0 -8px 30px rgba(15,23,42,.18);
+}
+.sheet-backdrop.open .sheet{transform:translateY(0)}
+.sheet-handle{width:38px;height:4px;border-radius:99px;background:#CBD5E1;margin:0 auto 14px}
+.sheet-title{font-size:18px;font-weight:800;margin:0}
+.sheet-sub{font-size:13px;color:var(--text-2);margin:4px 0 14px}
+
+/* Undo 스낵바 & 토스트 */
+.undo-bar{
+  position:fixed;left:16px;right:16px;bottom:calc(16px + env(safe-area-inset-bottom));z-index:60;
+  max-width:560px;margin:0 auto;
+  background:var(--dark);color:#fff;border-radius:16px;
+  padding:6px 14px;display:flex;align-items:center;gap:10px;
+  box-shadow:0 8px 24px rgba(15,23,42,.24);
+}
+.undo-msg{flex:1;font-size:14px;font-weight:600}
+.undo-act{color:#5EEAD4;font-weight:800;font-size:14px;min-height:48px;padding:0 12px;display:inline-flex;align-items:center}
+.toast{
+  position:fixed;left:50%;bottom:84px;transform:translateX(-50%);z-index:95;
+  background:rgba(15,23,42,.9);color:#fff;padding:10px 16px;border-radius:999px;
+  font-size:13.5px;font-weight:600;max-width:86vw;text-align:center;
+  opacity:0;pointer-events:none;transition:opacity .18s;
+}
+.toast.show{opacity:1}
+</style>
+</head>
+<body>
+
+<!-- 상단 세그먼트 탭 -->
+<div class="top-tabs-wrap">
+  <div class="seg" id="mainTabs" role="tablist">
+    <button class="seg-btn active" data-tab="kitchen" role="tab">주방 현황</button>
+    <button class="seg-btn" data-tab="recipes" role="tab">레시피</button>
+    <button class="seg-btn" data-tab="say" role="tab">직접 방송</button>
+    <button class="seg-btn hidden" data-tab="balju" id="tabBaljuBtn" role="tab">발주</button>
+  </div>
+</div>
+
+<!-- 1. 주방 현황 탭 -->
+<section id="sec-kitchen" class="page">
+  <div class="notice-banner" id="noticeBanner">
+    <span class="badge badge-warn">공지</span>
+    <div class="notice-text empty" id="noticeText">사장님 공지를 적으려면 탭하세요</div>
+    <span class="notice-edit">수정</span>
+  </div>
+
+  <div class="card" id="todoCard">
+    <div class="card-head">
+      <h2 class="card-title" style="font-size:16.5px">오늘 할 일</h2>
+      <button class="btn btn-tonal btn-sm" id="addTodoBtn">+ 추가</button>
+    </div>
+    <div id="todoEmpty" style="font-size:12.5px;color:var(--text-3);margin-top:10px">등록된 할 일이 없습니다 · + 추가를 눌러 적어 두세요</div>
+    <div class="flow hidden" id="todoFlow" style="margin-top:10px"></div>
+  </div>
+
+  <div class="card empty-card hidden" id="emptyStateCard">
+    <div class="empty-icon" id="emptyIcon"></div>
+    <h3 class="empty-title" id="emptyTitle"></h3>
+    <p class="empty-desc" id="emptyDesc"></p>
+    <button class="btn btn-full" id="emptyActionBtn"></button>
+  </div>
+
+  <div id="soupList"></div>
+</section>
+
+<!-- 2. 레시피 탭 -->
+<section id="sec-recipes" class="page hidden">
+  <div class="sec-head" style="padding-top:4px">
+    <span class="sec-title">양념 · 육수 계량 레시피</span>
+    <span class="sec-meta" id="recipeCountMeta"></span>
+  </div>
+  <div id="recipeList"></div>
+</section>
+
+<!-- 3. 직접 방송 탭 -->
+<section id="sec-say" class="page hidden">
+  <div class="card">
+    <h2 class="card-title">직접 음성 방송</h2>
+    <p class="card-sub" style="margin-bottom:12px">주방 스피커(홈미니)와 직원 폰으로 음성 안내를 보냅니다.</p>
+    <textarea class="field" id="sayInput" rows="3" placeholder="주방으로 전달할 안내 문구를 입력하세요"></textarea>
+    <label class="field-label">보낼 대상</label>
+    <div class="seg seg-sm" id="sayTargetSeg">
+      <button class="seg-btn active" data-to="both">전체</button>
+      <button class="seg-btn" data-to="mini">홈미니</button>
+      <button class="seg-btn" data-to="phones">직원 폰</button>
+    </div>
+    <button class="btn btn-primary btn-full" id="saySendBtn" style="margin-top:14px">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+      방송 보내기
+    </button>
+  </div>
+
+  <div id="recentSayWrap" class="hidden">
+    <div class="sec-head">
+      <span class="sec-title">최근 보낸 방송 · 탭해서 다시 입력</span>
+    </div>
+    <div id="recentSayList"></div>
+  </div>
+</section>
+
+<!-- 4. 발주 탭 (사장님 전용) -->
+<section id="sec-balju" class="page hidden">
+  <div class="balju-top">
+    <div class="seg seg-sm" id="baljuSubTabs">
+      <button class="seg-btn active" data-sub="today">오늘 발주</button>
+      <button class="seg-btn" data-sub="compose">문자 작성</button>
+      <button class="seg-btn" data-sub="suppliers">발주처</button>
+    </div>
+    <button class="icon-btn" id="baljuCfgBtn" aria-label="발주 설정">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
+    </button>
+  </div>
+  <div id="baljuBody"></div>
+
+  <!-- 발주 하단 고정 CTA (발주 섹션 내부에 배치해 다른 탭 노출 원천 차단) -->
+  <div class="sticky-cta hidden" id="baljuSticky">
+    <div class="sticky-cta-inner">
+      <button class="btn btn-outline" id="baljuPassBtn" style="flex:1">패스</button>
+      <button class="btn btn-primary" id="baljuOrderBtn" style="flex:2">품목을 골라 주세요</button>
+    </div>
+  </div>
+</section>
+
+<!-- 되돌리기 스낵바 -->
+<div class="undo-bar hidden" id="undoBar">
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#5EEAD4" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+  <span class="undo-msg" id="undoMsg"></span>
+  <button class="undo-act" id="undoBtn">되돌리기</button>
+</div>
+
+<!-- 공통 바텀시트 -->
+<div class="sheet-backdrop" id="sheetBackdrop">
+  <div class="sheet" id="sheetBox">
+    <div class="sheet-handle"></div>
+    <h3 class="sheet-title" id="sheetTitle"></h3>
+    <p class="sheet-sub" id="sheetSub"></p>
+    <div id="sheetContent"></div>
+  </div>
+</div>
+
+<!-- 웹 토스트(브라우저 단독 열기 폴백) -->
+<div class="toast" id="webToast"></div>
+
+<script>
+(() => {
+  'use strict';
+
+  const Bridge = window.StaffBridge || null;
+  const isHttpOrigin = location.protocol === 'http:' || location.protocol === 'https:';
+
+  /* ---------------- 상태 ---------------- */
+  const state = {
+    tab: 'kitchen',
+    role: 'staff',
+    ownerMode: false,
+    alertOn: true,
+    connected: isHttpOrigin,
+    status: isHttpOrigin ? '주방 알림 받는 중' : '대기',
+    activeBase: isHttpOrigin ? location.origin : '',
+    notice: '',
+    todosSig: '',
+    soupSig: '',
+    soupData: null,
+    miyeokEndAt: 0,
+    undoKey: '',
+    undoTimer: null,
+    recipes: [],
+    recipesLoadedFromServer: false,
+    sayTarget: 'both',
+    balju: {
+      sub: 'today',
+      init: false,
+      loading: false,
+      error: null,
+      rec: null,
+      queue: [],
+      rows: [],
+      catalog: [],
+      catalogDate: '',
+      cfg: null,
+      selectedSupplier: 0,
+      draft: '',
+      orderCtx: null,
+      orderSkipped: null
+    }
+  };
+
+  /* ---------------- 유틸 ---------------- */
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const digits = (s) => String(s || '').replace(/[^0-9]/g, '');
+
+  function todayIso() {
+    const d = new Date();
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  }
+  function todayKorean() {
+    const d = new Date();
+    const w = ['일','월','화','수','목','금','토'][d.getDay()];
+    return `${d.getMonth() + 1}월 ${d.getDate()}일 ${w}요일`;
+  }
+  function fmtNum(n) {
+    const v = Number(n) || 0;
+    return v === Math.floor(v) ? String(Math.floor(v)) : String(Math.round(v * 10) / 10);
+  }
+  function toast(msg) {
+    if (Bridge && Bridge.toast) {
+      Bridge.toast(String(msg));
+      return;
+    }
+    const el = $('webToast');
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(toast._t);
+    toast._t = setTimeout(() => el.classList.remove('show'), 2600);
+  }
+
+  function apiBase() {
+    if (state.activeBase) return state.activeBase.replace(/\/$/, '');
+    if (isHttpOrigin) return '';
+    return '';
+  }
+
+  async function apiFetch(path, method = 'GET') {
+    const base = apiBase();
+    if (!isHttpOrigin && !base) throw new Error('포스기 미연결');
+    const ctrl = new AbortController();
+    const tid = setTimeout(() => ctrl.abort(), 4500);
+    try {
+      const res = await fetch(base + path, { method, cache: 'no-store', signal: ctrl.signal });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      return await res.json();
+    } finally {
+      clearTimeout(tid);
+    }
+  }
+
+  /* ---------------- 네이티브 브리지 비동기 콜백 ---------------- */
+  let cbSeq = 1;
+  const pendingCbs = new Map();
+  function bridgeAsync(fnName, ...args) {
+    return new Promise((resolve, reject) => {
+      if (!Bridge || typeof Bridge[fnName] !== 'function') {
+        reject(new Error('안드로이드 앱 안에서만 사용할 수 있는 기능입니다.'));
+        return;
+      }
+      const reqId = 'r' + (cbSeq++);
+      pendingCbs.set(reqId, { resolve, reject });
+      try {
+        Bridge[fnName](reqId, ...args);
+      } catch (e) {
+        pendingCbs.delete(reqId);
+        reject(e);
+      }
+    });
+  }
+  window.__onBridgeCb = (reqId, ok, payload) => {
+    const p = pendingCbs.get(reqId);
+    if (!p) return;
+    pendingCbs.delete(reqId);
+    if (ok) p.resolve(payload);
+    else p.reject(new Error(payload || '오류가 발생했습니다.'));
+  };
+
+  /* ---------------- 바텀시트 ---------------- */
+  function openSheet(title, subtitle, htmlOrBuilder) {
+    $('sheetTitle').textContent = title || '';
+    const subEl = $('sheetSub');
+    if (subtitle) { subEl.textContent = subtitle; subEl.classList.remove('hidden'); }
+    else { subEl.textContent = ''; subEl.classList.add('hidden'); }
+    const box = $('sheetContent');
+    box.innerHTML = '';
+    if (typeof htmlOrBuilder === 'string') box.innerHTML = htmlOrBuilder;
+    else if (typeof htmlOrBuilder === 'function') htmlOrBuilder(box, closeSheet);
+    $('sheetBackdrop').classList.add('open');
+  }
+  function closeSheet() {
+    $('sheetBackdrop').classList.remove('open');
+  }
+  $('sheetBackdrop').addEventListener('click', (e) => {
+    if (e.target === $('sheetBackdrop')) closeSheet();
+  });
+
+  function openConfirm(title, message, yesText, onYes, danger = false) {
+    openSheet(title, '', (box, close) => {
+      box.innerHTML = `
+        <p style="margin:2px 0 18px;font-size:14.5px;color:var(--text-2);white-space:pre-line;line-height:1.5">${esc(message)}</p>
+        <div class="btn-row">
+          <button class="btn btn-outline" id="cfNo">취소</button>
+          <button class="btn ${danger ? 'btn-danger' : 'btn-primary'} grow-15" id="cfYes">${esc(yesText)}</button>
+        </div>`;
+      box.querySelector('#cfNo').onclick = close;
+      box.querySelector('#cfYes').onclick = () => { close(); onYes(); };
+    });
+  }
+
+  /* ---------------- 탭 전환 & ownerMode 동기화 ---------------- */
+  function switchTab(tab, forceBaljuRefresh = false) {
+    if (tab === 'balju' && !state.ownerMode) tab = 'kitchen';
+    state.tab = tab;
+    document.querySelectorAll('#mainTabs .seg-btn').forEach((b) => {
+      b.classList.toggle('active', b.dataset.tab === tab);
+    });
+    ['kitchen', 'recipes', 'say', 'balju'].forEach((t) => {
+      $('sec-' + t).classList.toggle('hidden', t !== tab);
+    });
+    if (tab === 'kitchen') pollKitchen(true);
+    if (tab === 'recipes') {
+      renderRecipes();
+      if (!state.recipesLoadedFromServer) fetchRecipes();
+    }
+    if (tab === 'say') renderRecentSay();
+    if (tab === 'balju') onBaljuTabOpen(forceBaljuRefresh);
+    else $('baljuSticky').classList.add('hidden');
+  }
+
+  $('mainTabs').addEventListener('click', (e) => {
+    const btn = e.target.closest('.seg-btn');
+    if (btn && btn.dataset.tab) switchTab(btn.dataset.tab);
+  });
+
+  function applyNativeState(s) {
+    if (!s) return;
+    const prevConn = state.connected;
+    const prevBase = state.activeBase;
+    state.role = s.role || (s.ownerMode ? 'owner' : 'staff');
+    state.ownerMode = state.role === 'owner' || !!s.ownerMode;
+    state.alertOn = s.alertOn !== false;
+    state.connected = !!s.connected;
+    state.status = s.status || '';
+    if (s.activeBase !== undefined) state.activeBase = s.activeBase || (isHttpOrigin ? location.origin : '');
+
+    $('tabBaljuBtn').classList.toggle('hidden', !state.ownerMode);
+    if (!state.ownerMode && state.tab === 'balju') {
+      switchTab('kitchen');
+    }
+    if (state.tab === 'kitchen' && (prevConn !== state.connected || prevBase !== state.activeBase)) {
+      pollKitchen(true);
+    }
+    if (state.connected && !state.recipesLoadedFromServer) {
+      fetchRecipes();
+    }
+  }
+
+  window.__onNativeState = (s) => applyNativeState(s);
+  window.__openTab = (tab, force) => switchTab(tab, !!force);
+  window.__openBaljuSettings = () => {
+    if (!state.ownerMode) return;
+    switchTab('balju');
+    openBaljuSettingsSheet(true);
+  };
+  window.__onBaljuChanged = () => {
+    refreshBaljuConfig();
+    if (state.tab === 'balju') {
+      if (state.balju.sub === 'today') loadBaljuToday();
+      else renderBalju();
+    }
+  };
+  window.__handleBack = () => {
+    if ($('sheetBackdrop').classList.contains('open')) { closeSheet(); return true; }
+    if (state.tab === 'balju' && state.balju.sub !== 'today') {
+      state.balju.sub = 'today';
+      renderBalju();
+      return true;
+    }
+    return false;
+  };
+
+  /* =====================================================================
+   * 1. 주방 현황 탭
+   * ===================================================================== */
+  function showEmptyState(isOff, title, desc) {
+    const card = $('emptyStateCard');
+    card.classList.remove('hidden');
+    const icon = $('emptyIcon');
+    icon.className = 'empty-icon' + (isOff ? '' : ' warn');
+    icon.innerHTML = isOff
+      ? '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13.73 21a2 2 0 0 1-3.46 0"/><path d="M18.63 13A17.89 17.89 0 0 1 18 8"/><path d="M6.26 6.26A5.86 5.86 0 0 0 6 8c0 7-3 9-3 9h14"/><path d="M18 8a6 6 0 0 0-9.33-5"/><line x1="1" y1="1" x2="23" y2="23"/></svg>'
+      : '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>';
+    $('emptyTitle').textContent = title;
+    $('emptyDesc').textContent = desc;
+    const btn = $('emptyActionBtn');
+    btn.className = 'btn btn-full ' + (isOff ? 'btn-primary' : 'btn-secondary');
+    btn.textContent = isOff ? '알림 켜기' : '다시 연결 시도';
+    btn.onclick = () => {
+      if (isOff) {
+        if (Bridge && Bridge.enableAlerts) Bridge.enableAlerts();
+      } else {
+        if (Bridge && Bridge.wakeService) Bridge.wakeService();
+        pollKitchen(true);
+      }
+    };
+  }
+
+  async function pollKitchen(force = false) {
+    if (state.tab !== 'kitchen') return;
+    if (!state.alertOn && Bridge) {
+      showEmptyState(true, '주방 알림이 꺼져 있어요', '알림을 켜면 실시간 주문 방송과\n국·공기밥 남은 양을 바로 확인할 수 있어요.');
+      $('soupList').innerHTML = '';
+      state.soupSig = '';
+      return;
+    }
+    if (!apiBase() && !isHttpOrigin) {
+      showEmptyState(false, '매장 포스기와 연결을 기다리고 있어요', '매장 Wi-Fi 또는 LTE가 연결되면\n남은 양이 자동으로 표시됩니다.');
+      $('soupList').innerHTML = '';
+      state.soupSig = '';
+      return;
+    }
+    try {
+      const [soup, todos, notice] = await Promise.all([
+        apiFetch('/api/soup'),
+        apiFetch('/api/todos').catch(() => null),
+        apiFetch('/api/notice').catch(() => null)
+      ]);
+      if (notice) renderNotice(notice.text || '');
+      if (todos) renderTodos(todos.items || []);
+      if (soup) {
+        const riceItem = (soup.items || []).find((x) => x.kind === 'rice' || x.key === 'rice');
+        if (riceItem && typeof riceItem.cookerStatus !== 'string') {
+          const st = await apiFetch('/api/state').catch(() => null);
+          const dc = String((st && st.dash && st.dash.cooker) || '').trim();
+          state.lastDashCooker = dc;
+          riceItem.cookerStatus = dc;
+          riceItem.cookerCooking = dc.includes('취사') && !dc.includes('완료');
+        } else if (riceItem) {
+          state.lastDashCooker = String(riceItem.cookerStatus || '').trim();
+        }
+        $('emptyStateCard').classList.add('hidden');
+        if (Bridge && Bridge.updateSales) {
+          Bridge.updateSales(Number(soup.stats && soup.stats.totalSales) || 0);
+        }
+        renderSoupList(soup, force);
+      }
+    } catch (_) {
+      if (!state.soupSig) {
+        showEmptyState(false, '매장 포스기와 연결을 기다리고 있어요', '매장 Wi-Fi 또는 LTE가 연결되면\n남은 양이 자동으로 표시됩니다.');
+      }
+    }
+  }
+
+  function renderNotice(text) {
+    const t = String(text || '').trim();
+    state.notice = t;
+    const el = $('noticeText');
+    if (!t) {
+      el.textContent = '사장님 공지 없음 · 탭해서 작성';
+      el.classList.add('empty');
+    } else {
+      el.textContent = t;
+      el.classList.remove('empty');
+    }
+  }
+
+  const NOTICE_MAX = 300;
+  const NOTICE_DAYS = ['일', '월', '화', '수', '목', '금', '토'];
+  const NOTICE_PHRASES = ['단체 예약', '대관 예정', '예약', '포장 예약', '미역국 넉넉히', '황태 넉넉히', '조기 마감', '임시 휴무'];
+  const NOTICE_TIMES = (() => {
+    const arr = [];
+    for (let h = 10; h <= 20; h++) {
+      const hh = String(h).padStart(2, '0');
+      arr.push(`${hh}:00`, `${hh}:30`);
+    }
+    return arr;
+  })();
+
+  function formatNoticeDate(d) {
+    return `${d.getMonth() + 1}/${d.getDate()}(${NOTICE_DAYS[d.getDay()]})`;
+  }
+
+  function makeDateOffset(days) {
+    const d = new Date();
+    d.setHours(12, 0, 0, 0);
+    d.setDate(d.getDate() + days);
+    return d;
+  }
+
+  function resolveMonthDay(month, day) {
+    if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+    const now = new Date();
+    let y = now.getFullYear();
+    if (month < now.getMonth() + 1 - 6) y += 1;
+    const d = new Date(y, month - 1, day, 12, 0, 0);
+    if (d.getMonth() !== month - 1 || d.getDate() !== day) return null;
+    return d;
+  }
+
+  function splitNoticeClauses(text) {
+    const raw = String(text || '').trim();
+    if (!raw) return [];
+    const lines = raw.split(/\n+/);
+    const out = [];
+    lines.forEach((ln) => {
+      const parts = ln.trim().split(/(?=(?:^|\s)\d{1,2}\s*[\/\.]\s*\d{1,2}\s*\([일월화수목금토]\))/);
+      parts.forEach((p) => {
+        const t = p.trim();
+        if (t) out.push(t);
+      });
+    });
+    return out;
+  }
+
+  function extractNewNoticeParts(prevText, nextText) {
+    const norm = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+    const prevClauses = new Set(splitNoticeClauses(prevText).map(norm));
+    const nextClauses = splitNoticeClauses(nextText);
+    const added = nextClauses.filter((c) => !prevClauses.has(norm(c)));
+    return added.join('. ');
+  }
+
+  function noticeToSpoken(text) {
+    const dayMap = { '일': '일요일', '월': '월요일', '화': '화요일', '수': '수요일', '목': '목요일', '금': '금요일', '토': '토요일' };
+    return String(text || '')
+      .replace(/(\d{1,2})\s*[\/\.]\s*(\d{1,2})\s*\(([일월화수목금토])\)/g, (_, m, d, w) => `${Number(m)}월 ${Number(d)}일 ${dayMap[w] || w}`)
+      .replace(/(\d{1,2})\s*[\/\.]\s*(\d{1,2})(?!\d)/g, (_, m, d) => `${Number(m)}월 ${Number(d)}일`)
+      .replace(/(\d{1,2}):(\d{2})/g, (_, h, min) => (Number(min) === 0 ? `${Number(h)}시` : `${Number(h)}시 ${Number(min)}분`))
+      .replace(/\s*\n+\s*/g, ', ')
+      .replace(/\s{2,}/g, ' ')
+      .trim();
+  }
+
+  function getCaretCoords(ta, pos) {
+    const style = window.getComputedStyle(ta);
+    const mirror = document.createElement('div');
+    const props = [
+      'boxSizing', 'width', 'overflowX', 'overflowY',
+      'borderTopWidth', 'borderRightWidth', 'borderBottomWidth', 'borderLeftWidth',
+      'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft',
+      'fontStyle', 'fontVariant', 'fontWeight', 'fontStretch', 'fontSize',
+      'lineHeight', 'fontFamily', 'textAlign', 'letterSpacing', 'wordSpacing', 'tabSize'
+    ];
+    mirror.style.position = 'absolute';
+    mirror.style.visibility = 'hidden';
+    mirror.style.whiteSpace = 'pre-wrap';
+    mirror.style.wordWrap = 'break-word';
+    mirror.style.top = '0';
+    mirror.style.left = '-9999px';
+    props.forEach((p) => { mirror.style[p] = style[p]; });
+    mirror.style.width = ta.clientWidth + 'px';
+    mirror.textContent = ta.value.slice(0, pos);
+    const span = document.createElement('span');
+    span.textContent = '\u200b';
+    mirror.appendChild(span);
+    document.body.appendChild(mirror);
+    const lh = parseFloat(style.lineHeight) || (parseFloat(style.fontSize) * 1.45) || 21;
+    const coords = {
+      left: span.offsetLeft - ta.scrollLeft,
+      top: span.offsetTop - ta.scrollTop + lh + 4
+    };
+    document.body.removeChild(mirror);
+    return coords;
+  }
+
+  function buildNoticePopup(beforeCaret) {
+    const text = String(beforeCaret || '');
+    const out = [];
+    const push = (label, sub, replaceFrom, insert) => {
+      if (!out.some((x) => x.label === label && x.insert === insert)) {
+        out.push({ label, sub: sub || '', replaceFrom, insert });
+      }
+    };
+
+    // 현재 작성 중인 문장(줄 또는 마지막 날짜 이후) 파악
+    const lastNl = text.lastIndexOf('\n');
+    const curLine = text.slice(lastNl + 1);
+    const dateMatches = [...curLine.matchAll(/\d{1,2}\/\d{1,2}\([일월화수목금토]\)/g)];
+    const curEntry = dateMatches.length ? curLine.slice(dateMatches[dateMatches.length - 1].index) : curLine;
+    const hasTimeInEntry = /\d{1,2}:\d{2}/.test(curEntry);
+
+    // 1) 날짜 패턴 (12/5, 12//5, 12.5, 12-5, 오늘, 내일, 모레)
+    const mDate = text.match(/(?:^|[\s\n])(\d{1,2})[\/\.\-]{1,2}(\d{1,2})$/);
+    if (mDate) {
+      const d = resolveMonthDay(Number(mDate[1]), Number(mDate[2]));
+      if (d) {
+        const tok = mDate[0].replace(/^[\s\n]/, '');
+        const full = formatNoticeDate(d);
+        push(full, '요일 자동완성', text.length - tok.length, full + ' ');
+        return out;
+      }
+    }
+    const mRel = text.match(/(?:^|[\s\n])(오늘|내일|모레)$/);
+    if (mRel) {
+      const off = mRel[1] === '오늘' ? 0 : mRel[1] === '내일' ? 1 : 2;
+      const full = formatNoticeDate(makeDateOffset(off));
+      push(full, mRel[1], text.length - mRel[1].length, full + ' ');
+      return out;
+    }
+
+    // 2) 시간 콜론 입력 (예: 10:, 11:, 12:3) → :00 / :30 팝업
+    const mColon = text.match(/(?:^|[\s\n])(\d{1,2}):([0-5]?)$/);
+    if (mColon) {
+      const h = Number(mColon[1]);
+      if (h >= 10 && h <= 21) {
+        const hh = String(h).padStart(2, '0');
+        const tok = mColon[0].replace(/^[\s\n]/, '');
+        const from = text.length - tok.length;
+        const mPrefix = mColon[2];
+        ['00', '30'].forEach((mm) => {
+          if (!mPrefix || mm.startsWith(mPrefix)) {
+            push(`:${mm}`, `${hh}:${mm}`, from, `${hh}:${mm} `);
+          }
+        });
+        if (out.length) return out;
+      }
+    }
+
+    // 3) "11시" / "11시반" 입력
+    const mKorTime = text.match(/(?:^|[\s\n])(\d{1,2})시(반)?$/);
+    if (mKorTime) {
+      const h = Number(mKorTime[1]);
+      if (h >= 10 && h <= 21) {
+        const hh = String(h).padStart(2, '0');
+        const tok = mKorTime[0].replace(/^[\s\n]/, '');
+        const from = text.length - tok.length;
+        if (mKorTime[2]) {
+          push(`${hh}:30`, '', from, `${hh}:30 `);
+        } else {
+          push(`${hh}:00`, '', from, `${hh}:00 `);
+          push(`${hh}:30`, '', from, `${hh}:30 `);
+        }
+        return out;
+      }
+    }
+
+    // 4) 날짜 직후 공백 → 10:00부터 30분 간격 시간 팝업
+    if (/\([일월화수목금토]\)\s+$/.test(text)) {
+      NOTICE_TIMES.forEach((t) => push(t, '', text.length, t + ' '));
+      return out;
+    }
+
+    // 5) 숫자 입력 (커서 위치 문맥에 따라 hh -> :00/:30 또는 N명)
+    const mNum = text.match(/(?:^|[\s\n])(\d{1,2})$/);
+    if (mNum) {
+      const tok = mNum[1];
+      const n = Number(tok);
+      const from = text.length - tok.length;
+      if (!hasTimeInEntry) {
+        // hh (10~20) 입력 시 :00 / :30 팝업
+        if (tok.length === 2 && n >= 10 && n <= 20) {
+          const hh = String(n).padStart(2, '0');
+          push(':00', `${hh}:00`, from, `${hh}:00 `);
+          push(':30', `${hh}:30`, from, `${hh}:30 `);
+          return out;
+        }
+        // 날짜 직후 한 자리 숫자 (1 또는 2) 입력 시 해당 시간대 필터링
+        if (tok.length === 1 && /\([일월화수목금토]\)\s+\d$/.test(text)) {
+          NOTICE_TIMES.filter((t) => t.startsWith(tok)).forEach((t) => push(t, '', from, t + ' '));
+          if (out.length) return out;
+        }
+      } else if (n >= 1 && n <= 99) {
+        // 시간 입력 후 숫자 → N명 자동완성
+        push(`${n}명`, '인원', from, `${n}명 `);
+        return out;
+      }
+    }
+
+    // 6) 한글 초성 / 접두어 입력 → 관련 문구 팝업 (예: ㄷ -> 단체 예약, 대관 예정)
+    const mWord = text.match(/(?:^|[\s\n])([가-힣ㄱ-ㅎ]{1,6})$/);
+    if (mWord) {
+      const q = mWord[1];
+      const from = text.length - q.length;
+      const isCho = /^[ㄱ-ㅎ]+$/.test(q);
+      const getCho = (s) => Array.from(s).map((c) => {
+        const code = c.charCodeAt(0) - 0xAC00;
+        return (code >= 0 && code < 11172) ? CHO[Math.floor(code / 588)] : c;
+      }).join('');
+      NOTICE_PHRASES.forEach((p) => {
+        const cleanP = p.replace(/\s+/g, '');
+        if ((isCho && getCho(cleanP).startsWith(q)) || (!isCho && cleanP.startsWith(q) && p !== q)) {
+          push(p, '', from, p + ' ');
+        }
+      });
+      if (out.length) return out.slice(0, 6);
+    }
+
+    return out;
+  }
+
+  $('noticeBanner').onclick = () => {
+    if (!apiBase() && !isHttpOrigin) return toast('포스기와 연결된 뒤에 바꿀 수 있습니다');
+    const prevNotice = state.notice || '';
+    openSheet('사장님 공지', '날짜·시간·초성을 입력하면 커서 위치에 자동완성이 뜹니다', (box, close) => {
+      box.innerHTML = `
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px">
+          <span style="font-size:12.5px;font-weight:700;color:var(--text-2)">공지 내용</span>
+          <span id="ntLen" style="font-size:11.5px;color:var(--text-3)">0/${NOTICE_MAX}</span>
+        </div>
+        <div class="nt-editor-wrap" id="ntWrap">
+          <textarea class="field" id="ntInput" rows="5" maxlength="${NOTICE_MAX}" placeholder="예: 12/1(화) 10:30 단체 예약 12명">${esc(prevNotice)}</textarea>
+          <div class="nt-popup hidden" id="ntPopup"></div>
+        </div>
+        <label class="nt-opt-row">
+          <span>신규 추가된 공지만 직원 폰 음성 알림 (TTS)</span>
+          <input type="checkbox" id="ntSpeakChk" checked>
+        </label>
+        <div class="btn-row" style="margin-top:14px">
+          <button class="btn btn-secondary" id="ntClear">비우기</button>
+          <button class="btn btn-primary grow-15" id="ntSave">추가</button>
+        </div>`;
+
+      const inp = box.querySelector('#ntInput');
+      const lenEl = box.querySelector('#ntLen');
+      const popEl = box.querySelector('#ntPopup');
+      let lastCaret = inp.value.length;
+      let isComposing = false;
+
+      const hidePopup = () => {
+        popEl.classList.add('hidden');
+        popEl.innerHTML = '';
+      };
+
+      const applySuggestion = (item) => {
+        // 한국어 IME 조합 중인 글자가 중복 입력되지 않도록 커밋 후 커서 위치에 삽입
+        const wasComposing = isComposing;
+        const pos = inp.selectionStart ?? lastCaret;
+        const end = inp.selectionEnd ?? pos;
+        if (wasComposing) {
+          inp.blur();
+          isComposing = false;
+        }
+        const val = inp.value;
+        const safePos = Math.min(pos, val.length);
+        const safeEnd = Math.min(Math.max(end, safePos), val.length);
+        const safeFrom = Math.min(item.replaceFrom, safePos);
+        const before = val.slice(0, safeFrom);
+        const after = val.slice(safeEnd);
+        const nextVal = (before + item.insert + after).slice(0, NOTICE_MAX);
+        const nextCaret = Math.min(NOTICE_MAX, before.length + item.insert.length);
+        inp.value = nextVal;
+        lastCaret = nextCaret;
+        inp.focus();
+        inp.setSelectionRange(nextCaret, nextCaret);
+        updatePopup();
+      };
+
+      const updatePopup = () => {
+        lenEl.textContent = `${inp.value.length}/${NOTICE_MAX}`;
+        const pos = inp.selectionStart ?? inp.value.length;
+        lastCaret = pos;
+        const items = buildNoticePopup(inp.value.slice(0, pos));
+        if (!items.length) {
+          hidePopup();
+          return;
+        }
+        popEl.innerHTML = '';
+        items.forEach((item) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'nt-pop-item';
+          btn.innerHTML = `<span>${esc(item.label)}</span>${item.sub ? `<span class="nt-pop-sub">${esc(item.sub)}</span>` : ''}`;
+          btn.onmousedown = (e) => e.preventDefault();
+          btn.onclick = (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            applySuggestion(item);
+          };
+          popEl.appendChild(btn);
+        });
+        popEl.classList.remove('hidden');
+
+        // 커서 위치를 따라가도록 팝업 좌표 계산
+        const caret = getCaretCoords(inp, pos);
+        const popW = Math.min(popEl.offsetWidth || 160, inp.clientWidth);
+        const left = Math.max(0, Math.min(caret.left, Math.max(0, inp.clientWidth - popW)));
+        const top = Math.max(24, Math.min(caret.top, inp.clientHeight + 6));
+        popEl.style.left = `${left}px`;
+        popEl.style.top = `${top}px`;
+      };
+
+      inp.addEventListener('compositionstart', () => { isComposing = true; });
+      inp.addEventListener('compositionend', () => { isComposing = false; updatePopup(); });
+      inp.addEventListener('input', updatePopup);
+      inp.addEventListener('click', updatePopup);
+      inp.addEventListener('keyup', (e) => {
+        if (e.key === 'Escape') { hidePopup(); return; }
+        if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(e.key)) updatePopup();
+      });
+      inp.addEventListener('scroll', () => {
+        if (!popEl.classList.contains('hidden')) updatePopup();
+      });
+
+      const save = async (val, speakPhones) => {
+        hidePopup();
+        close();
+        try {
+          const r = await apiFetch('/api/notice?text=' + encodeURIComponent(val), 'POST');
+          const saved = String(r.text || '').trim();
+          renderNotice(saved);
+          if (saved && speakPhones && saved !== prevNotice.trim()) {
+            const addedOnly = extractNewNoticeParts(prevNotice, saved);
+            const spoken = noticeToSpoken(addedOnly);
+            if (spoken) {
+              try {
+                await apiFetch(`/api/say?text=${encodeURIComponent('사장님 공지입니다. ' + spoken)}&to=phones`, 'POST');
+                toast('공지 반영 · 신규 내용 직원 폰 음성 알림 전송됨');
+                return;
+              } catch {}
+            }
+          }
+          toast(saved ? '공지가 저장되었습니다' : '공지를 비웠습니다');
+        } catch { toast('저장 실패'); }
+      };
+
+      box.querySelector('#ntClear').onclick = () => save('', false);
+      box.querySelector('#ntSave').onclick = () => save(inp.value.trim(), box.querySelector('#ntSpeakChk').checked);
+
+      lenEl.textContent = `${inp.value.length}/${NOTICE_MAX}`;
+      setTimeout(() => inp.focus(), 60);
+    });
+  };
+
+  function renderTodos(items) {
+    const sig = JSON.stringify(items);
+    if (sig === state.todosSig) return;
+    state.todosSig = sig;
+    const flow = $('todoFlow');
+    const empty = $('todoEmpty');
+    if (!items.length) {
+      empty.classList.remove('hidden');
+      flow.classList.add('hidden');
+      flow.innerHTML = '';
+      return;
+    }
+    empty.classList.add('hidden');
+    flow.classList.remove('hidden');
+    const order = { doing: 0, today: 1, tomorrow: 2, done: 3 };
+    const prefix = { doing: '[진행] ', today: '[오늘] ', tomorrow: '[내일] ', done: '[완료] ' };
+    const sorted = [...items].sort((a, b) => (order[a.status] ?? 1) - (order[b.status] ?? 1));
+    flow.innerHTML = '';
+    sorted.forEach((it) => {
+      const st = it.status || 'today';
+      const chip = document.createElement('button');
+      chip.className = 'todo-chip ' + st;
+      chip.textContent = (prefix[st] || '[오늘] ') + (it.text || '');
+      chip.onclick = () => openTodoActionSheet(it);
+      flow.appendChild(chip);
+    });
+  }
+
+  $('addTodoBtn').onclick = () => {
+    if (!apiBase() && !isHttpOrigin) return toast('포스기와 연결된 뒤에 추가할 수 있습니다');
+    openSheet('오늘 할 일 추가', '모든 직원 폰에 함께 공유됩니다', (box, close) => {
+      box.innerHTML = `
+        <input class="field" id="tdInput" placeholder="예 : 제육 소분, 야채 손질" autocomplete="off">
+        <button class="btn btn-primary btn-full" id="tdAdd" style="margin-top:14px">추가하기</button>`;
+      const inp = box.querySelector('#tdInput');
+      setTimeout(() => inp.focus(), 80);
+      box.querySelector('#tdAdd').onclick = async () => {
+        const t = inp.value.trim();
+        if (!t) return toast('내용을 입력해 주세요');
+        close();
+        try {
+          const r = await apiFetch('/api/todos/add?text=' + encodeURIComponent(t), 'POST');
+          state.todosSig = '';
+          renderTodos(r.items || []);
+        } catch { toast('추가 실패'); }
+      };
+    });
+  };
+
+  function openTodoActionSheet(it) {
+    if (!apiBase() && !isHttpOrigin) return toast('포스기와 연결된 뒤에 바꿀 수 있습니다');
+    const opts = [
+      ['doing', '진행중으로 표시'],
+      ['today', '오늘 할 일로 표시'],
+      ['tomorrow', '내일 할 일 (내일 09:00 복귀)'],
+      ['done', '완료 (취소선 · 48시간 뒤 삭제)']
+    ];
+    openSheet(it.text || '할 일', '상태를 선택하세요', (box, close) => {
+      opts.forEach(([st, lbl]) => {
+        const active = (it.status || 'today') === st;
+        const b = document.createElement('button');
+        b.className = 'btn btn-full ' + (active ? 'btn-tonal' : 'btn-secondary');
+        b.style.marginBottom = '8px';
+        b.textContent = (active ? '✓ ' : '') + lbl;
+        b.onclick = async () => {
+          close();
+          try {
+            const r = await apiFetch(`/api/todos/state?id=${encodeURIComponent(it.id)}&status=${st}`, 'POST');
+            state.todosSig = '';
+            renderTodos(r.items || []);
+          } catch { toast('변경 실패'); }
+        };
+        box.appendChild(b);
+      });
+      const del = document.createElement('button');
+      del.className = 'btn btn-danger btn-full';
+      del.style.marginTop = '4px';
+      del.textContent = '삭제';
+      del.onclick = async () => {
+        close();
+        try {
+          const r = await apiFetch(`/api/todos/delete?id=${encodeURIComponent(it.id)}`, 'POST');
+          state.todosSig = '';
+          renderTodos(r.items || []);
+        } catch { toast('삭제 실패'); }
+      };
+      box.appendChild(del);
+    });
+  }
+
+  /* ---- 바트 / 밥솥 SVG ---- */
+  function fillColorForPct(pct) {
+    if (pct <= 20) return '#EF4444';
+    if (pct <= 45) return '#F59E0B';
+    return '#0D9488';
+  }
+  function vesselSvg(item, big = false) {
+    const pct = Math.max(0, Math.min(100, Math.round(Number(item.pct) || 0)));
+    const scale = big ? 1.55 : 1;
+    if (item.type === 'cook') {
+      const w = Math.round(66 * scale), h = Math.round(74 * scale);
+      return `<svg width="${w}" height="${h}" viewBox="0 0 66 74">
+        <path d="M22 14 C20 10 25 8 23 3 M33 13 C31 9 36 7 34 2 M44 14 C42 10 47 8 45 3" stroke="#F59E0B" stroke-width="2.2" fill="none" stroke-linecap="round"/>
+        <rect x="20" y="15" width="26" height="5" rx="2.5" fill="#D97706"/>
+        <rect x="8" y="20" width="50" height="44" rx="13" fill="#FFFBEB" stroke="#F59E0B" stroke-width="2.2"/>
+        <rect x="10" y="22" width="46" height="9" rx="5" fill="#FEF3C7"/>
+        <circle cx="48" cy="26.5" r="2.4" fill="#EF4444"/>
+        <text x="33" y="42" text-anchor="middle" font-size="10.5" font-weight="800" fill="#B45309">취사중</text>
+        <text x="33" y="56" text-anchor="middle" font-size="12.5" font-weight="800" fill="#0F172A">${esc(item.extra || '')}</text>
+        <path d="M18 69 Q25 65 33 69 Q41 73 48 69" stroke="#F59E0B" stroke-width="2.2" fill="none" stroke-linecap="round"/>
+      </svg>`;
+    }
+    if (item.type === 'pot') {
+      const w = Math.round(62 * scale), h = Math.round(70 * scale);
+      const col = fillColorForPct(pct);
+      const innerH = 38;
+      const fh = Math.round(innerH * pct / 100);
+      const fy = 62 - fh;
+      const cid = 'cp' + Math.random().toString(36).slice(2, 8);
+      return `<svg width="${w}" height="${h}" viewBox="0 0 62 70">
+        <defs><clipPath id="${cid}"><rect x="10" y="24" width="42" height="38" rx="9"/></clipPath></defs>
+        <rect x="18" y="13" width="26" height="5" rx="2.5" fill="${item.now ? '#0F766E' : '#94A3B8'}"/>
+        <rect x="8" y="18" width="46" height="46" rx="12" fill="#F8FAFC" stroke="${item.now ? '#0D9488' : '#CBD5E1'}" stroke-width="${item.now ? 2.4 : 1.6}"/>
+        <g clip-path="url(#${cid})">
+          <rect x="10" y="${fy}" width="42" height="${fh}" fill="${col}" fill-opacity="0.26"/>
+          ${fh > 2 ? `<rect x="10" y="${fy}" width="42" height="3" fill="${col}"/>` : ''}
+        </g>
+        <text x="31" y="47" text-anchor="middle" font-size="13" font-weight="800" fill="#0F172A">${pct}%</text>
+      </svg>`;
+    }
+    // 국 바트 (1/4 좁음, 1/2 넓음)
+    const isHalf = String(item.type || '').includes('1/2');
+    const vw = isHalf ? 84 : 58;
+    const vh = 68;
+    const w = Math.round(vw * scale), h = Math.round(vh * scale);
+    const col = fillColorForPct(pct);
+    const innerH = 44;
+    const fh = Math.round(innerH * pct / 100);
+    const fy = 60 - fh;
+    const cid = 'cv' + Math.random().toString(36).slice(2, 8);
+    return `<svg width="${w}" height="${h}" viewBox="0 0 ${vw} ${vh}">
+      <defs><clipPath id="${cid}"><rect x="7" y="16" width="${vw - 14}" height="44" rx="7"/></clipPath></defs>
+      <rect x="3" y="11" width="${vw - 6}" height="6" rx="3" fill="${item.now ? '#0D9488' : '#CBD5E1'}"/>
+      <rect x="6" y="15" width="${vw - 12}" height="46" rx="8" fill="#F8FAFC" stroke="${item.now ? '#0D9488' : '#CBD5E1'}" stroke-width="${item.now ? 2.2 : 1.6}"/>
+      <g clip-path="url(#${cid})">
+        <rect x="7" y="${fy}" width="${vw - 14}" height="${fh}" fill="${col}" fill-opacity="0.28"/>
+        ${fh > 2 ? `<rect x="7" y="${fy}" width="${vw - 14}" height="3" fill="${col}"/>` : ''}
+      </g>
+      <text x="${vw / 2}" y="43" text-anchor="middle" font-size="13" font-weight="800" fill="#0F172A">${pct}%</text>
+    </svg>`;
+  }
+
+  function bindLongPress(el, cb) {
+    let timer = null;
+    let moved = false;
+    const start = () => {
+      moved = false;
+      clearTimeout(timer);
+      timer = setTimeout(() => { if (!moved) cb(); }, 420);
+    };
+    const cancel = () => clearTimeout(timer);
+    el.addEventListener('touchstart', start, { passive: true });
+    el.addEventListener('touchmove', () => { moved = true; cancel(); }, { passive: true });
+    el.addEventListener('touchend', cancel);
+    el.addEventListener('touchcancel', cancel);
+    el.addEventListener('mousedown', start);
+    el.addEventListener('mouseup', cancel);
+    el.addEventListener('mouseleave', cancel);
+    el.addEventListener('contextmenu', (e) => { e.preventDefault(); cb(); });
+  }
+
+  function formatMiyeokLeft(endAt) {
+    const sec = Math.max(0, Math.floor((endAt - Date.now()) / 1000));
+    const mm = String(Math.floor(sec / 60)).padStart(2, '0');
+    const ss = String(sec % 60).padStart(2, '0');
+    return `끓이는 중 · ${mm}:${ss}`;
+  }
+
+  function renderSoupList(data, force = false) {
+    const items = data.items || [];
+    const sig = JSON.stringify(items);
+    if (!force && sig === state.soupSig) return;
+    state.soupSig = sig;
+    state.soupData = data;
+    state.miyeokEndAt = 0;
+
+    const host = $('soupList');
+    host.innerHTML = '';
+    items.forEach((o) => {
+      host.appendChild(o.kind === 'rice' ? buildRiceCard(o) : buildSoupCard(o));
+    });
+  }
+
+  function buildSoupCard(o) {
+    const name = o.name || '';
+    const unit = o.unit || '인분';
+    const key = o.key || '';
+    const ready = !!o.ready;
+    const started = !!o.started;
+    const low = !!o.low;
+    const remain = Number(o.remain) || 0;
+    const pot = Number(o.pot) || 0;
+    const action = o.action || '조리완료';
+
+    const card = document.createElement('div');
+    card.className = 'card' + (low ? ' danger' : !ready ? ' muted' : '');
+
+    let rightHtml = '';
+    if (!ready) rightHtml = '<span class="badge badge-subtle">설정 필요</span>';
+    else if (!started) rightHtml = '<span class="badge badge-subtle">시작 전</span>';
+    else if (low) {
+      const urgent = String(o.say || '').replace(name, '').trim() || '끓이세요';
+      rightHtml = `<span class="badge badge-danger">${esc(urgent)}</span>`;
+    } else rightHtml = `<span class="hero-num">약 ${remain}${esc(unit)}</span>`;
+
+    card.innerHTML = `
+      <div class="card-head">
+        <div>
+          <h3 class="card-title">${esc(name)}</h3>
+          ${low ? `<div class="card-sub danger">약 ${remain}${esc(unit)} 남음</div>` : ''}
+        </div>
+        ${rightHtml}
+      </div>`;
+
+    if (!ready) return card;
+
+    const vats = o.vats || [];
+    const vWrap = document.createElement('div');
+    vWrap.className = 'vessels';
+    vats.forEach((v, idx) => {
+      const item = { type: v.size || '1/4', pct: v.pct || 0, label: v.label || '', now: !!v.now, idx: started ? idx : -1 };
+      const el = document.createElement('div');
+      el.className = 'vessel-item';
+      el.innerHTML = vesselSvg(item) + `<span class="vessel-lbl ${item.now ? 'now' : ''}">${esc(item.label || item.type)}</span>`;
+      if (started) {
+        bindLongPress(el, () => {
+          const cap = Number(v.cap) || 0;
+          const total = vats.reduce((a, x) => a + (Number(x.cap) || 0) * (Number(x.pct) || 0) / 100, 0);
+          const rest = total - cap * (Number(v.pct) || 0) / 100;
+          openEditPctSheet(key, `${name} · ${item.type} 바트`, item, cap, rest, unit);
+        });
+      }
+      vWrap.appendChild(el);
+    });
+    card.appendChild(vWrap);
+
+    const hint = document.createElement('div');
+    hint.className = 'vessel-hint';
+    hint.textContent = started ? '용기를 길게 눌러 실제 남은 양을 보정할 수 있어요' : '조리완료를 누르면 그때부터 셉니다';
+    card.appendChild(hint);
+
+    const openConfirmDone = () => {
+      const msg = started
+        ? `남은 ${remain}${unit} + ${pot}${unit} = ${remain + pot}${unit}으로 바꿉니다. 맞나요?\n(새 1/4 바트 · 새 1/2 바트 추가)`
+        : `${pot}${unit}(1/4 바트 + 1/2 바트)부터 셉니다. 맞나요?`;
+      openConfirm(`${name} ${action}`, msg, `네, ${action}`, () => {
+        postSoup(`/api/soup/open?key=${encodeURIComponent(key)}`, key, `${name} ${action}`);
+      });
+    };
+
+    if (key === 'miyeok') {
+      const mEnd = Number(o.miyeokCookEndAt) || 0;
+      state.miyeokEndAt = mEnd;
+      const cooking = mEnd > Date.now();
+      const badge = document.createElement('div');
+      badge.id = 'miyeokTimerBadge';
+      badge.className = 'timer-pill' + (cooking ? '' : ' hidden');
+      badge.textContent = cooking ? formatMiyeokLeft(mEnd) : '';
+      card.appendChild(badge);
+
+      const row = document.createElement('div');
+      row.className = 'btn-row';
+      row.style.marginTop = '12px';
+
+      const tBtn = document.createElement('button');
+      tBtn.className = 'btn ' + (cooking ? 'btn-outline' : 'btn-secondary');
+      tBtn.style.fontSize = '13.5px';
+      tBtn.textContent = cooking ? '타이머 취소' : '조리시작(120분)';
+      tBtn.onclick = () => {
+        if (cooking) {
+          openConfirm('미역국 타이머 취소', '120분 조리 타이머를 취소할까요?', '네, 취소', () => {
+            postSoup('/api/soup/miyeok_timer?action=cancel', 'miyeok', '미역국 타이머 취소');
+          }, true);
+        } else {
+          openConfirm('미역국 120분 조리시작', `120분 뒤 자동으로 가스밸브가 잠기고 조리완료(+${pot}${unit}) 처리됩니다. 시작할까요?`, '네, 시작', () => {
+            postSoup('/api/soup/miyeok_timer?action=start', 'miyeok', '미역국 120분 조리 시작');
+          });
+        }
+      };
+
+      const dBtn = document.createElement('button');
+      dBtn.className = 'btn grow-15 ' + (low ? 'btn-danger' : 'btn-primary');
+      dBtn.style.fontSize = '14px';
+      dBtn.textContent = `${action} (+${pot}${unit})`;
+      dBtn.onclick = openConfirmDone;
+
+      row.appendChild(tBtn);
+      row.appendChild(dBtn);
+      card.appendChild(row);
+    } else {
+      const btn = document.createElement('button');
+      btn.className = 'btn btn-full ' + (low ? 'btn-danger' : 'btn-primary');
+      btn.style.marginTop = '12px';
+      btn.textContent = `${action} (+${pot}${unit})`;
+      btn.onclick = openConfirmDone;
+      card.appendChild(btn);
+    }
+    return card;
+  }
+
+  function buildRiceCard(o) {
+    const per = Number(o.perPot) || 17;
+    const cookMin = Number(o.cookMin) || 40;
+    const ready = !!o.ready;
+    if (!ready) {
+      const c = document.createElement('div');
+      c.className = 'card muted';
+      c.innerHTML = '<div class="card-head"><h3 class="card-title">공기밥</h3><span class="badge badge-subtle">설정 필요</span></div>';
+      return c;
+    }
+    const started = !!o.started;
+    const low = started && !!o.low;
+    const remain = Number(o.remain) || 0;
+    const potsNow = Math.round((Number(o.potsNow) || 0) * 10) / 10;
+
+    const card = document.createElement('div');
+    card.className = 'card' + (low ? ' danger' : !started ? ' warn' : '');
+
+    let rightHtml = '';
+    if (!started) rightHtml = '<span class="badge badge-warn-soft">오늘 수량 설정 필요</span>';
+    else if (low) rightHtml = '<span class="badge badge-danger">밥 지으세요</span>';
+    else rightHtml = `<span class="hero-num">약 ${remain}공기</span>`;
+
+    const subHtml = low
+      ? `<div class="card-sub danger">약 ${remain}공기 남음 · ${potsNow.toFixed(1)}솥</div>`
+      : (started ? `<div class="card-sub">현재 ${potsNow.toFixed(1)}솥 기준</div>` : '');
+
+    card.innerHTML = `<div class="card-head"><div><h3 class="card-title">공기밥</h3>${subHtml}</div>${rightHtml}</div>`;
+
+    const avgPots = Number(o.avgPots) || 0;
+    if (avgPots > 0) {
+      const dayType = o.weekend ? '주말' : '평일';
+      const tip = document.createElement('div');
+      tip.className = 'insight-pill';
+      tip.textContent = `최근 ${dayType} 평균 ${avgPots.toFixed(1)}솥 (약 ${Number(o.avgBowls) || 0}공기)`;
+      card.appendChild(tip);
+    }
+
+    const pots = o.pots || [];
+    const cooking = Array.isArray(o.cooking) ? o.cooking : [];
+    const cookerStatus = String(o.cookerStatus || '').trim();
+    const doneAt = Number(o.riceDoneAt) || 0;
+    const rawDoneMin = doneAt > 0
+      ? Math.max(0, Math.floor((Date.now() - doneAt) / 60000))
+      : (typeof o.riceDoneMin === 'number' ? o.riceDoneMin : -1);
+
+    let cookerPhase = String(o.cookerPhase || '').trim();
+    if (cookerPhase !== 'cooking' && cookerPhase !== 'warming' && cookerPhase !== 'idle') {
+      if ((cookerStatus.includes('취사') && !cookerStatus.includes('완료')) || cooking.length > 0) {
+        cookerPhase = 'cooking';
+      } else if (cookerStatus.includes('보온') || cookerStatus.includes('완료')) {
+        cookerPhase = 'warming';
+      } else {
+        cookerPhase = 'idle';
+      }
+    }
+    const sinceAt = Number(o.cookerSince) || 0;
+    let remainMin = typeof o.cookerRemainMin === 'number' ? o.cookerRemainMin : -1;
+    if (cookerPhase === 'cooking' && remainMin < 0) {
+      if (cooking.length > 0) remainMin = Number(cooking[0]);
+      else if (sinceAt > 0) remainMin = Math.max(0, Math.ceil((sinceAt + cookMin * 60000 - Date.now()) / 60000));
+    }
+    let warmMin = typeof o.cookerWarmMin === 'number' ? o.cookerWarmMin : -1;
+    if (cookerPhase === 'warming' && warmMin < 0) {
+      if (sinceAt > 0) warmMin = Math.max(0, Math.floor((Date.now() - sinceAt) / 60000));
+      else if (rawDoneMin >= 0) warmMin = rawDoneMin;
+      else warmMin = 0;
+    }
+    const fmtWarm = (m) => m >= 60
+      ? `${Math.floor(m / 60)}시간${m % 60 ? ` ${m % 60}분` : ''} 경과`
+      : `${m}분 경과`;
+    const fmtCook = (m) => (m >= 0 ? (m > 0 ? `${m}분 남음` : '곧 완료') : '');
+    const hasCooking = cookerPhase === 'cooking';
+    const isWarming = cookerPhase === 'warming';
+
+    const cookItems = [];
+    if (hasCooking) {
+      const remTxt = fmtCook(remainMin);
+      cookItems.push({
+        type: 'cook',
+        pct: 0,
+        label: remTxt ? `취사중 · ${remTxt}` : '취사중',
+        now: false,
+        idx: -1,
+        extra: remainMin >= 0 ? `${remainMin}분` : '취사'
+      });
+    }
+
+    const list = started
+      ? [
+          ...pots.map((pct, i) => ({
+            type: 'pot',
+            pct,
+            label: i === 0 ? '지금' : `${i + 1}솥`,
+            now: i === 0,
+            idx: i
+          })),
+          ...cookItems
+        ]
+      : [
+          { type: 'pot', pct: 100, label: '1솥', now: false, idx: -1 },
+          { type: 'pot', pct: 100, label: '2솥', now: false, idx: -1 },
+          ...cookItems
+        ];
+    if (!list.length) list.push({ type: 'pot', pct: 0, label: '비었음', now: false, idx: -1 });
+
+    const vWrap = document.createElement('div');
+    vWrap.className = 'vessels';
+    list.forEach((item) => {
+      const el = document.createElement('div');
+      el.className = 'vessel-item';
+      const lblCls = item.type === 'cook' ? 'vessel-lbl' : `vessel-lbl ${item.now ? 'now' : ''}`;
+      const lblStyle = item.type === 'cook' ? ' style="color:var(--warn-text)"' : '';
+      el.innerHTML = vesselSvg(item) + `<span class="${lblCls}"${lblStyle}>${esc(item.label)}</span>`;
+      if (started && item.idx >= 0) {
+        bindLongPress(el, () => {
+          const total = list.filter((x) => x.type === 'pot').reduce((a, x) => a + per * x.pct / 100, 0);
+          const rest = total - per * item.pct / 100;
+          openEditPctSheet('rice', `공기밥 · ${item.idx === 0 ? '지금 솥' : `${item.idx + 1}번째 솥`}`, item, per, rest, '공기');
+        });
+      } else if (item.type === 'cook') {
+        el.onclick = () => {
+          openConfirm('취사 완료 (수동)', 'HA 자동 완료가 안 잡혔을 때 수동으로 완료 처리합니다. 짓는 중인 밥 1솥을 즉시 반영할까요?', '네, 완료', () => {
+            postSoup('/api/soup/rice_done?manual=1', 'rice', '공기밥 취사 완료 (+1솥)');
+          });
+        };
+      }
+      vWrap.appendChild(el);
+    });
+    card.appendChild(vWrap);
+
+    // 3단계 실시간 전력 상태 (취사중: N분 남음 / 보온중: n분 경과 / 대기중: 별도 표기 없음)
+    if (hasCooking || isWarming) {
+      const pills = document.createElement('div');
+      pills.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;margin-top:10px';
+      const sp = document.createElement('span');
+      if (hasCooking) {
+        const remTxt = fmtCook(remainMin);
+        sp.className = 'badge badge-warn-soft';
+        sp.textContent = remTxt ? `취사중 · ${remTxt}` : '취사중';
+      } else {
+        sp.className = 'badge badge-primary';
+        sp.textContent = `보온중 · ${fmtWarm(warmMin)}`;
+      }
+      pills.appendChild(sp);
+      card.appendChild(pills);
+    }
+
+    if (!started) {
+      const h = document.createElement('div');
+      h.className = 'vessel-hint';
+      h.textContent = '오늘 남은 솥 수를 맞추면 그때부터 판매만큼 자동으로 셉니다';
+      card.appendChild(h);
+      const b = document.createElement('button');
+      b.className = 'btn btn-primary btn-full';
+      b.style.marginTop = '12px';
+      b.textContent = '오늘 첫 밥 수량 맞추기';
+      b.onclick = () => openRiceAdjustSheet(o);
+      card.appendChild(b);
+      return card;
+    }
+
+    const runOut = Number(o.runOut ?? -1);
+    const urgent = runOut >= 0 && runOut <= cookMin;
+    const statusMsg = o.closed ? '영업 마감 시간'
+      : runOut >= 0 ? `약 ${runOut}분 뒤 부족 예상`
+      : `마감까지 예상 ${Number(o.toClose) || 0}공기 · 여유 있음`;
+    const stEl = document.createElement('div');
+    stEl.style.cssText = `margin-top:8px;font-size:13px;font-weight:${urgent ? 700 : 500};color:${urgent ? 'var(--danger-text)' : 'var(--text-2)'}`;
+    stEl.textContent = statusMsg;
+    card.appendChild(stEl);
+
+    const hint = document.createElement('div');
+    hint.className = 'vessel-hint';
+    hint.style.marginTop = '2px';
+    hint.textContent = hasCooking
+      ? '솥을 길게 눌러 % 보정 · 짓는 중 솥을 눌러 수동 완료'
+      : '솥을 길게 눌러 %를 직접 보정할 수 있어요';
+    card.appendChild(hint);
+
+    const row = document.createElement('div');
+    row.className = 'btn-row';
+    row.style.marginTop = '12px';
+
+    const cookBtn = document.createElement('button');
+    cookBtn.className = 'btn btn-outline';
+    cookBtn.style.fontSize = '14px';
+    cookBtn.textContent = '짓는 중 (수동)';
+    cookBtn.onclick = () => {
+      openConfirm('짓는 중 (수동)', `HA 전력 감지가 누락됐을 때 수동으로 등록합니다.\n${cookMin}분 뒤에 1솥(${per}공기)이 더해집니다. 등록할까요?`, '네, 등록', () => {
+        postSoup('/api/soup/open?key=rice&manual=1', 'rice', `공기밥 짓는 중 (수동) · ${cookMin}분 뒤 +1솥`);
+      });
+    };
+
+    const btn = document.createElement('button');
+    btn.className = 'btn grow-15 ' + (low ? 'btn-danger' : 'btn-primary');
+    btn.style.fontSize = '14px';
+    btn.textContent = '수량 맞추기';
+    btn.onclick = () => openRiceAdjustSheet(o);
+
+    row.appendChild(cookBtn);
+    row.appendChild(btn);
+    card.appendChild(row);
+    return card;
+  }
+
+  function openRiceAdjustSheet(o) {
+    const per = Number(o.perPot) || 17;
+    const cookMin = Number(o.cookMin) || 40;
+    const cookingLen = (o.cooking || []).length;
+    const cookerStatus = String(o.cookerStatus || '').trim();
+    const cookerCooking = o.cookerPhase === 'cooking' || !!o.cookerCooking || (cookerStatus.includes('취사') && !cookerStatus.includes('완료'));
+    let want = o.started ? Math.round((Number(o.potsNow) || 0) * 10) / 10 : 2.0;
+
+    openSheet('공기밥 수량 맞추기', '실제 남은 밥솥 수에 맞춰 주세요 (0.1솥 단위)', (box, close) => {
+      box.innerHTML = `
+        <div class="vessels" id="raPrev" style="margin-top:2px"></div>
+        <div style="display:flex;align-items:center;justify-content:center;gap:10px;margin:10px 0 14px">
+          <span id="raPotTxt" style="font-size:28px;font-weight:800"></span>
+          <span id="raBowlTxt" class="badge badge-primary"></span>
+        </div>
+        <div class="btn-row">
+          <button class="btn btn-secondary" data-d="-1">−1</button>
+          <button class="btn btn-secondary" data-d="-0.1">−0.1</button>
+          <button class="btn btn-secondary" data-d="0.1">+0.1</button>
+          <button class="btn btn-secondary" data-d="1">+1</button>
+        </div>
+        <div class="btn-row" style="margin-top:16px">
+          <button class="btn btn-outline" id="raCancel">취소</button>
+          <button class="btn btn-primary grow-15" id="raApply">적용하기</button>
+        </div>
+        <button class="btn btn-secondary btn-full" id="raCook" style="margin-top:10px">짓는 중 (수동 · ${cookMin}분 뒤 +1솥)</button>
+        ${(cookingLen > 0 || cookerCooking) ? '<button class="btn btn-tonal btn-full" id="raCookDone" style="margin-top:8px">취사 완료 (수동 · +1솥 즉시 반영)</button>' : ''}
+      `;
+      const paint = () => {
+        const tenths = Math.round(want * 10);
+        const full = Math.floor(tenths / 10);
+        const rem = tenths % 10;
+        const list = [];
+        if (rem > 0) list.push({ type: 'pot', pct: rem * 10, label: `0.${rem}솥`, now: true });
+        for (let i = 0; i < full; i++) list.push({ type: 'pot', pct: 100, label: `${i + 1}솥`, now: rem === 0 && i === 0 });
+        if (!list.length) list.push({ type: 'pot', pct: 0, label: '없음', now: false });
+        box.querySelector('#raPrev').innerHTML = list.map((it) => `<div class="vessel-item">${vesselSvg(it)}<span class="vessel-lbl ${it.now ? 'now' : ''}">${it.label}</span></div>`).join('');
+        box.querySelector('#raPotTxt').textContent = rem > 0 ? `${full}.${rem}솥` : `${full}솥`;
+        box.querySelector('#raBowlTxt').textContent = `약 ${Math.round(want * per)}공기`;
+      };
+      box.querySelectorAll('[data-d]').forEach((b) => {
+        b.onclick = () => {
+          want = Math.max(0, Math.min(8, Math.round((want + Number(b.dataset.d)) * 10) / 10));
+          paint();
+        };
+      });
+      box.querySelector('#raCancel').onclick = close;
+      box.querySelector('#raApply').onclick = () => {
+        const p = want;
+        openConfirm('공기밥 솥 수 맞춤', `현재 남은 밥을 ${p.toFixed(1)}솥(약 ${Math.round(p * per)}공기)으로 맞출까요?`, '네, 맞춤', () => {
+          postSoup(`/api/rice/start?pots=${p}`, 'rice', `공기밥 ${p.toFixed(1)}솥으로 맞춤`);
+        });
+      };
+      box.querySelector('#raCook').onclick = () => {
+        openConfirm('짓는 중 (수동)', `HA 전력 감지가 누락됐을 때 수동으로 등록합니다.\n${cookMin}분 뒤에 1솥(${per}공기)이 더해집니다. 등록할까요?`, '네, 등록', () => {
+          postSoup('/api/soup/open?key=rice&manual=1', 'rice', `공기밥 짓는 중 (수동) · ${cookMin}분 뒤 +1솥`);
+        });
+      };
+      const doneBtn = box.querySelector('#raCookDone');
+      if (doneBtn) {
+        doneBtn.onclick = () => {
+          openConfirm('취사 완료 (수동)', '짓는 중인 밥 1솥을 즉시 완료 처리할까요?', '네, 완료', () => {
+            postSoup('/api/soup/rice_done?manual=1', 'rice', '공기밥 취사 완료 (+1솥)');
+          });
+        };
+      }
+      paint();
+    });
+  }
+
+  function openEditPctSheet(key, title, item, cap, rest, unit) {
+    let pct = Math.round((Number(item.pct) || 0) / 5) * 5;
+    openSheet(title, '실제로 남은 양에 맞게 슬라이더나 버튼으로 조절해 주세요', (box, close) => {
+      box.innerHTML = `
+        <div class="vessels" id="epPrev" style="margin-top:0"></div>
+        <div id="epBig" style="text-align:center;font-size:32px;font-weight:800;margin-top:4px"></div>
+        <div id="epInfo" style="text-align:center;font-size:13.5px;color:var(--text-2);margin-bottom:10px"></div>
+        <input type="range" id="epRange" min="0" max="100" step="5" value="${pct}">
+        <div class="btn-row" style="margin-top:10px">
+          <button class="btn btn-secondary btn-sm" data-set="0">비었음</button>
+          <button class="btn btn-secondary btn-sm" data-add="-10">−10%</button>
+          <button class="btn btn-secondary btn-sm" data-add="10">+10%</button>
+          <button class="btn btn-secondary btn-sm" data-set="100">가득</button>
+        </div>
+        <div class="btn-row" style="margin-top:16px">
+          <button class="btn btn-outline" id="epCancel">취소</button>
+          <button class="btn btn-primary grow-15" id="epSave">저장하기</button>
+        </div>`;
+      const rng = box.querySelector('#epRange');
+      const paint = () => {
+        box.querySelector('#epPrev').innerHTML = `<div class="vessel-item">${vesselSvg({ ...item, pct, now: true }, true)}</div>`;
+        box.querySelector('#epBig').textContent = `${pct}%`;
+        const mine = cap * pct / 100;
+        box.querySelector('#epInfo').textContent = `이 용기 약 ${Math.round(mine)}${unit} · 전체 약 ${Math.round(rest + mine)}${unit}`;
+        rng.value = pct;
+      };
+      rng.oninput = () => { pct = Number(rng.value); paint(); };
+      box.querySelectorAll('[data-set]').forEach((b) => b.onclick = () => { pct = Number(b.dataset.set); paint(); });
+      box.querySelectorAll('[data-add]').forEach((b) => b.onclick = () => { pct = Math.max(0, Math.min(100, pct + Number(b.dataset.add))); paint(); });
+      box.querySelector('#epCancel').onclick = close;
+      box.querySelector('#epSave').onclick = () => {
+        close();
+        const label = title.includes('· ') ? title.split('· ')[1] : title;
+        postSoup(`/api/soup/set?key=${encodeURIComponent(key)}&i=${item.idx}&pct=${pct}`, key, `${label} ${pct}%로 보정`);
+      };
+      paint();
+    });
+  }
+
+  async function postSoup(path, key, doneMsg) {
+    if (!apiBase() && !isHttpOrigin) return toast('포스기와 연결된 뒤에 할 수 있습니다');
+    try {
+      const r = await apiFetch(path, 'POST');
+      if (!r || !r.ok) return toast('실패했습니다. 다시 눌러 주세요');
+      const riceItem = (r.items || []).find((x) => x.kind === 'rice' || x.key === 'rice');
+      if (riceItem && typeof riceItem.cookerStatus !== 'string' && state.lastDashCooker) {
+        const dc = path.includes('rice_done') ? '보온중' : state.lastDashCooker;
+        state.lastDashCooker = dc;
+        riceItem.cookerStatus = dc;
+        riceItem.cookerCooking = dc.includes('취사') && !dc.includes('완료');
+        if (path.includes('rice_done')) {
+          riceItem.cookerPhase = 'warming';
+          riceItem.cookerWarmMin = 0;
+        }
+      }
+      state.soupSig = '';
+      renderSoupList(r, true);
+      showUndo(doneMsg, key);
+      if (Bridge && Bridge.refreshWidget) Bridge.refreshWidget();
+    } catch {
+      toast('실패했습니다. 다시 눌러 주세요');
+    }
+  }
+
+  function showUndo(msg, key) {
+    state.undoKey = key;
+    $('undoMsg').textContent = msg;
+    $('undoBar').classList.remove('hidden');
+    clearTimeout(state.undoTimer);
+    state.undoTimer = setTimeout(() => $('undoBar').classList.add('hidden'), 10000);
+  }
+
+  $('undoBtn').onclick = async () => {
+    clearTimeout(state.undoTimer);
+    $('undoBar').classList.add('hidden');
+    if (!state.undoKey) return;
+    try {
+      const r = await apiFetch('/api/soup/undo?key=' + encodeURIComponent(state.undoKey), 'POST');
+      if (!r || !r.ok) return toast('되돌리지 못했습니다 (시간이 지났거나 연결 끊김)');
+      toast('되돌렸습니다');
+      state.soupSig = '';
+      renderSoupList(r, true);
+      if (Bridge && Bridge.refreshWidget) Bridge.refreshWidget();
+    } catch { toast('되돌리지 못했습니다'); }
+  };
+
+  /* =====================================================================
+   * 2. 레시피 탭 (정수 반올림 + 당일 자정 TTL localStorage)
+   * ===================================================================== */
+  const FALLBACK_RECIPES = [
+    {name:"오이무침",baseName:"오이",baseAmount:3200,unit:"g",items:[{name:"다진마늘",baseAmount:300},{name:"고추가루",baseAmount:150},{name:"간장",baseAmount:150},{name:"설탕",baseAmount:150},{name:"2배사과식초",baseAmount:90},{name:"참기름",baseAmount:90},{name:"통깨",baseAmount:40}]},
+    {name:"봄동겉절이",baseName:"봄동",baseAmount:800,unit:"g",items:[{name:"다진마늘",baseAmount:112.5},{name:"고추가루",baseAmount:56.25},{name:"간장",baseAmount:56.25},{name:"설탕",baseAmount:56.25},{name:"2배사과식초",baseAmount:33.75},{name:"참기름",baseAmount:33.75},{name:"통깨",baseAmount:15}]},
+    {name:"닭가슴살냉채",baseName:"닭가슴살",baseAmount:3200,unit:"g",items:[{name:"파프리카",baseAmount:800},{name:"겨자참소스",baseAmount:290.91},{name:"겨자냉채소스",baseAmount:218.18},{name:"진간장",baseAmount:75},{name:"참소스",baseAmount:150},{name:"2배사과식초",baseAmount:60}]},
+    {name:"아삭이고추",baseName:"아삭이",baseAmount:800,unit:"g",items:[{name:"쌈장",baseAmount:266.67},{name:"고추가루",baseAmount:26.67},{name:"미원",baseAmount:3.33},{name:"통깨",baseAmount:13.33},{name:"땅콩분태",baseAmount:40},{name:"참기름",baseAmount:26.67},{name:"다진마늘",baseAmount:40}]},
+    {name:"미역국",baseName:"자른미역",baseAmount:190,unit:"g",items:[{name:"다진마늘",baseAmount:166.25},{name:"참기름",baseAmount:142.5},{name:"물",baseAmount:9500},{name:"디포리액기스",baseAmount:95},{name:"후추",baseAmount:2},{name:"소고기다시다",baseAmount:23.75},{name:"미담채황태내음",baseAmount:23.75},{name:"한주꽃소금",baseAmount:23.75},{name:"국간장",baseAmount:71.25}]},
+    {name:"황태해장국",baseName:"황태채",baseAmount:220,unit:"g",items:[{name:"무우",baseAmount:1320},{name:"참기름/들기름 각각",baseAmount:82.5},{name:"다진마늘",baseAmount:192.5},{name:"물",baseAmount:11000},{name:"디포리액기스",baseAmount:110},{name:"후추",baseAmount:5.5},{name:"미담채황태내음",baseAmount:77},{name:"한주꽃소금",baseAmount:33},{name:"청양초조미분말",baseAmount:16.5}]},
+    {name:"장조림",baseName:"깐메추리알",baseAmount:12000,unit:"g",items:[{name:"진간장",baseAmount:1100},{name:"국간장",baseAmount:500},{name:"물",baseAmount:6000},{name:"노추간장",baseAmount:175},{name:"참치액",baseAmount:175},{name:"물엿",baseAmount:400},{name:"혼다시",baseAmount:20},{name:"미림",baseAmount:175}]},
+    {name:"쌈장소스(당조고추)",baseName:"쌈장",baseAmount:600,unit:"g",items:[{name:"물",baseAmount:200},{name:"올리고당",baseAmount:120},{name:"참기름",baseAmount:30},{name:"연두(순)",baseAmount:50},{name:"고추가루",baseAmount:20},{name:"땅콩분태",baseAmount:40},{name:"들깨가루",baseAmount:20}]},
+    {name:"꼬막(문어)샐러드",baseName:"다진마늘",baseAmount:150,unit:"g",items:[{name:"고추가루",baseAmount:20},{name:"백설탕",baseAmount:20},{name:"통깨",baseAmount:20},{name:"참기름",baseAmount:80},{name:"해선간장",baseAmount:60},{name:"연두(순)",baseAmount:30}]}
+  ];
+
+  function loadDailyRecipeMap() {
+    try {
+      const raw = localStorage.getItem('chodang_recipe_daily');
+      if (!raw) return {};
+      const parsed = JSON.parse(raw);
+      if (parsed.date !== todayIso() || Date.now() >= (parsed.expiresAt || 0)) {
+        localStorage.removeItem('chodang_recipe_daily');
+        return {};
+      }
+      return parsed.weights || {};
+    } catch { return {}; }
+  }
+  function saveDailyRecipeWeight(name, weight) {
+    const weights = loadDailyRecipeMap();
+    if (weight == null) delete weights[name];
+    else weights[name] = weight;
+    const midnight = new Date();
+    midnight.setHours(24, 0, 0, 0);
+    try {
+      localStorage.setItem('chodang_recipe_daily', JSON.stringify({
+        date: todayIso(),
+        expiresAt: midnight.getTime(),
+        weights
+      }));
+    } catch {}
+  }
+
+  function initRecipes() {
+    let list = FALLBACK_RECIPES;
+    if (Bridge && Bridge.getDefaultRecipesJson) {
+      try {
+        const parsed = JSON.parse(Bridge.getDefaultRecipesJson());
+        if (parsed && Array.isArray(parsed.recipes) && parsed.recipes.length) list = parsed.recipes;
+      } catch {}
+    }
+    state.recipes = list;
+  }
+
+  async function fetchRecipes() {
+    if (!apiBase() && !isHttpOrigin) return;
+    try {
+      const r = await apiFetch('/api/recipes');
+      if (r && Array.isArray(r.recipes) && r.recipes.length) {
+        state.recipes = r.recipes;
+        state.recipesLoadedFromServer = true;
+        if (state.tab === 'recipes') renderRecipes();
+      }
+    } catch {}
+  }
+
+  function renderRecipes() {
+    const savedMap = loadDailyRecipeMap();
+    const list = state.recipes || [];
+    $('recipeCountMeta').textContent = `${list.length}종`;
+    const box = $('recipeList');
+    box.innerHTML = '';
+    list.forEach((r) => {
+      const baseAmt = Number(r.baseAmount ?? r.baseWeight ?? 0);
+      const unit = r.unit || r.baseUnit || 'g';
+      const subs = r.items || r.ingredients || [];
+      const saved = savedMap[r.name];
+      const card = document.createElement('div');
+      card.className = 'card recipe-card';
+      card.innerHTML = `
+        <div>
+          <div style="font-size:16.5px;font-weight:800">${esc(r.name)}</div>
+          <div style="font-size:13px;color:var(--text-2);margin-top:3px">기준: ${esc(r.baseName)} ${fmtNum(baseAmt)}${esc(unit)} · 부재료 ${subs.length}종</div>
+        </div>
+        ${saved != null
+          ? `<span class="badge badge-primary">오늘 ${fmtNum(saved)}${esc(unit)}</span>`
+          : '<span class="badge badge-subtle">계량</span>'}`;
+      card.onclick = () => openRecipeCalcSheet(r);
+      box.appendChild(card);
+    });
+  }
+
+  function openRecipeCalcSheet(r) {
+    const orig = Math.max(0.1, Number(r.baseAmount ?? r.baseWeight ?? 100));
+    const unit = r.unit || r.baseUnit || 'g';
+    const subs = r.items || r.ingredients || [];
+    const saved = loadDailyRecipeMap()[r.name];
+    const initVal = saved != null ? saved : orig;
+
+    openSheet(r.name, `원하는 ${r.baseName} 무게(${unit})를 입력하면 비율대로 계산합니다`, (box, close) => {
+      box.innerHTML = `
+        <div style="display:flex;gap:8px;align-items:center">
+          <input class="field" id="rcInput" type="number" inputmode="decimal" step="any" value="${fmtNum(initVal)}" placeholder="${esc(r.baseName)} (${esc(unit)})" style="flex:1;font-size:18px;font-weight:800">
+          <button class="btn btn-secondary btn-sm" id="rcReset" style="min-height:48px">기준값</button>
+        </div>
+        <div id="rcItems" style="margin-top:12px"></div>
+        <div class="btn-row" style="margin-top:14px">
+          <button class="btn btn-secondary" id="rcClose">닫기</button>
+          <button class="btn btn-primary grow-15" id="rcSave">오늘 저장</button>
+        </div>`;
+      const inp = box.querySelector('#rcInput');
+      const listEl = box.querySelector('#rcItems');
+      const recalc = () => {
+        const w = Math.max(0, Number(inp.value) || 0);
+        const ratio = w / orig;
+        listEl.innerHTML = subs.map((ing) => {
+          const iUnit = ing.unit || unit;
+          const raw = Number(ing.baseAmount ?? ing.amount ?? 0);
+          const rounded = Math.round(raw * ratio);
+          return `<div class="ing-row"><span class="ing-name">${esc(ing.name)}</span><span class="ing-amt">${rounded}${esc(iUnit)}</span></div>`;
+        }).join('');
+      };
+      inp.addEventListener('input', recalc);
+      box.querySelector('#rcReset').onclick = () => { inp.value = fmtNum(orig); recalc(); };
+      box.querySelector('#rcClose').onclick = close;
+      box.querySelector('#rcSave').onclick = () => {
+        const v = Number(inp.value);
+        if (!v || v <= 0) return toast('올바른 무게를 입력해 주세요');
+        saveDailyRecipeWeight(r.name, v);
+        toast('오늘 자정까지 저장되었습니다');
+        close();
+        renderRecipes();
+      };
+      recalc();
+    });
+  }
+
+  /* =====================================================================
+   * 3. 직접 방송 탭
+   * ===================================================================== */
+  $('sayTargetSeg').addEventListener('click', (e) => {
+    const b = e.target.closest('.seg-btn');
+    if (!b || !b.dataset.to) return;
+    state.sayTarget = b.dataset.to;
+    document.querySelectorAll('#sayTargetSeg .seg-btn').forEach((x) => x.classList.toggle('active', x === b));
+  });
+
+  function getRecentSay() {
+    try { return JSON.parse(localStorage.getItem('chodang_recent_say') || '[]') || []; } catch { return []; }
+  }
+  function pushRecentSay(msg) {
+    const arr = getRecentSay().filter((x) => x !== msg);
+    arr.unshift(msg);
+    if (arr.length > 5) arr.length = 5;
+    try { localStorage.setItem('chodang_recent_say', JSON.stringify(arr)); } catch {}
+    renderRecentSay();
+  }
+  function renderRecentSay() {
+    const arr = getRecentSay();
+    const wrap = $('recentSayWrap');
+    const box = $('recentSayList');
+    if (!arr.length) { wrap.classList.add('hidden'); return; }
+    wrap.classList.remove('hidden');
+    box.innerHTML = '';
+    arr.forEach((msg) => {
+      const row = document.createElement('div');
+      row.className = 'recent-item';
+      row.innerHTML = `
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--primary)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
+        <span class="recent-msg">${esc(msg)}</span>
+        <span style="font-size:12px;font-weight:700;color:var(--primary)">입력</span>`;
+      row.onclick = () => { $('sayInput').value = msg; $('sayInput').focus(); };
+      box.appendChild(row);
+    });
+  }
+
+  $('saySendBtn').onclick = async () => {
+    const t = $('sayInput').value.trim();
+    if (!t) return toast('보낼 문구를 입력해 주세요');
+    if (!apiBase() && !isHttpOrigin) return toast('포스기와 연결된 뒤에 보낼 수 있습니다');
+    const btn = $('saySendBtn');
+    btn.disabled = true;
+    try {
+      await apiFetch(`/api/say?text=${encodeURIComponent(t)}&to=${encodeURIComponent(state.sayTarget)}`, 'POST');
+      toast('보냄: ' + t);
+      $('sayInput').value = '';
+      pushRecentSay(t);
+    } catch {
+      toast('보내기 실패 (포스기 연결 확인)');
+    } finally {
+      btn.disabled = false;
+    }
+  };
+
+  /* =====================================================================
+   * 4. 발주 탭 (사장님 전용 · balju-agent Built-in)
+   * ===================================================================== */
+  const CHO = ['ㄱ','ㄲ','ㄴ','ㄷ','ㄸ','ㄹ','ㅁ','ㅂ','ㅃ','ㅅ','ㅆ','ㅇ','ㅈ','ㅉ','ㅊ','ㅋ','ㅌ','ㅍ','ㅎ'];
+  const GOODS_KW = ['종이컵','참기름','들기름','간장','식초','핸드타올','점보롤','식용유','다시다','설탕','중화면','궁채','물티슈','비닐','랩','호일','세제','소금','고춧가루','참깨'];
+
+  function choseong(s) {
+    let out = '';
+    for (const ch of String(s || '')) {
+      const code = ch.charCodeAt(0);
+      if (code >= 0xAC00 && code <= 0xD7A3) out += CHO[Math.floor((code - 0xAC00) / 588)];
+      else if (!/\s/.test(ch)) out += ch;
+    }
+    return out;
+  }
+  function splitItems(text) {
+    const out = [];
+    let depth = 0, cur = '';
+    for (const ch of String(text || '')) {
+      if (ch === '(') depth++;
+      if (ch === ')') depth = Math.max(0, depth - 1);
+      if (ch === ',' && depth === 0) {
+        if (cur.trim()) out.push(cur.trim());
+        cur = ''; continue;
+      }
+      cur += ch;
+    }
+    if (cur.trim()) out.push(cur.trim());
+    return out;
+  }
+  function parseHistoryValues(values) {
+    if (!Array.isArray(values)) return [];
+    const map = new Map();
+    const re = /(\d{4})\D+(\d{1,2})\D+(\d{1,2})/;
+    for (let i = 1; i < values.length; i++) {
+      const row = values[i];
+      if (!Array.isArray(row) || row.length < 2) continue;
+      const m = re.exec(String(row[0] || ''));
+      if (!m) continue;
+      const yr = +m[1], mo = +m[2], da = +m[3];
+      const day = Math.floor(Date.UTC(yr, mo - 1, da) / 86400000);
+      for (const raw of splitItems(row[1])) {
+        const line = raw.replace(/\((조건부|대체[^)]*|없으면[^)]*)\)/g, '').replace(/\s{2,}/g, ' ').trim();
+        if (line.length < 2) continue;
+        const key = line.replace(/\s/g, '');
+        let c = map.get(key);
+        if (!c) { c = { line, cho: choseong(line), last: '', count: 0, day: -1 }; map.set(key, c); }
+        c.count++;
+        if (day >= c.day) { c.day = day; c.line = line; c.last = `${mo}/${da}`; }
+      }
+    }
+    return [...map.values()].sort((a, b) => b.day - a.day);
+  }
+  function suggestCatalog(catalog, q, max) {
+    const nq = q.replace(/\s/g, '');
+    const isJamo = /^[ㄱ-ㅎ]+$/.test(nq);
+    const head = [], rest = [];
+    for (const c of catalog) {
+      const target = isJamo ? c.cho : c.line.replace(/\s/g, '');
+      const at = target.indexOf(nq);
+      if (at === 0) head.push(c);
+      else if (at > 0) rest.push(c);
+    }
+    return [...head, ...rest].slice(0, max);
+  }
+  function frequentOrderedItems(catalog, minCount = 3) {
+    return catalog
+      .filter((c) => c.count >= minCount)
+      .sort((a, b) => (b.count - a.count) || (b.day - a.day));
+  }
+  const BALJU_HIDDEN_KEY = 'chodang_balju_hidden_recs_v1';
+  function getHiddenBaljuRecs() {
+    try {
+      const arr = JSON.parse(localStorage.getItem(BALJU_HIDDEN_KEY) || '[]');
+      return Array.isArray(arr) ? arr.filter((x) => typeof x === 'string' && x.trim()) : [];
+    } catch { return []; }
+  }
+  function saveHiddenBaljuRecs(arr) {
+    try { localStorage.setItem(BALJU_HIDDEN_KEY, JSON.stringify([...new Set(arr)])); } catch {}
+  }
+  function hideBaljuRec(name) {
+    const cur = getHiddenBaljuRecs();
+    if (!cur.includes(name)) { cur.push(name); saveHiddenBaljuRecs(cur); }
+  }
+  function unhideBaljuRec(name) {
+    saveHiddenBaljuRecs(getHiddenBaljuRecs().filter((x) => x !== name));
+  }
+  function guessCategory(line) {
+    return GOODS_KW.some((k) => String(line).includes(k)) ? '공산품' : '신선';
+  }
+  function baljuTemplate(lines) {
+    const store = (state.balju.cfg && state.balju.cfg.storeName) || '초당예반';
+    return `${store}\n-\n${lines || '* '}\n-\n부탁드립니다.`;
+  }
+  function hasEmptyStarItems(msg) {
+    let star = false;
+    for (const ln of String(msg || '').split('\n')) {
+      const t = ln.trim();
+      if (!t.startsWith('*')) continue;
+      star = true;
+      if (t.slice(1).trim().length > 0) return false;
+    }
+    return star;
+  }
+  function schedTimeLabel(at) {
+    const t = new Date(at);
+    const now = new Date();
+    const today = t.getFullYear() === now.getFullYear() && t.getMonth() === now.getMonth() && t.getDate() === now.getDate();
+    const hh = String(t.getHours()).padStart(2, '0');
+    const mm = String(t.getMinutes()).padStart(2, '0');
+    return `${today ? '오늘' : '내일'} ${hh}:${mm}`;
+  }
+
+  function refreshBaljuConfig() {
+    if (Bridge && Bridge.baljuGetConfig) {
+      try { state.balju.cfg = JSON.parse(Bridge.baljuGetConfig()); } catch {}
+    }
+    if (!state.balju.cfg) {
+      state.balju.cfg = {
+        hasConfig: false, url: '', token: '', storeName: '초당예반',
+        defaultRecipient: '', notifyOn: false, notifyH: 18, notifyM: 15,
+        smsGranted: false, suppliers: [], scheduled: null
+      };
+    }
+    if (!state.balju.draft) state.balju.draft = baljuTemplate(null);
+  }
+
+  async function baljuApi(action, id = '', bodyObj = null) {
+    const raw = await bridgeAsync('baljuApi', action, id || '', bodyObj ? JSON.stringify(bodyObj) : '');
+    return JSON.parse(raw);
+  }
+
+  function mainSupplierIndex() {
+    const sups = (state.balju.cfg && state.balju.cfg.suppliers) || [];
+    const def = digits(state.balju.cfg && state.balju.cfg.defaultRecipient);
+    if (def) {
+      const idx = sups.findIndex((s) => digits(s.phone) === def);
+      if (idx >= 0) return idx;
+    }
+    return sups.length ? 0 : -1;
+  }
+  function supplierNameOf(phone) {
+    const d = digits(phone);
+    const sups = (state.balju.cfg && state.balju.cfg.suppliers) || [];
+    const hit = sups.find((s) => digits(s.phone) === d);
+    return hit ? hit.name : '받는 번호';
+  }
+
+  function onBaljuTabOpen(forceRefresh = false) {
+    refreshBaljuConfig();
+    if (!state.balju.init || forceRefresh) {
+      state.balju.init = true;
+      if (forceRefresh) state.balju.sub = 'today';
+      if (state.balju.cfg.hasConfig) {
+        syncBaljuSuppliers();
+        loadBaljuToday();
+      } else {
+        renderBalju();
+      }
+    } else {
+      renderBalju();
+    }
+  }
+
+  async function syncBaljuSuppliers() {
+    if (!state.balju.cfg || !state.balju.cfg.hasConfig) return;
+    try {
+      const r = await baljuApi('suppliers');
+      if (Array.isArray(r.suppliers) && r.suppliers.length) {
+        if (Bridge && Bridge.baljuSaveSuppliers) Bridge.baljuSaveSuppliers(JSON.stringify(r.suppliers), false);
+        refreshBaljuConfig();
+        if (state.tab === 'balju' && state.balju.sub !== 'today') renderBalju();
+      }
+    } catch {}
+  }
+
+  async function loadBaljuToday() {
+    refreshBaljuConfig();
+    if (!state.balju.cfg.hasConfig) {
+      state.balju.loading = false;
+      state.balju.error = null;
+      renderBalju();
+      return;
+    }
+    state.balju.loading = true;
+    state.balju.error = null;
+    renderBalju();
+    const [recRes, pendRes] = await Promise.allSettled([
+      baljuApi('recommend'),
+      baljuApi('pending')
+    ]);
+    state.balju.loading = false;
+    if (recRes.status === 'fulfilled') {
+      const r = recRes.value;
+      state.balju.rec = r;
+      const hiddenSet = new Set(getHiddenBaljuRecs());
+      const rows = [];
+      const pushGroup = (arr, g) => (arr || []).forEach((o) => {
+        if (hiddenSet.has(o.name || '')) return;
+        const low = o.confidence === 'low' ? ' · 이력 적음' : '';
+        rows.push({
+          name: o.name || '',
+          line: o.line || o.name || '',
+          status: o.status || '',
+          category: o.category || '신선',
+          sub: `${o.daysSince ?? 0}일 전 · 평균 ${fmtNum(o.cycle)}일 주기${low}`,
+          group: g,
+          checked: false
+        });
+      });
+      pushGroup(r.list, 0);
+      pushGroup(r.upcoming, 1);
+      state.balju.rows = rows;
+    } else {
+      state.balju.error = recRes.reason ? recRes.reason.message : '불러오기 실패';
+    }
+    state.balju.queue = (pendRes.status === 'fulfilled' && Array.isArray(pendRes.value.queue)) ? pendRes.value.queue : [];
+    renderBalju();
+    loadBaljuCatalog();
+  }
+
+  async function loadBaljuCatalog() {
+    if (state.balju.catalogDate === todayIso() && state.balju.catalog.length) return;
+    if (!state.balju.cfg || !state.balju.cfg.hasConfig) return;
+    try {
+      const r = await baljuApi('history');
+      const parsed = parseHistoryValues(r.values);
+      if (parsed.length) {
+        state.balju.catalog = parsed;
+        state.balju.catalogDate = todayIso();
+      }
+    } catch {}
+  }
+
+  $('baljuSubTabs').addEventListener('click', (e) => {
+    const b = e.target.closest('.seg-btn');
+    if (!b || !b.dataset.sub) return;
+    state.balju.sub = b.dataset.sub;
+    renderBalju();
+  });
+  $('baljuCfgBtn').onclick = () => openBaljuSettingsSheet(false);
+
+  function renderBalju() {
+    refreshBaljuConfig();
+    const sub = state.balju.sub;
+    document.querySelectorAll('#baljuSubTabs .seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.sub === sub));
+    const body = $('baljuBody');
+    body.innerHTML = '';
+    const sec = $('sec-balju');
+    const sticky = $('baljuSticky');
+    sticky.classList.add('hidden');
+    sec.classList.remove('has-sticky');
+
+    if (sub === 'today') renderBaljuToday(body);
+    else if (sub === 'compose') renderBaljuCompose(body);
+    else renderBaljuSuppliers(body);
+  }
+
+  function renderSchedCard(container) {
+    const j = state.balju.cfg && state.balju.cfg.scheduled;
+    if (!j) return;
+    const failed = !!j.failed;
+    const sending = !!j.sending;
+    const card = document.createElement('div');
+    card.className = 'card ' + (failed ? 'danger' : 'info');
+    const title = failed ? '예약 발송 실패' : sending ? '예약 문자 보내는 중…' : `${schedTimeLabel(j.at)} 예약 발송`;
+    const count = String(j.msg || '').split('\n').filter((x) => x.trim().startsWith('*')).length;
+    const tag = j.kind === 'ordered' ? ' · 오늘 발주' : '';
+    card.innerHTML = `
+      <div class="card-head">
+        <div>
+          <div style="font-size:15.5px;font-weight:800;color:${failed ? 'var(--danger-text)' : 'var(--info-text)'}">${esc(title)}</div>
+          <div style="font-size:12.5px;color:var(--text-2);margin-top:2px">${esc(j.name || '')} · 품목 ${count}줄${tag}</div>
+        </div>
+      </div>`;
+    if (!sending) {
+      const row = document.createElement('div');
+      row.className = 'btn-row';
+      row.style.marginTop = '12px';
+      row.innerHTML = `
+        <button class="btn btn-ghost btn-sm" id="scView">내용</button>
+        <button class="btn btn-danger-soft btn-sm" id="scCancel">취소</button>
+        <button class="btn ${failed ? 'btn-danger' : 'btn-primary'} btn-sm grow-15" id="scNow">지금 보내기</button>`;
+      row.querySelector('#scView').onclick = () => {
+        openSheet('예약된 문자', `${j.name || ''} · ${j.to || ''}`, (b, close) => {
+          b.innerHTML = `<div class="preview-box">${esc(j.msg || '')}</div><button class="btn btn-primary btn-full" style="margin-top:14px" id="scClose">닫기</button>`;
+          b.querySelector('#scClose').onclick = close;
+        });
+      };
+      row.querySelector('#scCancel').onclick = () => {
+        openConfirm('예약 취소', '예약한 문자를 보내지 않고 지울까요?', '예약 취소', () => {
+          if (Bridge && Bridge.baljuScheduleCancel) Bridge.baljuScheduleCancel();
+          refreshBaljuConfig();
+          renderBalju();
+        }, true);
+      };
+      row.querySelector('#scNow').onclick = () => {
+        openConfirm('지금 보내기', '예약 시각을 기다리지 않고 지금 바로 보낼까요?', '보내기', () => {
+          if (Bridge && Bridge.baljuScheduleFireNow) Bridge.baljuScheduleFireNow();
+          toast('보내는 중…');
+          refreshBaljuConfig();
+          renderBalju();
+        });
+      };
+      card.appendChild(row);
+    }
+    container.appendChild(card);
+  }
+
+  function renderBaljuToday(body) {
+    const b = state.balju;
+    // 히어로 카드
+    const hero = document.createElement('div');
+    hero.className = 'card';
+    const recCnt = b.rows.filter((r) => r.group === 0).length;
+    const upCnt = b.rows.filter((r) => r.group === 1).length;
+    const heroStatus = !b.cfg.hasConfig ? '구글시트 웹앱을 연결해 주세요'
+      : b.loading ? '오늘 발주 추천을 불러오는 중…'
+      : b.error ? b.error
+      : b.rec ? `추천 ${recCnt}개 · 곧 필요 ${upCnt}개`
+      : '새로고침을 눌러 주세요';
+    hero.innerHTML = `
+      <div class="card-head">
+        <div>
+          <div style="font-size:12.5px;font-weight:700;color:var(--primary-dark)">${esc(todayKorean())}</div>
+          <h2 class="card-title" style="margin-top:2px">오늘 발주 추천</h2>
+          <div class="card-sub" style="margin-top:4px;color:${b.error ? 'var(--danger-text)' : 'var(--text-2)'}">${esc(heroStatus)}</div>
+        </div>
+        <button class="icon-btn" id="bjRefresh" aria-label="새로고침">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+        </button>
+      </div>`;
+    hero.querySelector('#bjRefresh').onclick = () => loadBaljuToday();
+    body.appendChild(hero);
+
+    renderSchedCard(body);
+
+    if (!b.cfg.hasConfig) {
+      const c = document.createElement('div');
+      c.className = 'card';
+      c.innerHTML = `
+        <h3 class="card-title" style="font-size:16.5px">발주 웹앱을 연결해 주세요</h3>
+        <p class="card-sub" style="margin:6px 0 14px;line-height:1.45">구글시트 발주 웹앱 주소와 토큰을 한 번 입력하면 오늘 발주 추천·이력 자동완성·시트 자동 기록이 바로 동작합니다.\n(연결 전에도 '문자 작성'과 '발주처' 탭은 바로 쓸 수 있어요.)</p>
+        <button class="btn btn-primary btn-full" id="bjSetupBtn">발주 웹앱 설정하기</button>`;
+      c.querySelector('#bjSetupBtn').onclick = () => openBaljuSettingsSheet(true);
+      body.appendChild(c);
+      return;
+    }
+
+    if (b.loading || b.error || !b.rec) return;
+
+    // Claude 대기열
+    (b.queue || []).forEach((q) => {
+      const qc = document.createElement('div');
+      qc.className = 'card warn';
+      qc.innerHTML = `
+        <div style="display:flex;align-items:center;gap:8px">
+          <span class="badge badge-warn">Claude 발주 대기</span>
+          <span style="font-size:12px;color:var(--text-3)">${esc(q.createdAt || '')}</span>
+        </div>
+        <div style="font-size:15px;font-weight:800;margin:10px 0 8px">${esc(supplierNameOf(q.recipient))} · ${esc(q.recipient || '')}</div>
+        <div class="preview-box">${esc(q.message || '')}</div>
+        <div class="btn-row" style="margin-top:10px">
+          <button class="btn btn-outline btn-sm" id="qCancel">대기 취소</button>
+          <button class="btn btn-primary btn-sm grow-15" id="qSend">발송</button>
+        </div>`;
+      qc.querySelector('#qCancel').onclick = () => {
+        openConfirm('대기 취소', '이 발주를 대기열에서 뺄까요?\n(문자는 보내지 않습니다)', '빼기', async () => {
+          try { await baljuApi('cancel', q.id); loadBaljuToday(); } catch (e) { toast(e.message); }
+        }, true);
+      };
+      qc.querySelector('#qSend').onclick = () => {
+        openSendConfirmSheet('발주 문자 보내기', supplierNameOf(q.recipient), q.recipient, q.message, '보내면 시트1에 오늘 발주로 기록돼요', async () => {
+          try {
+            await bridgeAsync('baljuSendSms', q.recipient, q.message);
+            await baljuApi('sent', q.id);
+            toast('발송 완료 · 시트에 기록했어요');
+            loadBaljuToday();
+          } catch (e) { toast(e.message); }
+        });
+      };
+      body.appendChild(qc);
+    });
+
+    // 그룹별 체크 리스트 (왼쪽으로 밀어서 보류 · 삭제)
+    const titles = ['추천', '곧 필요', '직접 추가'];
+    let any = false;
+    let openSwipeClose = null;
+    const closeOpenSwipe = () => { if (openSwipeClose) { openSwipeClose(); openSwipeClose = null; } };
+
+    [0, 1, 2].forEach((g) => {
+      const grp = b.rows.filter((r) => r.group === g);
+      if (!grp.length) return;
+      any = true;
+      const sh = document.createElement('div');
+      sh.className = 'sec-head';
+      const meta = g === 0 ? `왼쪽으로 밀어 보류·삭제 · ${grp.length}` : String(grp.length);
+      sh.innerHTML = `<span class="sec-title">${titles[g]}</span><span class="sec-meta">${meta}</span>`;
+      body.appendChild(sh);
+
+      const card = document.createElement('div');
+      card.className = 'card';
+      card.style.padding = '8px';
+      grp.forEach((r) => {
+        const canHold = g === 0 || g === 1;
+        const maxSlide = canHold ? 128 : 68;
+        const wrap = document.createElement('div');
+        wrap.className = 'balju-swipe-wrap';
+
+        const actions = document.createElement('div');
+        actions.className = 'balju-swipe-actions';
+        actions.innerHTML = (canHold ? '<button type="button" class="balju-sw-btn hold">보류</button>' : '')
+          + '<button type="button" class="balju-sw-btn del">삭제</button>';
+        wrap.appendChild(actions);
+
+        const row = document.createElement('div');
+        row.className = 'balju-row' + (r.checked ? ' checked' : '');
+        const stBadge = r.status === '지남' ? '<span class="badge badge-danger" style="padding:2px 7px;font-size:11px">지남</span>'
+          : r.status === '오늘' ? '<span class="badge badge-primary" style="padding:2px 7px;font-size:11px">오늘</span>'
+          : r.status ? `<span class="badge badge-subtle" style="padding:2px 7px;font-size:11px">${esc(r.status)}</span>` : '';
+        row.innerHTML = `
+          <div class="chk">${r.checked ? '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>' : ''}</div>
+          <div class="balju-info">
+            <div class="balju-line">${esc(r.line)}</div>
+            ${(stBadge || r.sub) ? `<div class="balju-sub">${stBadge}<span>${esc(r.sub || '')}</span></div>` : ''}
+          </div>`;
+        wrap.appendChild(row);
+
+        let isOpen = false;
+        let startX = 0, startY = 0, baseX = 0, curX = 0;
+        let axis = null, suppressUntil = 0, longPressTimer = null;
+
+        const setOpen = (open) => {
+          isOpen = open;
+          curX = open ? -maxSlide : 0;
+          row.classList.remove('dragging');
+          row.style.transform = open ? `translateX(-${maxSlide}px)` : '';
+          wrap.classList.toggle('swiped', open);
+          if (!open) wrap.classList.remove('swiping');
+          if (open) {
+            if (openSwipeClose && openSwipeClose !== closeSelf) openSwipeClose();
+            openSwipeClose = closeSelf;
+          } else if (openSwipeClose === closeSelf) {
+            openSwipeClose = null;
+          }
+        };
+        const closeSelf = () => setOpen(false);
+
+        const openEditModal = () => {
+          openSheet('품목·수량 수정', '문자에 들어갈 품목 줄을 그대로 고쳐 주세요', (sb, close) => {
+            sb.innerHTML = `
+              <input class="field" id="elInp" value="${esc(r.line)}">
+              <div class="btn-row" style="margin-top:14px">
+                <button class="btn btn-outline" id="elNo">취소</button>
+                <button class="btn btn-primary grow-15" id="elOk">저장</button>
+              </div>`;
+            sb.querySelector('#elNo').onclick = close;
+            sb.querySelector('#elOk').onclick = () => {
+              const v = sb.querySelector('#elInp').value.trim();
+              if (!v) return toast('품목 내용을 입력해 주세요');
+              r.line = v;
+              r.checked = true;
+              close();
+              renderBalju();
+            };
+          });
+        };
+
+        row.addEventListener('pointerdown', (e) => {
+          if (e.button && e.button !== 0) return;
+          startX = e.clientX;
+          startY = e.clientY;
+          baseX = isOpen ? -maxSlide : 0;
+          curX = baseX;
+          axis = null;
+          clearTimeout(longPressTimer);
+          if (!isOpen) {
+            longPressTimer = setTimeout(() => {
+              suppressUntil = Date.now() + 400;
+              openEditModal();
+            }, 520);
+          }
+        });
+        row.addEventListener('pointermove', (e) => {
+          const dx = e.clientX - startX;
+          const dy = e.clientY - startY;
+          if (Math.abs(dx) > 8 || Math.abs(dy) > 8) clearTimeout(longPressTimer);
+          if (!axis) {
+            if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.15) {
+              if (!isOpen && dx > 0) return;
+              axis = 'x';
+              if (openSwipeClose && openSwipeClose !== closeSelf) closeOpenSwipe();
+              row.classList.add('dragging');
+              wrap.classList.add('swiping');
+              try { row.setPointerCapture(e.pointerId); } catch {}
+            } else if (Math.abs(dy) > 10) {
+              axis = 'y';
+            }
+          }
+          if (axis === 'x') {
+            curX = Math.max(-maxSlide, Math.min(0, baseX + dx));
+            row.style.transform = `translateX(${curX}px)`;
+          }
+        });
+        const finishDrag = () => {
+          clearTimeout(longPressTimer);
+          if (axis === 'x') {
+            suppressUntil = Date.now() + 260;
+            const shouldOpen = baseX === 0 ? (curX < -38) : (curX < -(maxSlide - 32));
+            setOpen(shouldOpen);
+          }
+          axis = null;
+        };
+        row.addEventListener('pointerup', finishDrag);
+        row.addEventListener('pointercancel', finishDrag);
+
+        row.onclick = () => {
+          if (Date.now() < suppressUntil) return;
+          if (isOpen) { setOpen(false); return; }
+          if (openSwipeClose) { closeOpenSwipe(); return; }
+          r.checked = !r.checked;
+          row.classList.toggle('checked', r.checked);
+          row.querySelector('.chk').innerHTML = r.checked ? '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>' : '';
+          updateBaljuOrderBtn();
+        };
+
+        const holdBtn = actions.querySelector('.balju-sw-btn.hold');
+        if (holdBtn) {
+          holdBtn.onclick = async (e) => {
+            e.stopPropagation();
+            closeOpenSwipe();
+            state.balju.rows = state.balju.rows.filter((x) => x !== r);
+            if (state.balju.rec) {
+              if (!Array.isArray(state.balju.rec.snoozed)) state.balju.rec.snoozed = [];
+              if (!state.balju.rec.snoozed.some((s) => s.name === r.name)) {
+                state.balju.rec.snoozed.push({ name: r.name, until: '내일' });
+              }
+            }
+            renderBalju();
+            try {
+              await baljuApi('skip', '', { names: [r.name] });
+              toast(`${r.name} 보류됨 · 내일 다시 추천해요`);
+            } catch (err) {
+              toast(`보류 처리 실패: ${err.message}`);
+            }
+          };
+        }
+        actions.querySelector('.balju-sw-btn.del').onclick = (e) => {
+          e.stopPropagation();
+          closeOpenSwipe();
+          state.balju.rows = state.balju.rows.filter((x) => x !== r);
+          if (canHold) {
+            hideBaljuRec(r.name);
+            toast(`${r.name} 추천에서 숨김 · 직접 추가에는 계속 나와요`);
+          } else {
+            toast(`${r.name} 목록에서 뺌`);
+          }
+          renderBalju();
+        };
+
+        card.appendChild(wrap);
+      });
+      body.appendChild(card);
+    });
+
+    if (!any) {
+      const ec = document.createElement('div');
+      ec.className = 'card empty-card';
+      ec.innerHTML = '<h3 class="empty-title">오늘은 추천할 품목이 없어요</h3><p class="empty-desc" style="margin-bottom:0">필요한 품목은 아래 [＋ 품목 직접 추가]로 넣으세요.</p>';
+      body.appendChild(ec);
+    }
+
+    const addBtn = document.createElement('button');
+    addBtn.className = 'btn btn-tonal btn-full';
+    addBtn.textContent = '＋ 품목 직접 추가';
+    addBtn.onclick = () => openBaljuAddItemSheet();
+    body.appendChild(addBtn);
+
+    // 작년 이맘때 / 한동안 안 시킨 품목
+    renderBaljuChipSection(body, '작년 이맘때 주문한 품목', '눌러서 추가', b.rec.seasonal, 'lastYear', '');
+    renderBaljuChipSection(body, '한동안 안 시킨 품목', '지난 일수 · 추천 제외', b.rec.stale, 'daysSince', '일');
+
+    if (Array.isArray(b.rec.snoozed) && b.rec.snoozed.length) {
+      const sn = document.createElement('div');
+      sn.style.cssText = 'font-size:12.5px;color:var(--text-3);padding:14px 4px 0;line-height:1.4';
+      sn.textContent = '재고 있음 · 보류 중  ' + b.rec.snoozed.map((o) => `${o.name}(~${o.until})`).join(', ');
+      body.appendChild(sn);
+    }
+
+    const hiddenRecs = getHiddenBaljuRecs();
+    if (hiddenRecs.length) {
+      const hd = document.createElement('button');
+      hd.type = 'button';
+      hd.style.cssText = 'display:block;text-align:left;font-size:12.5px;color:var(--text-3);padding:10px 4px 0;line-height:1.4';
+      hd.textContent = `추천 제외됨(${hiddenRecs.length}): ${hiddenRecs.join(', ')} · 눌러서 복구`;
+      hd.onclick = () => openSheet('추천 제외 품목 복구', '눌러서 다시 추천 목록에 보이게 할 수 있어요', (sb, close) => {
+        const list = getHiddenBaljuRecs();
+        sb.innerHTML = '<div class="flow" id="hrFlow"></div><button class="btn btn-secondary btn-full" id="hrClose" style="margin-top:16px">닫기</button>';
+        const fl = sb.querySelector('#hrFlow');
+        list.forEach((nm) => {
+          const ch = document.createElement('button');
+          ch.type = 'button';
+          ch.className = 'chip-btn';
+          ch.textContent = `${nm}  복구`;
+          ch.onclick = () => {
+            unhideBaljuRec(nm);
+            close();
+            toast(`${nm} 추천 복구됨`);
+            loadBaljuToday();
+          };
+          fl.appendChild(ch);
+        });
+        sb.querySelector('#hrClose').onclick = close;
+      });
+      body.appendChild(hd);
+    }
+
+    // 하단 고정 CTA (발주 > 오늘 발주 탭일 때만 표시)
+    const showSticky = state.tab === 'balju' && state.balju.sub === 'today';
+    $('sec-balju').classList.toggle('has-sticky', showSticky);
+    $('baljuSticky').classList.toggle('hidden', !showSticky);
+    updateBaljuOrderBtn();
+  }
+
+  function renderBaljuChipSection(body, title, hint, arr, key, suffix) {
+    if (!Array.isArray(arr) || !arr.length) return;
+    const sh = document.createElement('div');
+    sh.className = 'sec-head';
+    sh.innerHTML = `<span class="sec-title">${esc(title)}</span><span class="sec-meta">${esc(hint)}</span>`;
+    body.appendChild(sh);
+    const fl = document.createElement('div');
+    fl.className = 'flow';
+    arr.forEach((o) => {
+      const extra = o.reason || ((o[key] ?? '') + suffix);
+      const ch = document.createElement('button');
+      ch.className = 'chip-btn';
+      ch.textContent = `${o.name}  ${extra}`;
+      ch.onclick = () => addBaljuCustom(o.name, o.line || o.name, o.category || '신선');
+      fl.appendChild(ch);
+    });
+    body.appendChild(fl);
+  }
+
+  function addBaljuCustom(name, line, category) {
+    const existing = state.balju.rows.find((r) => r.name === name);
+    if (existing) {
+      existing.checked = true;
+      toast(`${name} 체크됨`);
+      renderBalju();
+      return;
+    }
+    state.balju.rows.push({ name, line, group: 2, checked: true, category: category || '신선', status: '', sub: '' });
+    toast(`${name} 추가됨`);
+    renderBalju();
+  }
+
+  function openBaljuAddItemSheet() {
+    openSheet('품목 직접 추가', '3회 이상 주문한 품목 전체 · 초성 검색 가능', (box, close) => {
+      box.innerHTML = `
+        <input class="field" id="aiInp" placeholder="품목 이름 (예: 바지락 또는 ㅂㅈㄹ)" autocomplete="off">
+        <div id="aiHint" style="font-size:12.5px;color:var(--text-3);margin:8px 2px 4px"></div>
+        <div id="aiList" class="ai-list-scroll"></div>
+        <div class="btn-row" style="margin-top:12px">
+          <button class="btn btn-outline" id="aiNo">취소</button>
+          <button class="btn btn-primary grow-15" id="aiOk">추가하기</button>
+        </div>`;
+      const inp = box.querySelector('#aiInp');
+      const listEl = box.querySelector('#aiList');
+      const hintEl = box.querySelector('#aiHint');
+      const addDirect = (s) => {
+        close();
+        const hit = state.balju.rows.find((r) => s.includes(r.name));
+        addBaljuCustom(s, s, (hit && hit.category) || guessCategory(s));
+      };
+      const render = () => {
+        const q = inp.value.trim();
+        listEl.innerHTML = '';
+        if (!state.balju.catalog.length) {
+          hintEl.textContent = q ? '' : '발주 이력을 불러오는 중이거나 직접 입력해 주세요.';
+          return;
+        }
+        let found;
+        if (q) {
+          found = suggestCatalog(state.balju.catalog, q, 30);
+        } else {
+          found = frequentOrderedItems(state.balju.catalog, 3);
+          if (!found.length) found = [...state.balju.catalog].sort((a, b) => b.count - a.count);
+        }
+        const exact = found.some((c) => c.line === q);
+        hintEl.textContent = !q
+          ? `3회 이상 주문한 품목 ${found.length}개 · 탭하면 입력, [추가]로 바로 담기`
+          : !found.length ? '처음 시키는 품목이에요. 그대로 추가하면 새 품목으로 기록됩니다.'
+          : exact ? '수량이 다르면 수정한 뒤 [추가하기]를 누르세요.'
+          : `검색 결과 ${found.length}개`;
+        found.forEach((c) => {
+          if (c.line === q) return;
+          const d = document.createElement('div');
+          d.className = 'suggest-item suggest-row';
+          d.innerHTML = `
+            <div style="flex:1;min-width:0">
+              <div style="font-size:14.5px;font-weight:700">${esc(c.line)}</div>
+              <div style="font-size:12px;color:var(--text-3);margin-top:2px">최근 ${esc(c.last)} · ${c.count}회 발주</div>
+            </div>
+            <button type="button" class="btn btn-tonal btn-sm" style="flex-shrink:0;padding:0 14px;min-height:48px;font-size:13.5px">추가</button>`;
+          d.onclick = (e) => {
+            if (e.target.closest('button')) { addDirect(c.line); return; }
+            inp.value = c.line;
+            render();
+            inp.focus();
+          };
+          listEl.appendChild(d);
+        });
+      };
+      inp.addEventListener('input', render);
+      box.querySelector('#aiNo').onclick = close;
+      box.querySelector('#aiOk').onclick = () => {
+        const s = inp.value.trim();
+        if (!s) return toast('품목을 입력해 주세요.');
+        addDirect(s);
+      };
+      render();
+      loadBaljuCatalog().then(() => { if (document.body.contains(listEl)) render(); });
+      setTimeout(() => inp.focus(), 80);
+    });
+  }
+
+  function updateBaljuOrderBtn() {
+    const n = state.balju.rows.filter((r) => r.checked).length;
+    const btn = $('baljuOrderBtn');
+    btn.textContent = n === 0 ? '품목을 골라 주세요' : `선택한 ${n}개 발주하기`;
+    btn.style.background = n === 0 ? 'var(--text-3)' : 'var(--primary)';
+  }
+
+  $('baljuPassBtn').onclick = () => {
+    const names = state.balju.rows.filter((r) => r.group === 0).map((r) => r.name);
+    if (!names.length) return toast('보류할 추천 품목이 없습니다.');
+    openConfirm('오늘은 패스', `오늘은 발주하지 않을게요.\n추천 ${names.length}개는 내일 다시 보여드릴게요.`, '패스하기', async () => {
+      try {
+        await baljuApi('skip', '', { names });
+        toast('오늘은 패스 · 내일 다시 알려드릴게요');
+        loadBaljuToday();
+      } catch (e) { toast(e.message); }
+    });
+  };
+
+  $('baljuOrderBtn').onclick = () => {
+    const chosen = state.balju.rows.filter((r) => r.checked);
+    if (!chosen.length) return toast('발주할 품목을 눌러서 골라 주세요.');
+    const mainIdx = mainSupplierIndex();
+    if (mainIdx < 0) return toast('발주처 탭에서 드림푸드를 먼저 등록해 주세요.');
+    const fresh = chosen.filter((r) => r.category !== '공산품').map((r) => '* ' + r.line).join('\n');
+    const goods = chosen.filter((r) => r.category === '공산품').map((r) => '* ' + r.line).join('\n');
+    const lines = fresh && goods ? `${fresh}\n\n${goods}` : (fresh || goods);
+    state.balju.draft = baljuTemplate(lines);
+    state.balju.selectedSupplier = mainIdx;
+    state.balju.orderCtx = chosen;
+    state.balju.orderSkipped = state.balju.rows.filter((r) => !r.checked && r.group === 0).map((r) => r.name);
+    state.balju.sub = 'compose';
+    renderBalju();
+  };
+
+  /* ---- 발주 서브탭 2: 문자 작성 ---- */
+  function buildOrderPayload(msg) {
+    const items = [];
+    for (const ln of String(msg || '').split('\n')) {
+      const t = ln.trim();
+      if (!t.startsWith('*')) continue;
+      const line = t.slice(1).trim();
+      if (!line) continue;
+      const exact = state.balju.rows.find((r) => r.line === line);
+      const best = exact || state.balju.rows.filter((r) => line.includes(r.name)).sort((a, b) => b.name.length - a.name.length)[0];
+      items.push({ name: best ? best.name : line, line });
+    }
+    if (!items.length) return null;
+    return { items, skipped: state.balju.orderSkipped || [] };
+  }
+
+  function renderBaljuCompose(body) {
+    const b = state.balju;
+    renderSchedCard(body);
+
+    if (b.orderCtx) {
+      const bn = document.createElement('div');
+      bn.style.cssText = 'display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:14px;background:var(--primary-tint);border:1px solid var(--primary-border);margin-bottom:12px';
+      bn.innerHTML = `<div style="flex:1;font-size:12.5px;color:var(--primary-dark);line-height:1.4">오늘 발주에서 넘어온 문자예요.<br>★ 발주처로 보내면 시트1에 자동 기록돼요.</div>
+        <button class="btn btn-ghost btn-sm" id="cpBack">돌아가기</button>`;
+      bn.querySelector('#cpBack').onclick = () => {
+        b.orderCtx = null; b.orderSkipped = null; b.draft = baljuTemplate(null);
+        b.sub = 'today'; renderBalju();
+      };
+      body.appendChild(bn);
+    }
+
+    const sups = b.cfg.suppliers || [];
+    if (b.selectedSupplier >= sups.length) b.selectedSupplier = 0;
+    const mainIdx = mainSupplierIndex();
+    const curSup = sups[b.selectedSupplier] || null;
+
+    // 받는 곳
+    const toCard = document.createElement('div');
+    toCard.className = 'card';
+    toCard.innerHTML = `<div style="font-size:13.5px;font-weight:700;color:var(--text-2);margin-bottom:10px">받는 곳</div>
+      <div class="flow" id="cpChips"></div>
+      <div style="font-size:13px;color:var(--text-3);margin-top:8px">${esc(curSup ? curSup.phone : '발주처를 먼저 추가해 주세요.')}</div>`;
+    const chips = toCard.querySelector('#cpChips');
+    sups.forEach((s, i) => {
+      const ch = document.createElement('button');
+      ch.className = 'chip-btn' + (i === b.selectedSupplier ? ' active' : '');
+      ch.textContent = (i === mainIdx ? '★ ' : '') + s.name;
+      ch.onclick = () => { b.selectedSupplier = i; renderBalju(); };
+      chips.appendChild(ch);
+    });
+    const plus = document.createElement('button');
+    plus.className = 'chip-btn';
+    plus.textContent = '＋ 추가';
+    plus.onclick = () => openSupplierSheet(-1, () => {
+      b.selectedSupplier = Math.max(0, (state.balju.cfg.suppliers || []).length - 1);
+      renderBalju();
+    });
+    chips.appendChild(plus);
+    body.appendChild(toCard);
+
+    // 문자 내용
+    const msgCard = document.createElement('div');
+    msgCard.className = 'card';
+    msgCard.innerHTML = `
+      <div class="card-head" style="margin-bottom:10px">
+        <span style="font-size:13.5px;font-weight:700;color:var(--text-2)">문자 내용</span>
+        <span id="cpCount" style="font-size:12px;color:var(--text-3)">${b.draft.length}자</span>
+      </div>
+      <textarea class="field" id="cpText" rows="9" placeholder="발주 문자 내용">${esc(b.draft)}</textarea>
+      <div style="display:flex;gap:8px;margin-top:10px">
+        <button class="btn btn-tonal btn-sm" id="cpAddLine">＋ 품목 줄</button>
+        <button class="btn btn-secondary btn-sm" id="cpReset">양식 다시 넣기</button>
+      </div>`;
+    const ta = msgCard.querySelector('#cpText');
+    ta.addEventListener('input', () => {
+      b.draft = ta.value;
+      msgCard.querySelector('#cpCount').textContent = `${b.draft.length}자`;
+    });
+    msgCard.querySelector('#cpAddLine').onclick = () => {
+      const pos = ta.selectionStart ?? ta.value.length;
+      const before = ta.value.slice(0, pos);
+      const ins = (before && !before.endsWith('\n') ? '\n' : '') + '* ';
+      ta.value = before + ins + ta.value.slice(pos);
+      ta.selectionStart = ta.selectionEnd = pos + ins.length;
+      b.draft = ta.value;
+      msgCard.querySelector('#cpCount').textContent = `${b.draft.length}자`;
+      ta.focus();
+    };
+    msgCard.querySelector('#cpReset').onclick = () => {
+      b.orderCtx = null; b.orderSkipped = null; b.draft = baljuTemplate(null); renderBalju();
+    };
+    body.appendChild(msgCard);
+
+    // 액션 버튼
+    const actRow = document.createElement('div');
+    actRow.className = 'btn-row';
+    actRow.innerHTML = `<button class="btn btn-outline" id="cpSched">예약</button><button class="btn btn-primary grow-2" id="cpSend">지금 보내기</button>`;
+    actRow.querySelector('#cpSched').onclick = () => {
+      if (!curSup) return toast('발주처를 먼저 추가해 주세요.');
+      const msg = ta.value.trim();
+      if (!msg) return toast('문자 내용을 입력해 주세요.');
+      if (hasEmptyStarItems(msg)) return toast('품목 줄(*)이 비어 있어요. 품목을 적어 주세요.');
+      openScheduleSheet(curSup, msg, b.orderCtx != null && b.selectedSupplier === mainIdx);
+    };
+    actRow.querySelector('#cpSend').onclick = () => {
+      if (!curSup) return toast('발주처를 먼저 추가해 주세요.');
+      const msg = ta.value.trim();
+      if (!msg) return toast('문자 내용을 입력해 주세요.');
+      if (hasEmptyStarItems(msg)) return toast('품목 줄(*)이 비어 있어요. 품목을 적어 주세요.');
+      const asOrder = b.orderCtx != null && b.selectedSupplier === mainIdx;
+      const note = !b.cfg.hasConfig ? '웹앱 미연결 상태 — 문자만 발송됩니다'
+        : asOrder ? '보내면 시트1에 오늘 발주로 기록돼요' : "'기타발주내역'에 기록돼요";
+      openSendConfirmSheet(asOrder ? '발주 문자 보내기' : '문자 보내기', curSup.name, curSup.phone, msg, note, async () => {
+        try {
+          await bridgeAsync('baljuSendSms', curSup.phone, msg);
+          if (asOrder && b.cfg.hasConfig) {
+            const payload = buildOrderPayload(msg);
+            if (payload) {
+              try {
+                await baljuApi('ordered', '', payload);
+                toast('발주 완료 · 시트에 기록했어요');
+              } catch (e) { toast('문자는 보냈지만 시트 기록 실패: ' + e.message); }
+            }
+          } else {
+            toast(`${curSup.name}에 문자를 보냈어요`);
+            if (b.cfg.hasConfig) {
+              baljuApi('log', '', { name: curSup.name, phone: curSup.phone, message: msg })
+                .catch((e) => toast('문자는 보냈지만 시트 기록 실패: ' + e.message));
+            }
+          }
+          b.orderCtx = null; b.orderSkipped = null; b.draft = baljuTemplate(null);
+          b.sub = asOrder ? 'today' : 'compose';
+          if (asOrder) loadBaljuToday(); else renderBalju();
+        } catch (e) { toast(e.message); }
+      });
+    };
+    body.appendChild(actRow);
+  }
+
+  function openSendConfirmSheet(title, name, phone, msg, note, onConfirm) {
+    openSheet(title, `${name} · ${phone}`, (box, close) => {
+      box.innerHTML = `
+        <div class="preview-box">${esc(msg)}</div>
+        ${note ? `<div style="font-size:12.5px;color:var(--primary-dark);margin-top:10px;font-weight:600">${esc(note)}</div>` : ''}
+        <div class="btn-row" style="margin-top:16px">
+          <button class="btn btn-outline" id="scNo">취소</button>
+          <button class="btn btn-primary grow-15" id="scYes">문자 보내기</button>
+        </div>`;
+      box.querySelector('#scNo').onclick = close;
+      box.querySelector('#scYes').onclick = () => { close(); onConfirm(); };
+    });
+  }
+
+  function openScheduleSheet(sp, msg, asOrder) {
+    if (state.balju.cfg && state.balju.cfg.scheduled) return toast('이미 예약된 문자가 있어요. 먼저 취소하거나 보내 주세요.');
+    const def = new Date();
+    def.setHours(18, 20, 0, 0);
+    if (def.getTime() <= Date.now() + 60000) {
+      def.setTime(Date.now() + 30 * 60000);
+      def.setSeconds(0, 0);
+    }
+    const hhmm = `${String(def.getHours()).padStart(2, '0')}:${String(def.getMinutes()).padStart(2, '0')}`;
+    openSheet('예약 발송', '정한 시각에 자동으로 문자를 보내고 시트에 기록해요', (box, close) => {
+      box.innerHTML = `
+        <label class="field-label">발송 시각 (오늘 지나면 내일로 예약)</label>
+        <input class="field" type="time" id="schTime" value="${hhmm}" style="font-size:18px;font-weight:800">
+        <div style="font-size:13px;color:var(--text-2);margin:10px 0 8px"><strong>${esc(sp.name)}</strong> · ${esc(sp.phone)}</div>
+        <div class="preview-box">${esc(msg)}</div>
+        <div class="btn-row" style="margin-top:16px">
+          <button class="btn btn-outline" id="schNo">취소</button>
+          <button class="btn btn-primary grow-15" id="schOk">예약하기</button>
+        </div>`;
+      box.querySelector('#schNo').onclick = close;
+      box.querySelector('#schOk').onclick = () => {
+        const parts = (box.querySelector('#schTime').value || '').split(':');
+        if (parts.length < 2) return toast('시각을 선택해 주세요');
+        const t = new Date();
+        t.setHours(Number(parts[0]), Number(parts[1]), 0, 0);
+        if (t.getTime() <= Date.now() + 30000) t.setDate(t.getDate() + 1);
+        let kind = 'log';
+        let payload = { name: sp.name, phone: sp.phone, message: msg };
+        if (asOrder) {
+          const p = buildOrderPayload(msg);
+          if (!p) return toast("'*' 품목 줄이 없어요.");
+          kind = 'ordered';
+          payload = p;
+        }
+        const job = { at: t.getTime(), to: sp.phone, name: sp.name, msg, kind, body: payload };
+        if (!Bridge || !Bridge.baljuScheduleSet) return toast('안드로이드 앱 안에서만 예약할 수 있습니다.');
+        const ok = Bridge.baljuScheduleSet(JSON.stringify(job));
+        if (!ok) return;
+        close();
+        toast(`${schedTimeLabel(t.getTime())}에 보낼게요`);
+        state.balju.orderCtx = null; state.balju.orderSkipped = null; state.balju.draft = baljuTemplate(null);
+        state.balju.sub = 'today';
+        renderBalju();
+      };
+    });
+  }
+
+  /* ---- 발주 서브탭 3: 발주처 ---- */
+  function renderBaljuSuppliers(body) {
+    const sups = (state.balju.cfg && state.balju.cfg.suppliers) || [];
+    const mainIdx = mainSupplierIndex();
+    const sh = document.createElement('div');
+    sh.className = 'sec-head';
+    sh.innerHTML = `<span class="sec-title">등록된 발주처</span><span class="sec-meta">${sups.length}곳</span>`;
+    body.appendChild(sh);
+
+    if (!sups.length) {
+      const ec = document.createElement('div');
+      ec.className = 'card empty-card';
+      ec.innerHTML = '<h3 class="empty-title">등록된 발주처가 없어요</h3><p class="empty-desc" style="margin-bottom:0">아래 [＋ 발주처 추가] 버튼으로 거래처를 등록해 주세요.</p>';
+      body.appendChild(ec);
+    } else {
+      const card = document.createElement('div');
+      card.className = 'card';
+      card.style.padding = '8px';
+      sups.forEach((s, i) => {
+        const row = document.createElement('div');
+        row.className = 'sup-row';
+        const initial = (String(s.name || '?').trim()[0] || '?');
+        row.innerHTML = `
+          <div class="sup-avatar">${esc(initial)}</div>
+          <div style="flex:1;min-width:0">
+            <div style="display:flex;align-items:center;gap:6px">
+              <span style="font-size:15.5px;font-weight:800">${esc(s.name)}</span>
+              ${i === mainIdx ? '<span class="badge badge-primary" style="padding:2px 7px;font-size:11px">★ 대표</span>' : ''}
+            </div>
+            <div style="font-size:13px;color:var(--text-2);margin-top:2px">${esc(s.phone)}</div>
+          </div>`;
+        row.onclick = () => openSupplierSheet(i, () => renderBalju());
+        card.appendChild(row);
+      });
+      body.appendChild(card);
+    }
+
+    const addBtn = document.createElement('button');
+    addBtn.className = 'btn btn-primary btn-full';
+    addBtn.textContent = '＋ 발주처 추가';
+    addBtn.onclick = () => openSupplierSheet(-1, () => renderBalju());
+    body.appendChild(addBtn);
+  }
+
+  function openSupplierSheet(idx, onDone) {
+    const sups = [...((state.balju.cfg && state.balju.cfg.suppliers) || [])];
+    const cur = idx >= 0 ? sups[idx] : { name: '', phone: '' };
+    openSheet(idx >= 0 ? '발주처 수정' : '발주처 추가', '발주 문자를 보낼 거래처 이름과 번호를 입력하세요', (box, close) => {
+      box.innerHTML = `
+        <button class="btn btn-tonal btn-full btn-sm" id="spContact" style="margin-bottom:10px">연락처에서 가져오기</button>
+        <label class="field-label">거래처 이름</label>
+        <input class="field" id="spName" placeholder="예: 드림푸드" value="${esc(cur.name)}">
+        <label class="field-label">휴대폰 번호</label>
+        <input class="field" id="spPhone" type="tel" placeholder="예: 010-1234-5678" value="${esc(cur.phone)}">
+        <div class="btn-row" style="margin-top:16px">
+          ${idx >= 0 ? '<button class="btn btn-danger-soft" id="spDel">삭제</button>' : '<button class="btn btn-outline" id="spNo">취소</button>'}
+          <button class="btn btn-primary grow-15" id="spSave">저장하기</button>
+        </div>`;
+      const nmEl = box.querySelector('#spName');
+      const phEl = box.querySelector('#spPhone');
+      box.querySelector('#spContact').onclick = async () => {
+        try {
+          const r = JSON.parse(await bridgeAsync('baljuPickContact'));
+          if (r.name && !nmEl.value.trim()) nmEl.value = r.name;
+          if (r.phone) phEl.value = r.phone;
+        } catch (e) { if (e.message) toast(e.message); }
+      };
+      const noBtn = box.querySelector('#spNo');
+      if (noBtn) noBtn.onclick = close;
+      const delBtn = box.querySelector('#spDel');
+      if (delBtn) {
+        delBtn.onclick = () => {
+          sups.splice(idx, 1);
+          if (Bridge && Bridge.baljuSaveSuppliers) Bridge.baljuSaveSuppliers(JSON.stringify(sups), true);
+          refreshBaljuConfig();
+          close();
+          onDone && onDone();
+        };
+      }
+      box.querySelector('#spSave').onclick = () => {
+        const name = nmEl.value.trim();
+        const phone = phEl.value.trim();
+        if (!name || !digits(phone)) return toast('이름과 번호를 모두 입력해 주세요.');
+        if (idx >= 0) sups[idx] = { name, phone }; else sups.push({ name, phone });
+        if (Bridge && Bridge.baljuSaveSuppliers) Bridge.baljuSaveSuppliers(JSON.stringify(sups), true);
+        refreshBaljuConfig();
+        close();
+        onDone && onDone();
+      };
+    });
+  }
+
+  function openBaljuSettingsSheet(expandAdv = false) {
+    refreshBaljuConfig();
+    const cfg = state.balju.cfg;
+    const hhmm = `${String(cfg.notifyH ?? 18).padStart(2, '0')}:${String(cfg.notifyM ?? 15).padStart(2, '0')}`;
+    openSheet('발주 설정', '매일 발주 추천 알림과 구글시트 웹앱 연결을 설정합니다', (box, close) => {
+      box.innerHTML = `
+        <div class="switch-row">
+          <div>
+            <div style="font-size:15px;font-weight:700">매일 발주 추천 알림</div>
+            <div style="font-size:12px;color:var(--text-2)">정한 시각에 오늘 추천 품목을 알려 드려요</div>
+          </div>
+          <label class="toggle"><input type="checkbox" id="bsNotif" ${cfg.notifyOn ? 'checked' : ''}><span class="toggle-track"></span></label>
+        </div>
+        <label class="field-label">알림 시각</label>
+        <input class="field" type="time" id="bsTime" value="${hhmm}">
+        <button class="btn btn-ghost btn-sm" id="bsAdvToggle" style="margin-top:10px;padding-left:2px">${expandAdv ? '구글시트 웹앱 연결 접기 ▴' : '구글시트 웹앱 연결 보기 ▾'}</button>
+        <div id="bsAdvBox" class="${expandAdv ? '' : 'hidden'}">
+          <label class="field-label">웹앱 주소</label>
+          <input class="field" id="bsUrl" type="url" placeholder="https://script.google.com/..." value="${esc(cfg.url || '')}">
+          <label class="field-label">토큰</label>
+          <input class="field" id="bsToken" type="password" placeholder="접속 토큰" value="${esc(cfg.token || '')}">
+          <label class="field-label">매장명</label>
+          <input class="field" id="bsStore" placeholder="예: 초당예반" value="${esc(cfg.storeName || '초당예반')}">
+        </div>
+        <div class="btn-row" style="margin-top:16px">
+          <button class="btn btn-outline" id="bsNo">취소</button>
+          <button class="btn btn-primary grow-15" id="bsSave">저장하기</button>
+        </div>`;
+      const advBtn = box.querySelector('#bsAdvToggle');
+      const advBox = box.querySelector('#bsAdvBox');
+      advBtn.onclick = () => {
+        const open = advBox.classList.toggle('hidden');
+        advBtn.textContent = open ? '구글시트 웹앱 연결 보기 ▾' : '구글시트 웹앱 연결 접기 ▴';
+      };
+      box.querySelector('#bsNo').onclick = close;
+      box.querySelector('#bsSave').onclick = () => {
+        const tp = (box.querySelector('#bsTime').value || '18:15').split(':');
+        const next = {
+          notifyOn: box.querySelector('#bsNotif').checked,
+          notifyH: Number(tp[0]) || 18,
+          notifyM: Number(tp[1]) || 15,
+          url: box.querySelector('#bsUrl').value.trim(),
+          token: box.querySelector('#bsToken').value.trim(),
+          storeName: box.querySelector('#bsStore').value.trim() || '초당예반'
+        };
+        if (Bridge && Bridge.baljuSaveConfig) Bridge.baljuSaveConfig(JSON.stringify(next));
+        refreshBaljuConfig();
+        close();
+        toast(next.notifyOn && next.url ? `저장됨 · 매일 ${String(next.notifyH).padStart(2,'0')}:${String(next.notifyM).padStart(2,'0')} 발주 알림` : '저장됨');
+        if (state.balju.cfg.hasConfig) {
+          syncBaljuSuppliers();
+          loadBaljuToday();
+        } else {
+          renderBalju();
+        }
+      };
+    });
+  }
+
+  /* ---------------- 초기화 & 주기 폴링 ---------------- */
+  initRecipes();
+  if (Bridge) {
+    applyNativeState({
+      role: typeof Bridge.getRole === 'function' ? Bridge.getRole() : (Bridge.isOwnerMode() ? 'owner' : 'staff'),
+      ownerMode: !!Bridge.isOwnerMode(),
+      alertOn: !!Bridge.isAlertOn(),
+      connected: !!Bridge.isConnected(),
+      status: Bridge.getAlertStatus(),
+      activeBase: Bridge.getActiveBase()
+    });
+  } else {
+    // 브라우저 직접 접속 시
+    applyNativeState({ role: 'staff', ownerMode: false, alertOn: true, connected: isHttpOrigin, status: '웹', activeBase: location.origin });
+  }
+
+  pollKitchen(true);
+  fetchRecipes();
+  setInterval(() => {
+    if (document.visibilityState !== 'hidden') pollKitchen(false);
+  }, 5000);
+  setInterval(() => {
+    const b = $('miyeokTimerBadge');
+    if (!b) return;
+    if (state.miyeokEndAt > Date.now()) {
+      b.classList.remove('hidden');
+      b.textContent = formatMiyeokLeft(state.miyeokEndAt);
+    } else {
+      b.classList.add('hidden');
+    }
+  }, 1000);
+})();
+</script>
+</body>
+</html>

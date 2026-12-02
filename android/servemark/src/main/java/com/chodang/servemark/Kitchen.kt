@@ -1,0 +1,511 @@
+package com.chodang.servemark
+
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * 주방 주문표(티켓). 홀 포스기 테이블 칸에서 읽은 메뉴로 만듭니다.
+ * - 새 주문: 테이블의 메뉴 전체로 티켓 하나 (kind=new)
+ * - 추가 주문: 조리 전 티켓이 있으면 거기에 더하고, 없으면 '추가' 티켓을 새로 (맨 앞, kind=add)
+ * - 메뉴 변경(빠지고 늘어남): 조리 전 티켓이면 그 안에서 바꾸고, 없으면 '변경' 티켓 (kind=change)
+ * - 취소된 메뉴는 바로 지우지 않고 취소선으로 잠깐(CANCEL_SHOW) 보여 줍니다.
+ * - 주문 전체 취소 → 카드에 '주문 취소'를 잠깐 띄운 뒤 삭제
+ * - 테이블 이동 → 티켓을 새 테이블로 옮김 (movedFrom 기록)
+ * - 주방 '조리완료' → cooked 시각 기록 (되돌리기 가능)
+ * - 홀 '서빙완료' 또는 결제로 테이블이 비면 → 조용히 삭제
+ * 메인 스레드에서 바꾸고, 주방 화면 서버(다른 스레드)는 json() 으로 읽기만 합니다.
+ */
+class Kitchen(context: Context) {
+
+    companion object {
+        /** 조리가 필요 없는 메뉴: 카드 아래에 작게만 표시, 이것만으로는 주방 카드를 만들지 않음 */
+        val EXTRA: List<String> get() = RemoteConfig.extra
+        /** 담아 나가기만 하는 메뉴: 같은 크기로 살짝 흐리게 */
+        val LOW: List<String> get() = RemoteConfig.low
+        /** 여러 주문을 묶어 한 번에 조리하는 메뉴 → 주방 화면 위에 합계 */
+        val BATCH: List<String> get() = RemoteConfig.batch
+        /** 취소 표시를 남겨 두는 시간 */
+        const val CANCEL_SHOW = 90_000L
+
+        /** 조리가 필요한 메뉴인지 */
+        fun forKitchen(name: String) = EXTRA.none { name.contains(it) }
+        private fun needsCooking(m: Map<String, Int>) = m.keys.any { forKitchen(it) }
+    }
+
+    /** 추가 주문 한 줄 (메뉴, 수량, 추가된 시각) */
+    data class Add(val name: String, var qty: Int, val at: Long)
+
+    data class Ticket(
+        val id: Long,
+        var table: String,
+        val items: LinkedHashMap<String, Int>,
+        val kind: String,          // new / add / change
+        val created: Long,
+        var cooked: Long = 0L,
+        val cancelled: LinkedHashMap<String, Int> = LinkedHashMap(),
+        var cancelAt: Long = 0L,   // 마지막으로 메뉴가 취소된 시각
+        var voided: Long = 0L,     // 주문 전체가 취소된 시각
+        var movedFrom: String = "",
+        /** items 중 나중에 추가된 몫 (카드에서 구분선 아래에 표시) */
+        val adds: MutableList<Add> = mutableListOf(),
+        /** 홀에서 서빙완료한 시각 (주방 화면에서 숨김, 서빙완료 해제하면 되살림) */
+        var served: Long = 0L,
+    )
+
+    private val prefs = context.applicationContext.getSharedPreferences("kitchen", Context.MODE_PRIVATE)
+    private val tickets = mutableListOf<Ticket>()
+    /** 테이블별 마지막으로 읽은 메뉴 (추가·취소를 알아채기 위함) */
+    private val lastItems = mutableMapOf<String, Map<String, Int>>()
+    /** 테이블별 최초 주문 시각 (카드의 큰 경과 시간 기준) */
+    private val start = mutableMapOf<String, Long>()
+    private var nextId = System.currentTimeMillis()
+    @Volatile private var snapshot: String = "{\"tickets\":[]}"
+
+    private var statsDay = ""
+    private var paidSales = 0L
+    @Volatile private var activeSales = 0L
+    private var countChodang = 0
+    private var countJjamppong = 0
+    private var countJeyuk = 0
+    private val menuCounts = LinkedHashMap<String, Int>()
+
+    private fun todayStr(now: Long) = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date(now))
+
+    private fun ensureStatsDay(now: Long) {
+        val d = todayStr(now)
+        if (statsDay == d) return
+        statsDay = d
+        paidSales = 0L
+        countChodang = 0
+        countJjamppong = 0
+        countJeyuk = 0
+        menuCounts.clear()
+        saveStats()
+    }
+
+    private fun adjustDailyCounts(items: Map<String, Int>, sign: Int) {
+        items.forEach { (name, qty) ->
+            val d = qty * sign
+            when {
+                name.contains("초당순두부") -> countChodang = (countChodang + d).coerceAtLeast(0)
+                name.contains("짬뽕순두부") -> countJjamppong = (countJjamppong + d).coerceAtLeast(0)
+                name.contains("제육") -> countJeyuk = (countJeyuk + d).coerceAtLeast(0)
+            }
+            val clean = name.trim()
+            if (clean.isNotEmpty() && forKitchen(clean)) {
+                val next = (menuCounts[clean] ?: 0) + d
+                if (next > 0) menuCounts[clean] = next else menuCounts.remove(clean)
+            }
+        }
+        saveStats()
+    }
+
+    private fun saveStats() {
+        val mc = JSONObject()
+        menuCounts.forEach { (k, v) -> if (v > 0) mc.put(k, v) }
+        prefs.edit()
+            .putString("stats_day", statsDay)
+            .putLong("paid_sales", paidSales)
+            .putInt("cnt_chodang", countChodang)
+            .putInt("cnt_jjamppong", countJjamppong)
+            .putInt("cnt_jeyuk", countJeyuk)
+            .putString("menu_counts", mc.toString())
+            .apply()
+    }
+
+    @Synchronized fun recordSale(amount: Long, now: Long = System.currentTimeMillis()) {
+        if (amount <= 0L) return
+        ensureStatsDay(now)
+        paidSales += amount
+        saveStats()
+    }
+
+    fun setActiveSales(amount: Long) {
+        activeSales = amount.coerceAtLeast(0L)
+    }
+
+    @Synchronized fun statsJson(now: Long = System.currentTimeMillis()): JSONObject {
+        ensureStatsDay(now)
+        val total = paidSales + activeSales
+        val topArr = JSONArray()
+        menuCounts.entries
+            .filter { it.value > 0 }
+            .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
+            .forEach { (name, qty) ->
+                topArr.put(JSONObject().put("name", name).put("qty", qty))
+            }
+        return JSONObject()
+            .put("paidSales", paidSales)
+            .put("activeSales", activeSales)
+            .put("totalSales", total)
+            .put("chodang", countChodang)
+            .put("jjamppong", countJjamppong)
+            .put("jeyuk", countJeyuk)
+            .put("topMenus", topArr)
+    }
+
+    /** 주방 방송 연결: 짧은 이벤트 문구 하나씩 (예: "신규주문", "제육 2개 추가") */
+    var announce: ((String) -> Unit)? = null
+    /** 신규주문 메뉴 축약어 별도 전달 (각 직원 앱이 기기별 설정에 따라 합쳐 읽음) */
+    var announceMenuPart: ((String) -> Unit)? = null
+    /** 신규주문 시 메뉴 첫 글자 반복 읽기 여부 (구버전 호환용) */
+    var announceMenu: () -> Boolean = { false }
+    /** 메뉴 이름 → 방송할 축약어 */
+    var menuShort: (String) -> String = { RemoteConfig.menuShort(it) }
+    private fun ev(key: String) { RemoteConfig.phrase(key).takeIf { it.isNotBlank() }?.let { announce?.invoke(it) } }
+
+    /** 묶음 조리 메뉴가 다른 테이블에서 이미 조리 대기 중이면 "제육 n개 추가" */
+    private fun batchCheck(table: String, added: Map<String, Int>) {
+        added.forEach { (name, q) ->
+            val b = BATCH.firstOrNull { name.contains(it) } ?: return@forEach
+            val waiting = tickets.filter { it.table != table && it.voided == 0L && it.served == 0L && it.cooked == 0L }
+                .sumOf { t -> t.items.filterKeys { it.contains(b) }.values.sum() }
+            if (waiting > 0 && q > 0) announce?.invoke(RemoteConfig.batchPhrase(b, q))
+        }
+    }
+    private fun spoken(m: Map<String, Int>) = m.filterKeys { forKitchen(it) }.entries.joinToString(", ") { "${it.key} ${it.value}개" }
+
+    init { load() }
+
+    // ---------------- 읽기 ----------------
+
+    @Synchronized fun knownTable(t: String) = t in lastItems
+    @Synchronized fun itemsOf(t: String): Map<String, Int> = lastItems[t] ?: emptyMap()
+
+    /** 주방 화면용 JSON (서버 스레드에서 읽음) */
+    fun json(): String = snapshot.let {
+        val cfg = RemoteConfig.forKds()
+        JSONObject(it).put("now", System.currentTimeMillis()).put("cfg", cfg)
+            .put("low", cfg.get("low")).put("extra", cfg.get("extra")).put("batch", cfg.get("batch"))
+            .put("stats", statsJson())
+            .toString()
+    }
+
+    // ---------------- 홀 화면을 읽고 반영 ----------------
+
+    /** 테이블에 주문이 처음 보였을 때 */
+    @Synchronized fun newOrder(table: String, items: Map<String, Int>, now: Long) {
+        ensureStatsDay(now)
+        adjustDailyCounts(items, +1)
+        tickets.removeAll { it.table == table && it.voided == 0L }
+        lastItems[table] = items
+        start[table] = now
+        if (needsCooking(items)) {
+            tickets += Ticket(nextId++, table, LinkedHashMap(items), "new", now)
+            ev("new")
+            val chars = items.filterKeys { forKitchen(it) }.entries.flatMap { (name, q) ->
+                val ch = menuShort(name)
+                if (ch.isEmpty() || q <= 0) emptyList() else List(minOf(q, 10)) { ch }
+            }
+            if (chars.isNotEmpty()) {
+                val joined = chars.joinToString(", ")
+                val menuCb = announceMenuPart
+                if (menuCb != null) menuCb(joined)
+                else if (announceMenu()) announce?.invoke(joined)
+            }
+            batchCheck(table, items)
+        }
+        save()
+    }
+
+    /**
+     * 같은 테이블의 메뉴가 바뀌었을 때. 늘어난 메뉴가 있으면 true.
+     * 메뉴를 못 읽은 경우(빈 목록)는 무시합니다.
+     */
+    @Synchronized fun update(table: String, items: Map<String, Int>, now: Long): Boolean {
+        if (items.isEmpty()) return false
+        val before = lastItems[table] ?: emptyMap()
+        val added = LinkedHashMap<String, Int>()
+        val removed = LinkedHashMap<String, Int>()
+        (before.keys + items.keys).forEach { k ->
+            val d = (items[k] ?: 0) - (before[k] ?: 0)
+            if (d > 0) added[k] = d else if (d < 0) removed[k] = -d
+        }
+        lastItems[table] = items
+        if (added.isEmpty() && removed.isEmpty()) return false
+        ensureStatsDay(now)
+        if (added.isNotEmpty()) adjustDailyCounts(added, +1)
+        if (removed.isNotEmpty()) adjustDailyCounts(removed, -1)
+
+        // 추가 주문 → "추가주문, 5번 테이블, 짬뽕순두부 1개" (조리할 메뉴만 읽음)
+        if (needsCooking(added)) {
+            val items = added.filterKeys { forKitchen(it) }.entries.joinToString(", ") { "${it.key} ${it.value}개" }
+            val f = RemoteConfig.phrase("add").ifBlank { "추가주문, {table}번 테이블, {items}" }
+            announce?.invoke(f.replace("{table}", table).replace("{items}", items))
+        }
+        // 조리할 메뉴가 빠졌으면 → "메뉴변경 발생"
+        if (needsCooking(removed)) ev("change")
+        val live = tickets.filter { it.table == table && it.voided == 0L && it.served == 0L }
+        // 빠진 메뉴: 조리 전 티켓 먼저, 없으면 조리완료 티켓에서 빼고 취소선으로 남깁니다.
+        removed.forEach { (k, q) ->
+            var left = q
+            (live.filter { it.cooked == 0L }.reversed() + live.filter { it.cooked > 0L }.reversed()).forEach { t ->
+                if (left == 0) return@forEach
+                val have = t.items[k] ?: 0
+                if (have <= 0) return@forEach
+                val take = minOf(have, left)
+                if (have - take > 0) t.items[k] = have - take else t.items.remove(k)
+                // 추가분에서 먼저(최근 것부터) 뺍니다.
+                var fromAdds = take
+                t.adds.asReversed().filter { it.name == k }.forEach { a ->
+                    val d = minOf(a.qty, fromAdds); a.qty -= d; fromAdds -= d
+                }
+                t.adds.removeAll { it.qty <= 0 }
+                t.cancelled[k] = (t.cancelled[k] ?: 0) + take
+                t.cancelAt = now
+                left -= take
+            }
+        }
+        val open = live.lastOrNull { it.cooked == 0L }
+        if (added.isNotEmpty()) {
+            if (open != null) added.forEach { (k, q) ->
+                open.items[k] = (open.items[k] ?: 0) + q
+                open.adds += Add(k, q, now)
+            }
+            else if (needsCooking(added)) {
+                val kind = if (needsCooking(removed)) "change" else "add"
+                tickets += Ticket(nextId++, table, added, kind, now).also { t ->
+                    added.forEach { (k, q) -> t.adds += Add(k, q, now) }
+                    if (kind == "change") { t.cancelled.putAll(removed); t.cancelAt = now }
+                }
+            }
+        }
+        // 조리 전 티켓에 조리할 메뉴가 하나도 안 남으면 → 전체 취소로 보여 줌
+        tickets.filter { it.voided == 0L && it.cooked == 0L && !needsCooking(it.items) }.forEach {
+            if (it.cancelled.isNotEmpty()) it.voided = now
+        }
+        tickets.removeAll { it.voided == 0L && it.cooked == 0L && !needsCooking(it.items) && it.cancelled.isEmpty() }
+        save()
+        return added.isNotEmpty()
+    }
+
+    private val unserved = mutableSetOf<String>()
+
+    /** 주문 전체 취소: 카드에 '주문 취소'를 잠깐 띄운 뒤 expire() 가 지움 */
+    @Synchronized fun voidTable(table: String, now: Long) {
+        ensureStatsDay(now)
+        lastItems[table]?.let { adjustDailyCounts(it, -1) }
+        if (tickets.any { it.table == table && it.voided == 0L }) ev("void")
+        tickets.filter { it.table == table && it.voided == 0L }.forEach { it.voided = now }
+        lastItems.remove(table); start.remove(table); unserved.remove(table)
+        save()
+    }
+
+    /** 결제로 테이블이 비었을 때(forget=true), 또는 홀에서 서빙완료 했을 때 → 조용히 삭제 */
+    @Synchronized fun clearTable(table: String, forget: Boolean) {
+        val changed = tickets.removeAll { it.table == table && it.voided == 0L }
+        if (forget) { lastItems.remove(table); start.remove(table); unserved.remove(table) }
+        if (changed || forget) save()
+    }
+
+    /** 조리완료됐는데 아직 서빙 안 된 테이블이면 조리완료 시각(가장 이른 것), 아니면 0 (수동 해제 시 재자동완료 방지) */
+    @Synchronized fun cookedWaiting(table: String): Long {
+        if (table in unserved) return 0L
+        val mine = tickets.filter { it.table == table && it.voided == 0L && it.served == 0L }
+        if (mine.isEmpty() || mine.any { it.cooked == 0L }) return 0L
+        return mine.minOf { it.cooked }
+    }
+
+    /** 홀 서빙완료: 그 테이블 주문표를 주방 화면에서 숨깁니다. */
+    @Synchronized fun serve(table: String, now: Long) {
+        unserved.remove(table)
+        tickets.filter { it.table == table && it.voided == 0L && it.served == 0L }.forEach { it.served = now }
+        save()
+    }
+
+    /** 서빙완료 해제(잘못 누름): 숨겼던 주문표를 원래 자리로 되살립니다. */
+    @Synchronized fun unserve(table: String) {
+        unserved += table
+        tickets.filter { it.table == table && it.served > 0L }.forEach { it.served = 0L }
+        save()
+    }
+
+    /** 테이블 이동: 주문표를 새 테이블로 옮깁니다. */
+    @Synchronized fun move(from: String, to: String) {
+        if (tickets.any { it.table == from }) ev("move")
+        tickets.filter { it.table == from }.forEach { it.table = to; it.movedFrom = from }
+        lastItems.remove(from)?.let { lastItems[to] = it }
+        start.remove(from)?.let { start[to] = it }
+        save()
+    }
+
+    /** 오래된 취소 표시 정리 (주기적으로 호출) */
+    @Synchronized fun expire(now: Long) {
+        var changed = tickets.removeAll { it.voided > 0L && now - it.voided > CANCEL_SHOW }
+        tickets.forEach { t ->
+            if (t.cancelled.isNotEmpty() && now - t.cancelAt > CANCEL_SHOW) { t.cancelled.clear(); changed = true }
+        }
+        // 취소 표시가 끝났는데 조리할 메뉴가 하나도 안 남은 주문표(조리완료 포함)는 지웁니다.
+        if (tickets.removeAll { it.voided == 0L && it.cancelled.isEmpty() && !needsCooking(it.items) }) changed = true
+        if (changed) save()
+    }
+
+    // ---------------- 주방에서 누름 ----------------
+
+    data class CookVoiceResult(
+        val ok: Boolean,
+        val table: String,
+        val cookedItems: Map<String, Int>,
+        val remainingItems: Map<String, Int>,
+        val error: String = ""
+    )
+
+    private fun menuMatchesAny(itemName: String, targets: List<String>): Boolean {
+        val normItem = itemName.replace(" ", "")
+        return targets.any { t ->
+            val nt = t.replace(" ", "")
+            nt.isNotEmpty() && (normItem.contains(nt) || nt.contains(normItem))
+        }
+    }
+
+    /**
+     * 주방 직원 음성 조리완료 처리.
+     * - mode = "all": 해당 테이블의 미완료 티켓 전체 조리완료
+     * - mode = "exclude": menus에 해당하는 메뉴만 남기고 나머지 전부 조리완료 (티켓 자동 분할)
+     * - mode = "only": menus에 해당하는 메뉴만 조리완료하고 나머지는 유지 (티켓 자동 분할)
+     */
+    @Synchronized fun cookByVoice(table: String, mode: String, menus: List<String>, now: Long): CookVoiceResult {
+        val open = tickets.filter { it.table == table && it.cooked == 0L && it.voided == 0L && it.served == 0L }
+        if (open.isEmpty()) {
+            return CookVoiceResult(false, table, emptyMap(), emptyMap(), "조리 대기 중인 주문이 없습니다.")
+        }
+        val totalCooked = LinkedHashMap<String, Int>()
+        val totalRemaining = LinkedHashMap<String, Int>()
+
+        if (mode == "all" || menus.isEmpty()) {
+            unserved.remove(table)
+            open.forEach { t ->
+                t.cooked = now
+                t.items.forEach { (k, v) -> if (forKitchen(k)) totalCooked[k] = (totalCooked[k] ?: 0) + v }
+            }
+            save()
+            return CookVoiceResult(true, table, totalCooked, emptyMap())
+        }
+
+        val toAdd = mutableListOf<Ticket>()
+        open.forEach { t ->
+            val doneMap = LinkedHashMap<String, Int>()
+            val keepMap = LinkedHashMap<String, Int>()
+            t.items.forEach { (k, v) ->
+                val matched = menuMatchesAny(k, menus)
+                val isCooked = if (mode == "exclude") !matched else matched
+                if (isCooked) doneMap[k] = v else keepMap[k] = v
+            }
+            if (doneMap.isEmpty()) {
+                keepMap.forEach { (k, v) -> if (forKitchen(k)) totalRemaining[k] = (totalRemaining[k] ?: 0) + v }
+                return@forEach
+            }
+            doneMap.forEach { (k, v) -> if (forKitchen(k)) totalCooked[k] = (totalCooked[k] ?: 0) + v }
+            keepMap.forEach { (k, v) -> if (forKitchen(k)) totalRemaining[k] = (totalRemaining[k] ?: 0) + v }
+
+            if (keepMap.isEmpty() || !needsCooking(keepMap)) {
+                unserved.remove(table)
+                t.cooked = now
+            } else {
+                // 완료된 메뉴는 별도 cooked 티켓으로 분리하고, 남은 메뉴는 원래 미완료 티켓에 유지
+                toAdd += Ticket(
+                    id = nextId++,
+                    table = t.table,
+                    items = doneMap,
+                    kind = t.kind,
+                    created = t.created,
+                    cooked = now,
+                    movedFrom = t.movedFrom
+                )
+                t.items.clear()
+                t.items.putAll(keepMap)
+                t.adds.removeAll { it.name !in keepMap }
+            }
+        }
+        if (totalCooked.isEmpty()) {
+            val msg = if (mode == "exclude") "제외한 메뉴 외에 완료할 메뉴가 없습니다." else "해당 메뉴를 주문에서 찾지 못했습니다."
+            return CookVoiceResult(false, table, emptyMap(), totalRemaining, msg)
+        }
+        tickets.addAll(toAdd)
+        save()
+        return CookVoiceResult(true, table, totalCooked, totalRemaining)
+    }
+
+    @Synchronized fun cook(id: Long, now: Long): String? {
+        val t = tickets.firstOrNull { it.id == id && it.cooked == 0L && it.voided == 0L } ?: return null
+        unserved.remove(t.table)
+        t.cooked = now
+        save()
+        return t.table
+    }
+
+    @Synchronized fun undo(id: Long) {
+        tickets.firstOrNull { it.id == id && it.cooked > 0L }?.let { it.cooked = 0L; save() }
+    }
+
+    // ---------------- 저장 ----------------
+
+    private fun pairs(m: Map<String, Int>) = JSONArray().apply { m.forEach { (k, q) -> put(JSONArray().put(k).put(q)) } }
+    private fun unpairs(a: JSONArray?) = LinkedHashMap<String, Int>().apply {
+        if (a != null) for (j in 0 until a.length()) put(a.getJSONArray(j).getString(0), a.getJSONArray(j).getInt(1))
+    }
+
+    private fun save() {
+        val arr = JSONArray()
+        tickets.forEach { t ->
+            arr.put(JSONObject().put("id", t.id).put("table", t.table).put("kind", t.kind)
+                .put("add", t.kind != "new").put("created", t.created).put("cooked", t.cooked)
+                .put("items", pairs(t.items)).put("cancelled", pairs(t.cancelled))
+                .put("cancelAt", t.cancelAt).put("voided", t.voided).put("served", t.served).put("movedFrom", t.movedFrom)
+                .put("adds", JSONArray().apply { t.adds.forEach { a -> put(JSONArray().put(a.name).put(a.qty).put(a.at)) } }))
+        }
+        val last = JSONObject()
+        lastItems.forEach { (t, m) -> last.put(t, JSONObject(m as Map<*, *>)) }
+        val st = JSONObject(); start.forEach { (t, v) -> st.put(t, v) }
+        snapshot = JSONObject().put("tickets", arr)
+            .put("low", JSONArray(LOW)).put("extra", JSONArray(EXTRA)).put("batch", JSONArray(BATCH)).toString()
+        prefs.edit().putString("tickets", arr.toString()).putString("last", last.toString()).putString("start", st.toString())
+            .putLong("nextId", nextId).apply()
+    }
+
+    private fun load() {
+        nextId = maxOf(nextId, prefs.getLong("nextId", 0L))
+        statsDay = prefs.getString("stats_day", "").orEmpty()
+        paidSales = prefs.getLong("paid_sales", 0L)
+        countChodang = prefs.getInt("cnt_chodang", 0)
+        countJjamppong = prefs.getInt("cnt_jjamppong", 0)
+        countJeyuk = prefs.getInt("cnt_jeyuk", 0)
+        menuCounts.clear()
+        if (prefs.contains("menu_counts")) {
+            runCatching {
+                val mc = JSONObject(prefs.getString("menu_counts", "{}") ?: "{}")
+                mc.keys().forEach { k ->
+                    val v = mc.optInt(k, 0)
+                    if (v > 0) menuCounts[k] = v
+                }
+            }
+        } else {
+            if (countChodang > 0) menuCounts["초당순두부"] = countChodang
+            if (countJjamppong > 0) menuCounts["짬뽕순두부"] = countJjamppong
+            if (countJeyuk > 0) menuCounts["제육불고기"] = countJeyuk
+        }
+        ensureStatsDay(System.currentTimeMillis())
+        runCatching {
+            val arr = JSONArray(prefs.getString("tickets", "[]"))
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                val kind = o.optString("kind", if (o.optBoolean("add")) "add" else "new")
+                tickets += Ticket(o.getLong("id"), o.getString("table"), unpairs(o.getJSONArray("items")), kind,
+                    o.getLong("created"), o.optLong("cooked"), unpairs(o.optJSONArray("cancelled")),
+                    o.optLong("cancelAt"), o.optLong("voided"), o.optString("movedFrom", "")).also { t ->
+                    t.served = o.optLong("served")
+                    o.optJSONArray("adds")?.let { a -> for (j in 0 until a.length()) a.getJSONArray(j).let { x -> t.adds += Add(x.getString(0), x.getInt(1), x.getLong(2)) } }
+                }
+            }
+            val st = JSONObject(prefs.getString("start", "{}"))
+            st.keys().forEach { start[it] = st.getLong(it) }
+            val last = JSONObject(prefs.getString("last", "{}"))
+            last.keys().forEach { t ->
+                val m = last.getJSONObject(t)
+                lastItems[t] = m.keys().asSequence().associateWith { m.getInt(it) }
+            }
+        }
+        save()
+    }
+}
