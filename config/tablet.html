@@ -71,7 +71,24 @@ button{font:inherit;color:inherit;border:0;background:none;padding:0;cursor:poin
 .tab{padding:.55rem .85rem;border-radius:999px;font-weight:700;color:var(--muted);white-space:nowrap}
 .tab.sel{background:var(--ink);color:#fff}
 .menu{padding:.8rem 1.1rem 7rem}
-.grid{display:grid;grid-template-columns:1fr 1fr;gap:.75rem}
+/* 메뉴 전체가 한 줄로 이어짐 (탭은 위에 고정, 스크롤 위치에 따라 불이 들어옴) */
+.msec{scroll-margin-top:.4rem}
+.msec + .msec{margin-top:1.6rem}
+.sec-h{font-size:1.15rem;font-weight:900;margin:0 0 .65rem;display:flex;align-items:baseline;gap:.45rem}
+.sec-h small{font-size:.75rem;color:var(--muted);font-weight:600}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(46%,15rem),1fr));gap:.75rem}
+/* 주류·음료: 작은 한 줄 카드 (좁으면 1열, 넓으면 2열) */
+.dlist{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,19rem),1fr));gap:.5rem}
+.drow{display:flex;align-items:center;gap:.7rem;background:var(--card);border:1px solid var(--line);border-radius:.9rem;padding:.5rem .7rem;text-align:left;position:relative;min-height:3.9rem}
+.drow .dimg{width:2.9rem;height:2.9rem;border-radius:.6rem;background:var(--soft);overflow:hidden;flex:none;display:flex;align-items:center;justify-content:center;font-family:"Noto Serif KR",serif;font-weight:800;color:#D9C9B6;font-size:1.3rem}
+.drow .dimg img{width:100%;height:100%;object-fit:cover}
+.drow .dn{flex:1;min-width:0}
+.drow .dn b{display:block;font-size:1rem;font-weight:800;line-height:1.25}
+.drow .dn small{display:block;font-size:.72rem;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.drow .dp{font-weight:800;white-space:nowrap}
+.drow .dplus{width:2rem;height:2rem;border-radius:999px;background:var(--ink);color:#fff;display:flex;align-items:center;justify-content:center;font-size:1.2rem;font-weight:700;flex:none}
+.drow.soldout{opacity:.4}
+.drow.soldout .dplus{display:none}
 .mcard{background:var(--card);border:1px solid var(--line);border-radius:1.1rem;overflow:hidden;text-align:left;display:flex;flex-direction:column;position:relative}
 .mimg{aspect-ratio:1/1;background:var(--soft);position:relative;display:flex;align-items:center;justify-content:center;overflow:hidden}
 .mimg img{width:100%;height:100%;object-fit:cover}
@@ -432,17 +449,18 @@ function startOrder() {
   const ft = (S.menu.firstTab || {});
   S.cat = S.party <= 1 ? (ft.single || 'meal') : (ft.group || 'set');
   S.req = { rice: '', etc: new Set() };
-  // 인원이 바뀌었으면 세트 공기밥 기본값 다시 계산
-  S.cart.forEach(l => { const it = S.menuById[l.itemId]; if (it && it.type === 'set') l.rice = S.party >= 3; });
   $('tblBadge').textContent = `${S.table}번 · ${S.party}명`;
   renderTabs(); renderMenu(); renderCartBar();
   go('s2');
+  // 인원수 맞춤 칸(1명 → 식사, 2명 이상 → 추천세트)으로 바로
   $('menuScroll').scrollTop = 0;
+  requestAnimationFrame(() => scrollToCat(S.cat, false));
 }
 
 /* ---------------- 가격·포스 입력 계산 ---------------- */
-function isSetGroup(it) { return it.type === 'set' && S.party >= 3; }
-function riceApplies(it) { return !!it.autoRice || it.type === 'set' && S.party >= 3; }
+// 세트는 인원과 상관없이 항상 할인가 + 포스 '세트할인' (사장님 결정 2026-12-03), 세트에는 공기밥 없음
+function isSetGroup(it) { return false; }
+function riceApplies(it) { return !!it.autoRice && it.type !== 'set'; }
 function unitPrice(l) {
   const it = S.menuById[l.itemId]; if (!it) return 0;
   let p = it.price;
@@ -497,7 +515,33 @@ function rekey(l) { l.key = [l.itemId, l.variant, (l.opts || []).join('+'), l.ri
 function renderTabs() {
   $('tabs').innerHTML = S.menu.categories.map(c => `<button class="tab tap ${S.cat === c.id ? 'sel' : ''}" data-cat="${c.id}">${esc(c.name)}</button>`).join('');
 }
-$('tabs').addEventListener('click', e => { const b = e.target.closest('[data-cat]'); if (!b) return; S.cat = b.dataset.cat; renderTabs(); renderMenu(); $('menuScroll').scrollTop = 0; });
+/* 탭 누름 → 그 칸으로 스크롤 / 스크롤 → 지금 보는 칸의 탭에 불 */
+let spyLockUntil = 0;
+function markTab(cat) {
+  if (S.cat === cat) return;
+  S.cat = cat;
+  $('tabs').querySelectorAll('[data-cat]').forEach(t => {
+    const on = t.dataset.cat === cat; t.classList.toggle('sel', on);
+    if (on) { const bar = $('tabs'); const l = t.offsetLeft - bar.clientWidth / 2 + t.clientWidth / 2; bar.scrollTo({ left: Math.max(0, l), behavior: 'smooth' }); }
+  });
+}
+function scrollToCat(cat, smooth) {
+  const sec = document.getElementById('msec-' + cat), box = $('menuScroll');
+  if (!sec) return;
+  spyLockUntil = Date.now() + (smooth ? 700 : 0);
+  markTab(cat);
+  box.scrollTo({ top: Math.max(0, sec.offsetTop - box.offsetTop - 6), behavior: smooth ? 'smooth' : 'auto' });
+}
+$('tabs').addEventListener('click', e => { const b = e.target.closest('[data-cat]'); if (!b || S.large) return; scrollToCat(b.dataset.cat, true); });
+$('menuScroll').addEventListener('scroll', () => {
+  if (S.large || Date.now() < spyLockUntil) return;
+  const box = $('menuScroll'), secs = [...document.querySelectorAll('#menu .msec')];
+  if (!secs.length) return;
+  let cur = secs[0].dataset.cat;
+  if (box.scrollTop + box.clientHeight >= box.scrollHeight - 4) cur = secs[secs.length - 1].dataset.cat;   // 맨 아래면 마지막 칸
+  else secs.forEach(s => { if (s.offsetTop - box.offsetTop - 40 <= box.scrollTop) cur = s.dataset.cat; });
+  markTab(cur);
+}, { passive: true });
 
 function topItemId() {
   for (const name of S.rank) {
@@ -523,8 +567,31 @@ function renderMenu() {
     html += `<div class="delay fu"><b>${esc(S.menu.texts.delayTitle)}</b><p>${esc(S.menu.texts.delayBody.replace('{W}', S.wait.waitMin))}</p>
       <div class="fast"><span style="font-size:.78rem;color:var(--amber);font-weight:800;align-self:center">${esc(S.menu.texts.delayFast)}</span>${fast.map(i => `<button class="tap" data-open="${i.id}">${esc(i.name)}</button>`).join('')}</div></div>`;
   }
-  const items = S.menu.items.filter(i => i.cat === S.cat);
-  html += '<div class="grid">' + items.map((it, idx) => {
+  S.menu.categories.forEach(c => {
+    const items = S.menu.items.filter(i => i.cat === c.id);
+    if (!items.length) return;
+    html += `<section class="msec" id="msec-${c.id}" data-cat="${c.id}"><h3 class="sec-h">${esc(c.name)}</h3>`;
+    html += c.id === 'drink' ? drinkList(items) : cardGrid(items, top);
+    html += '</section>';
+  });
+  $('menu').innerHTML = html;
+}
+
+/* 주류·음료: 작은 한 줄 카드 */
+function drinkList(items) {
+  return '<div class="dlist">' + items.map(it => {
+    const so = S.soldOut.has(it.name);
+    const price = it.variants ? `${won(it.variants[0].price)}~` : won(it.price);
+    const sub = it.variants ? it.variants.map(v => v.label).join('·') : (it.desc || '');
+    const img = it.img ? `<img src="${esc(it.img)}" alt="" loading="lazy" onerror="this.remove()">` : esc(it.name.slice(0, 1));
+    return `<button class="drow tap ${so ? 'soldout' : ''}" data-open="${it.id}"><span class="dimg">${img}</span>
+      <span class="dn"><b>${esc(it.name)}</b>${so ? `<small style="color:var(--red)">${esc(S.menu.texts.soldOut)}</small>` : sub ? `<small>${esc(sub)}</small>` : ''}</span>
+      <span class="dp">${price}</span><span class="dplus" aria-hidden="true">+</span></button>`;
+  }).join('') + '</div>';
+}
+
+function cardGrid(items, top) {
+  return '<div class="grid">' + items.map((it, idx) => {
     const so = S.soldOut.has(it.name);
     const b = [];
     if (it.id === top) b.push('<span class="bdg hot">🔥 이번 주 인기 1위</span>');
@@ -540,7 +607,6 @@ function renderMenu() {
       <div class="minfo"><div class="mname">${esc(it.name)}</div>${it.sub || it.desc ? `<div class="msub">${esc(it.sub || it.desc)}</div>` : ''}
       <div class="mprice">${price}</div></div>${so ? `<div class="soldtag">${esc(S.menu.texts.soldOut)}</div>` : ''}</button>`;
   }).join('') + '</div>';
-  $('menu').innerHTML = html;
 }
 
 /* 저시력 모드: 사진 없이 큰 글씨 1열 */
@@ -618,7 +684,7 @@ function renderItemSheet() {
   if (it.type === 'set') {
     body += isSetGroup(it)
       ? `<div class="note warn">${esc(S.menu.texts.setGroupNotice)}</div>`
-      : `<div class="note">2명이서 드실 때 <b>${won(it.price)}</b> (정가 ${won(it.listPrice)})예요. 공기밥은 따로 필요 없어요.</div>`;
+      : `<div class="note">세트 할인가 <b>${won(it.price)}</b> (정가 ${won(it.listPrice)})예요. 공기밥 2개가 함께 나와요.</div>`;
   }
   if (S.wait.delay && slowExtra(it)) body += `<div class="note warn">지금 주문하시면 약 ${S.wait.waitMin + slowExtra(it)}분 정도 걸려요. 주문 즉시 두부를 눌러 만들거든요.</div>`;
   if (it.variants) {
