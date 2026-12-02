@@ -2,6 +2,8 @@ name: LED 간판 앱 빌드
 
 on:
   push:
+    # 매장 기기들이 받는 릴리스 파일을 덮어쓰므로 main 에서만 빌드 (작업 브랜치 푸시는 빌드 안 함)
+    branches: [main]
     paths:
       - "android/**"
       - "config/**"
