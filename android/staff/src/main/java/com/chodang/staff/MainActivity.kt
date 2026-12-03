@@ -69,6 +69,9 @@ class MainActivity : Activity() {
     private lateinit var webView: WebView
     private lateinit var bridge: StaffBridge
     private lateinit var settingsView: View
+    /** 화면 맨 위 5개 모드 막대 (직원·서버·KDS·테이블오더·사장님) */
+    private var modeBar: UiKit.SegmentedControl? = null
+    private var roleApply: ((String) -> Unit)? = null
     private lateinit var settingsBarWrap: View
     private lateinit var settingsScroll: ScrollView
 
@@ -156,6 +159,7 @@ class MainActivity : Activity() {
         // ---- 상단 브랜드 앱바 (Native 유지) ----
         mainAppBar = buildMainAppBar()
         root.addView(mainAppBar)
+        root.addView(buildModeBar())
 
         // ---- 본문 컨테이너 (WebView + Native 설정) ----
         val body = FrameLayout(this)
@@ -811,6 +815,7 @@ class MainActivity : Activity() {
         }
         fun applyRole(nextRole: String) {
             prefs.role = nextRole
+            modeBar?.setSelected(modeIndexOf(nextRole))
             renderKindsPanel()
             roleDesc.text = roleDescription(nextRole)
             renderVoicePanel()
@@ -827,26 +832,9 @@ class MainActivity : Activity() {
                 requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 202)
             }
         }
-        val roleSeg = UiKit.SegmentedControl(
-            ctx = this,
-            labels = listOf("직원 (주방)", "서버 (홀)", "사장님"),
-            initialIndex = initRoleIdx,
-            heightDp = 48
-        ) { idx ->
-            val nextRole = when (idx) {
-                1 -> Prefs.ROLE_SERVER
-                2 -> Prefs.ROLE_OWNER
-                else -> Prefs.ROLE_STAFF
-            }
-            if (nextRole == Prefs.ROLE_OWNER && prefs.role != Prefs.ROLE_OWNER) {
-                // 사장님 모드는 PIN 확인 후에만 (취소하면 원래 모드 표시로 되돌림)
-                segHolder[0]?.setSelected(if (prefs.role == Prefs.ROLE_SERVER) 1 else 0)
-                requirePin({ segHolder[0]?.setSelected(2); applyRole(Prefs.ROLE_OWNER) })
-            } else applyRole(nextRole)
-        }
-        segHolder[0] = roleSeg
+        roleApply = { applyRole(it) }
         renderKindsPanel()
-        roleCard.addView(roleSeg, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        roleCard.addView(UiKit.text(this, "모드는 화면 맨 위 막대에서 바꿉니다.", 12.5f, UiColors.TEXT_MUTED).apply { setPadding(0, 0, 0, dp(6)) })
         roleCard.addView(roleDesc)
         roleCard.addView(voicePanel)
         roleCard.addView(kindsPanel)
@@ -1195,17 +1183,6 @@ class MainActivity : Activity() {
             )
             body.addView(appRow)
 
-            body.addView(UiKit.text(this, "이 기기의 용도", 14.5f, UiColors.TEXT_PRIMARY, bold = true).apply { setPadding(0, dp(14), 0, dp(6)) })
-            val modeRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            modeRow.addView(
-                UiKit.button(this, "KDS 모드로", UiKit.ButtonStyle.OUTLINE, minHeightDp = 48, textSizeSp = 13.5f) { confirmModeSwitch(ModeSwitch.KDS) },
-                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            )
-            modeRow.addView(
-                UiKit.button(this, "메뉴판 모드로", UiKit.ButtonStyle.OUTLINE, minHeightDp = 48, textSizeSp = 13.5f) { confirmModeSwitch(ModeSwitch.MENU) },
-                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(8) }
-            )
-            body.addView(modeRow)
             body.addView(
                 UiKit.button(this, "앱 업데이트 확인", UiKit.ButtonStyle.OUTLINE, minHeightDp = 48, textSizeSp = 13.5f) {
                     runUpdate()
@@ -1635,6 +1612,32 @@ class MainActivity : Activity() {
             .show()
     }
 
+    private fun modeIndexOf(role: String) = when (role) { Prefs.ROLE_SERVER -> 1; Prefs.ROLE_OWNER -> 4; else -> 0 }
+
+    private fun buildModeBar(): View {
+        val bar = UiKit.SegmentedControl(
+            ctx = this,
+            labels = listOf("직원", "서버", "KDS", "테이블오더", "사장님"),
+            initialIndex = modeIndexOf(prefs.role),
+            heightDp = 44
+        ) { idx ->
+            val cur = modeIndexOf(prefs.role)
+            when (idx) {
+                0 -> roleApply?.invoke(Prefs.ROLE_STAFF)
+                1 -> roleApply?.invoke(Prefs.ROLE_SERVER)
+                2 -> { modeBar?.setSelected(cur); confirmModeSwitch(ModeSwitch.KDS) }
+                3 -> { modeBar?.setSelected(cur); confirmModeSwitch(ModeSwitch.MENU) }
+                else -> { modeBar?.setSelected(cur); requirePin({ modeBar?.setSelected(4); roleApply?.invoke(Prefs.ROLE_OWNER) }) }
+            }
+        }
+        modeBar = bar
+        return FrameLayout(this).apply {
+            setBackgroundColor(UiColors.BG_SURFACE)
+            setPadding(dp(12), 0, dp(12), dp(8))
+            addView(bar, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+    }
+
     /** 앱을 열 때 새 버전이 있으면 한 번 물어봄 (같은 버전은 하루 한 번만) */
     private fun autoUpdateCheck() {
         val u = Updater(this, "staff-alert.apk")
@@ -1660,7 +1663,7 @@ class MainActivity : Activity() {
     private fun confirmModeSwitch(mode: String) {
         android.app.AlertDialog.Builder(this)
             .setTitle("${ModeSwitch.label(mode)} 모드로 바꿀까요?")
-            .setMessage("이 기기는 앞으로 앱을 켜면 ${ModeSwitch.label(mode)} 화면만 나옵니다. 직원 알림은 이 기기에서 꺼집니다.\n직원 모드로 돌아오는 방법: ${if (mode == ModeSwitch.KDS) "화면 왼쪽 위 모서리를 3초 안에 5번 빠르게 누르기" else "직원용 화면의 ⚙ 설정 안 '직원 앱으로 전환'"}")
+            .setMessage("이 기기는 앞으로 앱을 켜면 ${ModeSwitch.label(mode)} 화면만 나옵니다. 직원 알림은 이 기기에서 꺼집니다.\n직원 모드로 돌아오는 방법: ${if (mode == ModeSwitch.KDS) "화면 왼쪽 아래의 '직원 모드로' 버튼" else "직원용 화면의 ⚙ 설정 안 '직원 앱으로 전환'"}")
             .setPositiveButton("바꾸기") { _, _ -> ModeSwitch.switchTo(this, mode) }
             .setNegativeButton("취소", null)
             .show()
