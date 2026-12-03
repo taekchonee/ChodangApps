@@ -1129,7 +1129,7 @@ class MainActivity : Activity() {
             body.addView(
                 UiKit.button(this, "LTE 접속 주소 저장", UiKit.ButtonStyle.SECONDARY, minHeightDp = 48) {
                     if (!prefs.lteEnabled) toast("사장님 모드에서만 바꿀 수 있어요")
-                    else requirePin { saveLte(extHostEd.text.toString(), extPortEd.text.toString()) }
+                    else requirePin({ saveLte(extHostEd.text.toString(), extPortEd.text.toString()) })
                 }.apply {
                     layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                         topMargin = dp(10)
