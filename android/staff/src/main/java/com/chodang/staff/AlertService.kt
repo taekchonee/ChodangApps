@@ -857,6 +857,9 @@ class Prefs(ctx: Context) {
     var voiceCmdEnabled: Boolean get() = p.getBoolean("voiceCmdEnabled", false); set(v) = p.edit().putBoolean("voiceCmdEnabled", v).apply()
     /** 현재 기기에서 TWS 이어폰 음성 명령(MediaSession)을 켜야 하는지 */
     val isVoiceCmdActive: Boolean get() = isServerMode || voiceCmdEnabled
+    /** 이어폰 버튼 설정 (이 기기에만 저장). "" = 기본값, 아니면 "P:2" 처럼 버튼종류:누른 횟수 (P=재생/정지, N=다음곡, V=이전곡) */
+    var btnOrder: String get() = p.getString("btnOrder", "") ?: ""; set(v) = p.edit().putString("btnOrder", v).apply()
+    var btnWalkie: String get() = p.getString("btnWalkie", "") ?: ""; set(v) = p.edit().putString("btnWalkie", v).apply()
     var activeBase: String get() = p.getString("activeBase", "") ?: ""; set(v) = p.edit().putString("activeBase", v).apply()
     var engine: String get() = p.getString("engine", "") ?: ""; set(v) = p.edit().putString("engine", v).apply()
     var voice: String get() = p.getString("voice", "") ?: ""; set(v) = p.edit().putString("voice", v).apply()

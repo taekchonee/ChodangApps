@@ -227,24 +227,85 @@ class VoiceOrderController(
         cancelInternal(silent = true)
     }
 
-    private fun handleMediaKey(keyCode: Int): Boolean {
-        if (!prefs.isVoiceCmdActive) return false
-        val action = when (keyCode) {
-            KeyEvent.KEYCODE_MEDIA_PLAY,
-            KeyEvent.KEYCODE_MEDIA_PAUSE,
-            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
-            KeyEvent.KEYCODE_MEDIA_STOP,
-            KeyEvent.KEYCODE_HEADSETHOOK -> 1
-            KeyEvent.KEYCODE_MEDIA_NEXT,
-            KeyEvent.KEYCODE_MEDIA_PREVIOUS -> 2
-            else -> 0
-        }
-        if (action == 0) return false
+    // ---- 이어폰 버튼: 종류(P/N/V) + 누른 횟수로 구분. 기능별 버튼은 기기마다 prefs 에 저장(btnOrder/btnWalkie) ----
+    private fun keyGroup(keyCode: Int): String? = when (keyCode) {
+        KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
+        KeyEvent.KEYCODE_MEDIA_STOP, KeyEvent.KEYCODE_HEADSETHOOK -> "P"
+        KeyEvent.KEYCODE_MEDIA_NEXT -> "N"
+        KeyEvent.KEYCODE_MEDIA_PREVIOUS -> "V"
+        else -> null
+    }
 
-        val now = System.currentTimeMillis()
-        if (now - lastKeyAt < 500L) return true
-        lastKeyAt = now
-        if (action == 1) onOrderAction() else onWalkieAction()
+    private fun parseBind(b: String): Pair<String, Int>? {
+        val p = b.split(":")
+        if (p.size != 2 || p[0] !in listOf("P", "N", "V")) return null
+        return p[0] to (p[1].toIntOrNull() ?: return null).coerceIn(1, 3)
+    }
+
+    private fun orderBinds(): List<Pair<String, Int>> = listOfNotNull(parseBind(prefs.btnOrder)).ifEmpty { listOf("P" to 1) }
+    private fun walkieBinds(): List<Pair<String, Int>> = listOfNotNull(parseBind(prefs.btnWalkie)).ifEmpty { listOf("N" to 1, "V" to 1) }
+
+    private var pendKey = ""
+    private var pendCount = 0
+    private val flushKey = Runnable { flushPending() }
+
+    private fun flushPending() {
+        val g = pendKey; val c = pendCount
+        pendKey = ""; pendCount = 0
+        if (g.isEmpty()) return
+        if ((g to c) in orderBinds()) onOrderAction()
+        else if ((g to c) in walkieBinds()) onWalkieAction()
+    }
+
+    // ---- 버튼 학습: 사용자가 이어폰 버튼을 누르면 종류와 누른 횟수를 알려 줌 ----
+    private var learnCb: ((String) -> Unit)? = null
+    private var learnGroup = ""
+    private var learnCount = 0
+    private var learnStartedSession = false
+    private val learnFinish = Runnable {
+        val cb = learnCb ?: return@Runnable
+        val res = if (learnGroup.isEmpty()) "" else "$learnGroup:${learnCount.coerceAtMost(3)}"
+        stopLearn()
+        cb(res)
+    }
+
+    /** 학습 시작. 결과는 main 스레드에서 "P:2" 형태(또는 아무 버튼도 안 눌리면 ""). 15초 안에 안 누르면 "" */
+    fun startLearn(cb: (String) -> Unit) {
+        main.post {
+            stopLearn()
+            if (mediaSession == null) { activateMediaSession(); learnStartedSession = true }
+            learnCb = cb
+            learnGroup = ""; learnCount = 0
+            main.postDelayed(learnFinish, 15_000L)
+        }
+    }
+
+    fun stopLearn() {
+        main.removeCallbacks(learnFinish)
+        learnCb = null
+        learnGroup = ""; learnCount = 0
+        if (learnStartedSession) {
+            learnStartedSession = false
+            if (!(prefs.on && prefs.isVoiceCmdActive)) deactivateMediaSession()
+        }
+    }
+
+    private fun handleMediaKey(keyCode: Int): Boolean {
+        val g = keyGroup(keyCode) ?: return false
+        if (learnCb != null) {
+            if (learnGroup.isEmpty() || learnGroup == g) {
+                learnGroup = g; learnCount++
+                main.removeCallbacks(learnFinish)
+                main.postDelayed(learnFinish, 1_200L)   // 마지막 누름 뒤 1.2초 조용하면 끝
+            }
+            return true
+        }
+        if (!prefs.isVoiceCmdActive) return false
+        val maxCount = (orderBinds() + walkieBinds()).filter { it.first == g }.maxOfOrNull { it.second } ?: return false
+        if (pendKey.isNotEmpty() && pendKey != g) { main.removeCallbacks(flushKey); flushPending() }
+        pendKey = g; pendCount++
+        main.removeCallbacks(flushKey)
+        if (pendCount >= maxCount) flushPending() else main.postDelayed(flushKey, 450L)
         return true
     }
 

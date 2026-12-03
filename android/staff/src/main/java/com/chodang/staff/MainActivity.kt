@@ -757,6 +757,57 @@ class MainActivity : Activity() {
         voiceDetailWrap.addView(voiceTitle)
         voiceDetailWrap.addView(voiceHint)
         voiceDetailWrap.addView(serverVoiceBtnRow)
+
+        // ---- 이어폰 버튼 설정 (이 기기에만 저장) ----
+        fun bindText(b: String, def: String): String {
+            val p = b.split(":")
+            if (p.size != 2) return "기본값 ($def)"
+            val kind = when (p[0]) { "N" -> "다음 곡 버튼"; "V" -> "이전 곡 버튼"; else -> "재생/일시정지(전원) 버튼" }
+            return "$kind ${p[1]}번 누름"
+        }
+        val btnInfoOrder = UiKit.text(this, "", 12.5f, UiColors.TEXT_SECONDARY)
+        val btnInfoWalkie = UiKit.text(this, "", 12.5f, UiColors.TEXT_SECONDARY)
+        fun renderBtnInfo() {
+            btnInfoOrder.text = "주문·완료: " + bindText(prefs.btnOrder, "재생/일시정지 1번")
+            btnInfoWalkie.text = "워키토키: " + bindText(prefs.btnWalkie, "다음/이전 곡")
+        }
+        fun learnBtn(forWalkie: Boolean) {
+            val svc = AlertService.instance
+            if (svc == null) { toast("먼저 상단 알림을 켜 주세요"); return }
+            val name = if (forWalkie) "워키토키" else "주문·완료"
+            val dlg = android.app.AlertDialog.Builder(this)
+                .setTitle("$name 버튼 등록")
+                .setMessage("지금 이어폰에서 쓰고 싶은 버튼을 누르세요.\n2번 누름으로 쓰려면 빠르게 2번, 3번이면 3번 누르세요.\n(15초 안에 누르지 않으면 취소됩니다)")
+                .setNegativeButton("취소") { _, _ -> svc.voiceOrder.stopLearn() }
+                .setOnCancelListener { svc.voiceOrder.stopLearn() }
+                .create()
+            dlg.show()
+            svc.voiceOrder.startLearn { res ->
+                dlg.dismiss()
+                if (res.isEmpty()) { toast("버튼 신호가 오지 않았어요. 이어폰 연결을 확인해 주세요"); return@startLearn }
+                val other = if (forWalkie) prefs.btnOrder.ifEmpty { "P:1" } else prefs.btnWalkie
+                if (res == other || (other.isEmpty() && !forWalkie && (res == "N:1" || res == "V:1"))) {
+                    toast("다른 기능과 같은 버튼이에요. 다른 버튼이나 누르는 횟수로 등록해 주세요"); return@startLearn
+                }
+                if (forWalkie) prefs.btnWalkie = res else prefs.btnOrder = res
+                renderBtnInfo()
+                toast("등록했어요: " + bindText(res, ""))
+            }
+        }
+        voiceDetailWrap.addView(UiKit.divider(this, marginV = 8))
+        voiceDetailWrap.addView(UiKit.text(this, "이어폰 버튼 설정 (이 폰에만 저장)", 13.5f, UiColors.TEXT_PRIMARY, bold = true))
+        voiceDetailWrap.addView(btnInfoOrder)
+        voiceDetailWrap.addView(btnInfoWalkie)
+        val btnRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(8), 0, 0) }
+        btnRow.addView(UiKit.button(this, "주문 버튼 등록", UiKit.ButtonStyle.TONAL_PRIMARY, minHeightDp = 48, textSizeSp = 13f) { learnBtn(false) },
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        btnRow.addView(UiKit.button(this, "워키토키 버튼 등록", UiKit.ButtonStyle.SECONDARY, minHeightDp = 48, textSizeSp = 13f) { learnBtn(true) },
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(8) })
+        voiceDetailWrap.addView(btnRow)
+        voiceDetailWrap.addView(UiKit.button(this, "버튼을 기본값으로", UiKit.ButtonStyle.OUTLINE, minHeightDp = 44, textSizeSp = 13f) {
+            prefs.btnOrder = ""; prefs.btnWalkie = ""; renderBtnInfo(); toast("기본 버튼으로 되돌렸어요")
+        }.apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) } })
+        renderBtnInfo()
         voicePanel.addView(voiceDetailWrap)
 
         fun renderVoicePanel() {
