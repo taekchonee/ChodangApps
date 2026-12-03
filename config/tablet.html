@@ -1221,13 +1221,84 @@ function drawQr(cv, text) {
   } catch (e) { cv.replaceWith(Object.assign(document.createElement('div'), { className: 'qrph', textContent: 'QR을 만들지 못했어요' })); }
 }
 
+/* ---------------- 관리 페이지 (tablet.html?admin=1, 사장님 PIN 필요) ---------------- */
+function startAdmin() {
+  const st = document.createElement('style');
+  st.textContent = `html,body{overflow:auto!important;height:auto!important;-webkit-user-select:text;user-select:text}
+  #adm{max-width:640px;margin:0 auto;padding:1rem 1rem 3rem;font-size:16px;line-height:1.5}
+  #adm h1{font-size:1.4rem;color:var(--wood);margin:.2rem 0 1rem}
+  #adm .c{background:#fff;border:1px solid var(--line);border-radius:1rem;padding:1rem;margin-bottom:.9rem}
+  #adm h2{font-size:1.05rem;margin:0 0 .6rem}
+  #adm label{display:block;font-size:.85rem;color:var(--muted);margin:.7rem 0 .2rem}
+  #adm input,#adm textarea{width:100%;font:inherit;padding:.6rem .7rem;border:1px solid var(--line);border-radius:.6rem;background:#fff;color:var(--ink)}
+  #adm button.b{margin-top:.9rem;width:100%;min-height:3rem;border-radius:.8rem;background:var(--wood);color:#fff;font-weight:700}
+  #adm .o{padding:.5rem 0;border-bottom:1px solid var(--line);font-size:.9rem}
+  #adm .m{color:var(--muted);font-size:.85rem}
+  #adm .t{position:fixed;left:50%;bottom:1.2rem;transform:translateX(-50%);background:#222;color:#fff;padding:.7rem 1.1rem;border-radius:2rem;font-size:.9rem;z-index:9}`;
+  document.head.appendChild(st);
+  const root = document.createElement('div'); root.id = 'adm'; document.body.innerHTML = ''; document.body.appendChild(root);
+  const toast = (m) => { const t = document.createElement('div'); t.className = 't'; t.textContent = m; root.appendChild(t); setTimeout(() => t.remove(), 2200); };
+  const tm = (t) => { if (!t) return '-'; const d = new Date(t); return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+  const post = async (path, body) => { const r = await fetch(API + path, { method: 'POST', body, cache: 'no-store' }); if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); };
+
+  async function login() {
+    let set = true;
+    try { set = (await (await fetch(API + '/api/pin/status', { cache: 'no-store' })).json()).set; } catch (_) { root.innerHTML = '<h1>관리 페이지</h1><p>포스기에 연결할 수 없어요. 매장 와이파이인지 확인해 주세요.</p>'; return; }
+    if (!set) { root.innerHTML = '<h1>관리 페이지</h1><p>사장님 PIN이 아직 없어요. 직원 앱에서 사장님 모드로 바꾸면서 PIN을 먼저 정해 주세요.</p>'; return; }
+    root.innerHTML = `<h1>관리 페이지</h1><div class="c"><h2>사장님 PIN</h2><input id="pin" type="password" inputmode="numeric" maxlength="4" placeholder="PIN 4자리"><p class="m" id="pe"></p><button class="b" id="pgo">들어가기</button></div>`;
+    const go = async () => {
+      const pin = root.querySelector('#pin').value.replace(/\D/g, '');
+      try {
+        const r = await post('/api/pin/verify?pin=' + pin, '');
+        if (r.ok) load(); else root.querySelector('#pe').textContent = r.lock > 0 ? `여러 번 틀렸어요. ${r.lock}초 뒤에 다시 해 주세요` : 'PIN이 맞지 않아요';
+      } catch (_) { root.querySelector('#pe').textContent = '연결에 실패했어요'; }
+    };
+    root.querySelector('#pgo').onclick = go;
+    root.querySelector('#pin').addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
+  }
+
+  async function load() {
+    let d;
+    try { d = await (await fetch(API + '/api/tablet/admin', { cache: 'no-store' })).json(); } catch (_) { toast('불러오지 못했어요'); return; }
+    const s = d.settings || {}, menu = d.menu || {}, ov = s.qna || {};
+    const label = { PENDING: '대기', PROCESSING: '입력 중', COMPLETED: '포스기 입력됨', FAILED: '실패' };
+    root.innerHTML = `<h1>태블릿 메뉴판 관리</h1>
+    <div class="c"><h2>예약 안내 · 화면 문구</h2>
+      <label>예약 전화번호 (손님 태블릿에 보이는 번호)</label><input id="a1" inputmode="tel" value="${esc(s.reservePhone || '')}">
+      <label>네이버 예약 주소</label><input id="a2" inputmode="url" value="${esc(s.naverUrl || '')}">
+      <label>오늘의 반찬 (쉼표로 구분)</label><input id="a3" value="${esc((s.todaySideDishes || []).join(', '))}">
+      <label>지연 안내를 띄울 예상 대기 (분)</label><input id="a4" inputmode="numeric" value="${esc(s.delayNoticeMin || '')}">
+      <button class="b" id="sv1">저장</button></div>
+    <div class="c"><h2>Q&amp;A 문구</h2><p class="m">비워 두면 기본 문구를 써요. '초안'은 AI가 쓴 문구라 확인이 필요해요.</p>
+      ${(menu.qna || []).map(q => `<label>${esc(q.q)} ${q.draft ? '(초안)' : ''}</label><textarea rows="3" data-qna="${esc(q.id)}" placeholder="${esc(q.a)}">${esc(ov[q.id] || '')}</textarea>`).join('')}
+      <button class="b" id="sv2">Q&amp;A 저장</button></div>
+    <div class="c"><h2>최근 태블릿 주문</h2><p class="m">그릇당 평균 조리 시간(학습값): 약 ${esc(d.minPerBowl)}분</p>
+      ${(d.recent || []).length ? d.recent.map(o => `<div class="o"><b>${esc(o.table)}번</b> · ${o.slot}호 · ${tm(o.at)} · ${label[o.status] || esc(o.status)}<div class="m">${(o.lines || []).map(l => esc(l.name) + ' ' + l.qty).join(', ')}${(o.requests || []).length ? ' / 요청: ' + o.requests.map(esc).join(', ') : ''}</div>${o.reason ? `<div class="m" style="color:var(--red)">${esc(o.reason)}</div>` : ''}</div>`).join('') : '<p class="m">아직 태블릿 주문이 없어요.</p>'}</div>
+    <p class="m">예약문자 자동답장은 휴대폰 안에서 도는 기능이라 직원 앱 ‘태블릿’ 탭에서 설정해요.</p>`;
+    root.querySelector('#sv1').onclick = async () => {
+      const body = { reservePhone: root.querySelector('#a1').value.trim(), naverUrl: root.querySelector('#a2').value.trim(),
+        todaySideDishes: root.querySelector('#a3').value.split(',').map(x => x.trim()).filter(Boolean) };
+      const dl = parseInt(root.querySelector('#a4').value, 10); if (dl > 0) body.delayNoticeMin = dl;
+      try { await post('/api/tablet/admin/settings', JSON.stringify(body)); toast('저장했어요. 태블릿에 1분 안에 반영돼요'); } catch (_) { toast('저장하지 못했어요'); }
+    };
+    root.querySelector('#sv2').onclick = async () => {
+      const qna = {}; root.querySelectorAll('textarea[data-qna]').forEach(t => { const v = t.value.trim(); if (v) qna[t.dataset.qna] = v; });
+      try { await post('/api/tablet/admin/settings', JSON.stringify({ qna })); toast('Q&A 문구를 저장했어요'); } catch (_) { toast('저장하지 못했어요'); }
+    };
+  }
+  login();
+}
+
 /* ---------------- 시작 ---------------- */
 document.addEventListener('contextmenu', e => e.preventDefault());
 history.pushState(null, '', location.href);
 window.addEventListener('popstate', () => history.pushState(null, '', location.href)); // 브라우저 뒤로가기 막기
+if (new URLSearchParams(location.search).get('admin') === '1') { startAdmin(); }
+else {
 boot();
 setInterval(heartbeat, 20000);
 setInterval(() => { if (S.screen === 's1') boot(); }, 5 * 60000);
+}
 </script>
 </body>
 </html>

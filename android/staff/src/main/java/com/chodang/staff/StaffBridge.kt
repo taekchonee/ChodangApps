@@ -227,6 +227,18 @@ class StaffBridge(
         main.post { onOpenSettings() }
     }
 
+    /** 태블릿 메뉴판 관리 페이지(tablet.html?admin=1)를 브라우저로 연다 (사장님 전용, PIN은 페이지에서 확인) */
+    @JavascriptInterface
+    fun openAdminPage(): String {
+        if (!prefs.ownerMode) return "사장님 모드에서만 열 수 있어요"
+        val base = getActiveBaseUrl().trimEnd('/')
+        if (base.isEmpty()) return "포스기에 연결된 뒤에 열 수 있어요"
+        return runCatching {
+            main.post { act.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("$base/tablet.html?admin=1"))) }
+            "OK"
+        }.getOrElse { "브라우저를 열지 못했어요" }
+    }
+
     // ---------------- 예약 문의 자동 답장 (ownerMode 전용) ----------------
 
     @JavascriptInterface
