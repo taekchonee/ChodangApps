@@ -372,6 +372,7 @@ class ServeService : AccessibilityService() {
             updateQueue()
         }
         updateMemoViews()
+        updatePrepaidViews()
         overlay?.invalidate()
     }
 
@@ -422,7 +423,56 @@ class ServeService : AccessibilityService() {
         }
     }
 
+    // ---- 선결제 해제 버튼: 빈 테이블 칸에는 길게 누르기 신호가 없어서, 칸 위에 직접 누를 수 있는 작은 버튼을 띄움 ----
+    private val prepaidViews = mutableMapOf<String, TextView>()
+
+    private fun updatePrepaidViews() {
+        val showable = targetVisible && !overlayStale && visibleTables.size >= 5 && !lastWindowClass.endsWith("EasySale") &&
+            !lastWindowClass.contains("AlertDialog")
+        val want = if (showable) visibleTables.filter { it.label in marks.prepaidAll() && !it.occupied }.associateBy { it.label } else emptyMap()
+        (prepaidViews.keys - want.keys).toList().forEach { t -> prepaidViews.remove(t)?.let { v -> runCatching { wm.removeView(v) } } }
+        val d = resources.displayMetrics.density
+        want.forEach { (table, t) ->
+            val w = minOf(t.bounds.width() - (8 * d).toInt(), (96 * d).toInt()).coerceAtLeast((48 * d).toInt())
+            val h = (36 * d).toInt()
+            val v = prepaidViews[table] ?: TextView(this).apply {
+                text = "선결제 해제"
+                textSize = 13f
+                setTextColor(Color.WHITE)
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+                background = GradientDrawable().apply {
+                    setColor(Color.parseColor("#F26D28D9")); cornerRadius = 12 * d
+                    setStroke((1.5f * d).toInt().coerceAtLeast(1), Color.WHITE)
+                }
+                elevation = 4 * d
+                contentDescription = "${table}번 선결제 해제"
+                setOnClickListener {
+                    marks.removePrepaid(table)
+                    Diag.add("선결제 해제 버튼: $table")
+                    updatePrepaidViews()
+                    overlay?.invalidate()
+                    handler.post(scanRunnable)
+                }
+            }.also { prepaidViews[table] = it }
+            val lp = WindowManager.LayoutParams(
+                w, h,
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                PixelFormat.TRANSLUCENT,
+            ).apply { gravity = Gravity.TOP or Gravity.START; x = t.bounds.centerX() - w / 2; y = t.bounds.centerY() - h / 2 }
+            runCatching { if (v.parent == null) wm.addView(v, lp) else wm.updateViewLayout(v, lp) }
+        }
+    }
+
+    private fun hidePrepaidViews() {
+        prepaidViews.values.forEach { v -> runCatching { wm.removeView(v) } }
+        prepaidViews.clear()
+    }
+
     private fun hideMemoViews() {
+        hidePrepaidViews()
         memoViews.values.forEach { v -> runCatching { wm.removeView(v) } }
         memoViews.clear()
         memoShownLayout = ""
@@ -675,7 +725,7 @@ class ServeService : AccessibilityService() {
         val m = tableNode?.text?.toString()?.let { saleTableText.find(it) }
         if (discount == null || service == null || m == null) return hideSaleButton()
         val table = if (m.groupValues[1] == "포장") "포장" + m.groupValues[2] else m.groupValues[2]
-        if (table.startsWith("포장") || (!kitchen.knownTable(table) && marks.orderSince(table) == 0L)) return hideSaleButton()
+        if (!marks.isPrepaid(table) && (table.startsWith("포장") || (!kitchen.knownTable(table) && marks.orderSince(table) == 0L))) return hideSaleButton()
         val r = Rect().also { discount.getBoundsInScreen(it) }
         r.union(Rect().also { service.getBoundsInScreen(it) })
         showSaleButton(table, r)
@@ -683,6 +733,7 @@ class ServeService : AccessibilityService() {
 
     private fun showSaleButton(table: String, r: Rect) {
         saleTable = table
+        val prepaid = marks.isPrepaid(table)
         val marked = marks.has(table)
         val d = resources.displayMetrics.density
         val b = saleButton ?: TextView(this).apply {
@@ -703,7 +754,7 @@ class ServeService : AccessibilityService() {
             }
         }.also { saleButton = it }
 
-        val mainLabel = if (marked) "${table}번 서빙완료 해제" else "${table}번 서빙완료"
+        val mainLabel = if (prepaid) "${table}번 선결제 해제" else if (marked) "${table}번 서빙완료 해제" else "${table}번 서빙완료"
         if (r.height() >= (54 * d).toInt()) {
             val subColor = Color.parseColor(if (marked) "#CBD5E1" else "#CCFBF1")
             b.text = SpannableStringBuilder().apply {
@@ -718,7 +769,7 @@ class ServeService : AccessibilityService() {
             b.text = mainLabel
         }
 
-        val bgFill = Color.parseColor(if (marked) "#475569" else "#0D9488")
+        val bgFill = Color.parseColor(if (prepaid) "#7C3AED" else if (marked) "#475569" else "#0D9488")
         val shape = GradientDrawable().apply {
             setColor(bgFill)
             cornerRadius = 12 * d
@@ -748,6 +799,14 @@ class ServeService : AccessibilityService() {
 
     private fun onSaleButton() {
         val table = saleTable ?: return
+        if (marks.isPrepaid(table)) {
+            marks.removePrepaid(table)
+            Diag.add("주문 화면 버튼: $table 선결제 해제")
+            hideSaleButton()
+            closeDeadline = System.currentTimeMillis() + 4000
+            handler.post(closeOrderScreen)
+            return
+        }
         val on = marks.toggle(table)
         if (on) kitchen.serve(table, System.currentTimeMillis()) else kitchen.unserve(table)
         soup.setRiceServed(table, on)
