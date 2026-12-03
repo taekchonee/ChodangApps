@@ -52,6 +52,8 @@ class VoiceOrderRunner(
         val tag: String = "",
         /** 태블릿 주문 결과 알림 (성공 여부, 실패 이유). 있으면 서버 이어폰 방송은 TabletHub 가 대신 함 */
         val onResult: ((Boolean, String) -> Unit)? = null,
+        /** 계산 명령: 테이블을 열고 '카드(간편결제)' 버튼까지만 누름 */
+        val checkout: Boolean = false,
     ) {
         fun spokenTable(): String = when {
             table.startsWith("포장") -> {
@@ -72,7 +74,7 @@ class VoiceOrderRunner(
         }
     }
 
-    private enum class Step { IDLE, OPENING_TABLE, TAPPING_ITEMS, SUBMITTING, WAITING_CLOSE }
+    private enum class Step { IDLE, CHECKOUT_CARD, OPENING_TABLE, TAPPING_ITEMS, SUBMITTING, WAITING_CLOSE }
 
     private val main = Handler(Looper.getMainLooper())
     private val queue = ArrayDeque<Order>()
@@ -133,6 +135,24 @@ class VoiceOrderRunner(
         return Triple(true, idleNow, "")
     }
 
+    /** 음성 계산 접수: 그 테이블을 누르고 '카드(간편결제)' 버튼을 누른다. (ok, error) */
+    fun enqueueCheckout(table: String): Pair<Boolean, String> {
+        val t = table.trim()
+        if (!Regex("^(\\d{1,3}|포장\\d*)$").matches(t)) return false to "테이블 번호가 올바르지 않습니다."
+        val latch = java.util.concurrent.CountDownLatch(1)
+        main.post {
+            val order = Order(nextId++, t, emptyList(), "계산", System.currentTimeMillis(), checkout = true)
+            queue.addLast(order)
+            Diag.add("음성 계산 접수: ${order.spokenTable()}")
+            onVisualChange()
+            main.removeCallbacks(tickRunnable)
+            main.post(tickRunnable)
+            latch.countDown()
+        }
+        runCatching { latch.await(1500, java.util.concurrent.TimeUnit.MILLISECONDS) }
+        return true to ""
+    }
+
     /**
      * 태블릿 주문 접수 (메인 스레드에서 부름). 결과는 onResult 로 한 번만 알림.
      * TabletHub 가 자동 입력기가 비어 있을 때만 한 건씩 넘기므로 큐가 길어지지 않음.
@@ -169,6 +189,7 @@ class VoiceOrderRunner(
     fun overlayBannerText(): String {
         val cur = active
         if (cur != null) {
+            if (cur.checkout) return "💳 계산 화면 여는 중… (${cur.spokenTable()})"
             val kind = if (cur.tag.isNotEmpty()) "📱 태블릿 주문" else "🎤 음성 주문"
             return "$kind 자동 입력 중… (${cur.spokenTable()})"
         }
@@ -237,6 +258,23 @@ class VoiceOrderRunner(
 
         val order = active ?: return
         when (step) {
+            Step.CHECKOUT_CARD -> {
+                val root = service.rootInActiveWindow
+                if (root != null && root.packageName?.toString() == targetPackage() && now - stepStartedAt >= 700L) {
+                    val card = findCardButton(root)
+                    if (card != null) {
+                        if (!clickNode(card)) { failOrder(order, "카드(간편결제) 버튼 터치에 실패했습니다."); return }
+                        Diag.add("음성 계산: ${order.spokenTable()} 카드(간편결제) 클릭")
+                        lastResultText = "계산 진행: ${order.spokenTable()}"
+                        active = null; step = Step.IDLE; pendingTaps.clear()
+                        main.postDelayed({ isExecuting = false; onVisualChange() }, 1_500L)
+                        return
+                    }
+                }
+                if (now - stepStartedAt > 5_000L) {
+                    failOrder(order, "카드(간편결제) 버튼을 찾지 못했습니다.")
+                }
+            }
             Step.OPENING_TABLE -> {
                 val root = service.rootInActiveWindow
                 if (root != null && root.packageName?.toString() == targetPackage() && isEasySaleOpen()) {
@@ -369,7 +407,7 @@ class VoiceOrderRunner(
         }
         active = order
         isExecuting = true
-        step = Step.OPENING_TABLE
+        step = if (order.checkout) Step.CHECKOUT_CARD else Step.OPENING_TABLE
         stepStartedAt = System.currentTimeMillis()
         onVisualChange()
         val ok = clickNode(cell)
@@ -446,6 +484,16 @@ class VoiceOrderRunner(
             .firstOrNull { it.isVisibleToUser && (it.isClickable || it.parent?.isClickable == true) }
             ?: return
         clickNode(btn)
+    }
+
+    /** 하단 '카드(간편결제)' 버튼 (글자가 줄바꿈·공백으로 나뉘어도 찾음) */
+    private fun findCardButton(root: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        val buttons = mutableListOf<AccessibilityNodeInfo>()
+        collectButtons(root, buttons, 0)
+        return buttons.filter { n ->
+            val t = n.text?.toString()?.replace(Regex("\\s+"), "").orEmpty()
+            n.isVisibleToUser && t.contains("카드") && t.contains("간편결제")
+        }.minByOrNull { n -> n.text?.length ?: 99 }
     }
 
     private fun findSubmitButton(root: AccessibilityNodeInfo): AccessibilityNodeInfo? {

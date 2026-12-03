@@ -611,6 +611,23 @@ class KdsServer(
                     send(sock, 200, "application/json; charset=utf-8", out.toString().toByteArray())
                 }
             }
+            method == "POST" && path == "/api/voice_checkout" -> {
+                val runner = voiceOrder
+                val table = runCatching { org.json.JSONObject(q("data").orEmpty()).optString("table", "") }.getOrDefault("")
+                val out = if (runner == null) {
+                    org.json.JSONObject().put("ok", false).put("error", "음성주문 기능 비활성")
+                } else {
+                    val (ok, err) = runner.enqueueCheckout(table)
+                    org.json.JSONObject().put("ok", ok).put("error", err)
+                }
+                send(sock, 200, "application/json; charset=utf-8", out.toString().toByteArray())
+            }
+            path == "/api/receipt_skip" -> {
+                val svc = ServeService.instance
+                q("sec")?.toIntOrNull()?.let { s -> svc?.receiptSkipSec = s.coerceIn(0, 30) }
+                send(sock, 200, "application/json; charset=utf-8",
+                    "{\"sec\":${svc?.receiptSkipSec ?: -1}}".toByteArray())
+            }
             method == "GET" && path == "/api/voice_order/status" -> {
                 val body = voiceOrder?.statusJson() ?: "{\"executing\":false,\"queueSize\":0,\"idle\":false}"
                 send(sock, 200, "application/json; charset=utf-8", body.toByteArray())
@@ -622,6 +639,10 @@ class KdsServer(
             method == "GET" && (path == "/tablet" || path == "/tablet.html") -> {
                 RemoteConfig.refreshIfDue()
                 send(sock, 200, "text/html; charset=utf-8", RemoteConfig.tabletHtml())
+            }
+            method == "POST" && path == "/api/tablet/refresh" -> {
+                RemoteConfig.refreshNow()
+                send(sock, 200, "application/json; charset=utf-8", "{\"ok\":true}".toByteArray())
             }
             path.startsWith("/api/tablet/") -> handleTablet(sock, bis, method, path, contentLength) { q(it) }
             method == "GET" && path.startsWith("/tablet-assets/") -> {
@@ -726,21 +747,25 @@ class KdsServer(
                 }
             }.getOrNull()
             if (fetched != null) {
-                synchronized(ttsCache) {
-                    ttsCache.remove(key)?.let { ttsCacheBytes -= it.bytes.size }
-                    ttsCache[key] = fetched
-                    ttsCacheBytes += fetched.bytes.size
-                    val it = ttsCache.entries.iterator()
-                    while (it.hasNext() && (ttsCache.size > TTS_CACHE_MAX_ITEMS || ttsCacheBytes > TTS_CACHE_MAX_BYTES)) {
-                        val oldest = it.next()
-                        ttsCacheBytes -= oldest.value.bytes.size
-                        it.remove()
-                    }
-                }
+                storeTts(key, fetched)
                 return fetched
             }
         }
         return null
+    }
+
+    private fun storeTts(key: String, fetched: CachedAudio) {
+        synchronized(ttsCache) {
+            ttsCache.remove(key)?.let { ttsCacheBytes -= it.bytes.size }
+            ttsCache[key] = fetched
+            ttsCacheBytes += fetched.bytes.size
+            val it = ttsCache.entries.iterator()
+            while (it.hasNext() && (ttsCache.size > TTS_CACHE_MAX_ITEMS || ttsCacheBytes > TTS_CACHE_MAX_BYTES)) {
+                val oldest = it.next()
+                ttsCacheBytes -= oldest.value.bytes.size
+                it.remove()
+            }
+        }
     }
 
     /** 사장님 폰 크롬용: 문구 입력 */

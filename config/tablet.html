@@ -49,7 +49,23 @@ button{font:inherit;color:inherit;border:0;background:none;padding:0;cursor:poin
 .slot.mine{background:var(--wood);border-color:var(--wood);color:#fff}
 .slot.taken{color:#B9AFA4;background:#F1ECE5}
 .slot small{display:block;font-size:.62rem;font-weight:600}
-.tables{flex:1;display:grid;grid-template-columns:repeat(4,1fr);grid-template-rows:repeat(4,1fr);gap:.55rem;min-height:0}
+/* 테이블 선택: 실제 매장 배치도 (가로 화면은 그대로, 세로 화면은 시계 방향 90도 회전) */
+.planbox{flex:1;min-height:0;min-width:0;display:flex;align-items:center;justify-content:center}
+.plan{position:relative;flex:none}
+.ptile{position:absolute;padding:.14rem;background:none}
+.ptile .pin{width:100%;height:100%;border-radius:.8rem;background:var(--card);border:1px solid var(--line);display:flex;align-items:center;justify-content:center;font-weight:800;color:var(--ink);font-size:calc(var(--u,1px) * 38)}
+.ptile.sel .pin{background:var(--wood);border-color:var(--wood);color:#fff}
+.ptile.off .pin{background:#F1ECE5;color:#B9AFA4;border-style:dashed;font-size:calc(var(--u,1px) * 24)}
+.topr{display:flex;align-items:center;gap:.5rem}
+#s1 .body{min-height:0}
+#s1 .b-plan{flex:1;display:flex;flex-direction:column;min-height:0}
+@media (orientation:landscape){
+  #s1 .body{display:grid;grid-template-columns:23rem 1fr;grid-template-rows:auto auto 1fr;grid-template-areas:"slots plan" "party plan" "cta plan";column-gap:1.4rem;row-gap:1rem}
+  #s1 .b-slots{grid-area:slots}
+  #s1 .b-party{grid-area:party}
+  #s1 .b-cta{grid-area:cta;align-self:end}
+  #s1 .b-plan{grid-area:plan}
+}
 .tbl{border-radius:1rem;background:var(--card);border:1px solid var(--line);font-size:1.7rem;font-weight:800;color:var(--ink);display:flex;align-items:center;justify-content:center;flex-direction:column}
 .tbl small{font-size:.62rem;color:var(--muted);font-weight:600}
 .tbl.sel{background:var(--wood);border-color:var(--wood);color:#fff}
@@ -229,22 +245,25 @@ body.large .tabs{display:none}
 <section class="screen on" id="s1">
   <div class="top">
     <div class="logo">초당예반<small>草堂禮盤</small></div>
-    <span class="pill"><i class="dot" id="connDot"></i><span id="connText">연결 확인 중</span></span>
+    <div class="topr">
+      <button class="pill tap" id="refreshBtn">메뉴판 업데이트</button>
+      <span class="pill"><i class="dot" id="connDot"></i><span id="connText">연결 확인 중</span></span>
+    </div>
   </div>
   <div class="body">
-    <div>
+    <div class="b-slots">
       <p class="sec-title">이 태블릿 번호</p>
       <div class="slots" id="slots"></div>
     </div>
-    <div style="flex:1;display:flex;flex-direction:column;min-height:0">
+    <div class="b-plan">
       <p class="sec-title">테이블을 골라 주세요</p>
-      <div class="tables" id="tables"></div>
+      <div class="planbox" id="tables"></div>
     </div>
-    <div>
+    <div class="b-party">
       <p class="sec-title">인원</p>
       <div class="party" id="party"></div>
     </div>
-    <div>
+    <div class="b-cta">
       <button class="cta tap" id="handBtn" disabled>확인 · 손님에게 전달</button>
       <div class="hint" id="handHint"></div>
       <div class="shellrow"><span id="cartKeep"></span><span><button id="pinBtn" class="hidden">화면 고정</button></span></div>
@@ -257,7 +276,8 @@ body.large .tabs{display:none}
   <div class="top">
     <div class="logo" id="logo2">초당예반<small>草堂禮盤</small></div>
     <div class="badges">
-      <span class="pill" id="tblBadge"></span>
+      <button class="pill tap" id="tblBadge"></button>
+      <button class="pill tap" id="partyBadge"></button>
       <button class="pill tap lg-toggle" id="largeBtn">글씨 크게</button>
     </div>
   </div>
@@ -401,6 +421,48 @@ function go(id, instant) {
 let toastT = 0;
 function toast(msg, ms = 2600) { const t = $('toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), ms); }
 
+/* ---------------- 테이블 배치도 (실제 매장 구도) ---------------- */
+// [번호, x, y, 너비, 높이] — 가로 화면 기준 좌표(840×592). 세로 화면에서는 시계 방향으로 90도 돌려 그림
+const PLAN = {
+  w: 840, h: 592,
+  tiles: [[11, 3, 4, 136, 142], [12, 139, 4, 131, 142], [13, 289, 4, 134, 140], [14, 421, 4, 136, 140], [15, 576, 4, 128, 139], [16, 701, 4, 137, 139],
+    [10, 33, 175, 137, 140], [9, 33, 315, 137, 135], [8, 33, 450, 137, 138],
+    [5, 241, 220, 137, 145], [6, 377, 220, 136, 145], [7, 513, 220, 137, 145],
+    [1, 210, 425, 140, 142], [2, 349, 425, 137, 142], [3, 543, 425, 140, 142], [4, 682, 425, 143, 142]],
+  off: [['포장', 701, 165, 137, 112]],
+};
+const isPortrait = () => window.innerHeight > window.innerWidth;
+function renderPlan(box, selected) {
+  if (!box) return;
+  const rot = isPortrait();
+  const W = rot ? PLAN.h : PLAN.w, H = rot ? PLAN.w : PLAN.h;
+  const place = (x, y, w, h) => rot ? [PLAN.h - (y + h), x, h, w] : [x, y, w, h];
+  const mk = (label, x, y, w, h, attrs, cls) => {
+    const [px, py, pw, ph] = place(x, y, w, h);
+    return `<button class="ptile tap ${cls}" ${attrs} style="left:${px / W * 100}%;top:${py / H * 100}%;width:${pw / W * 100}%;height:${ph / H * 100}%"><span class="pin">${label}</span></button>`;
+  };
+  box.innerHTML = `<div class="plan" data-w="${W}" data-h="${H}">`
+    + PLAN.tiles.map(([t, x, y, w, h]) => mk(t, x, y, w, h, `data-t="${t}"`, selected === t ? 'sel' : '')).join('')
+    + PLAN.off.map(([l, x, y, w, h]) => mk(l, x, y, w, h, 'disabled', 'off')).join('')
+    + '</div>';
+  fitPlan(box);
+}
+function fitPlan(box) {
+  const p = box && box.querySelector('.plan'); if (!p) return;
+  const W = +p.dataset.w, H = +p.dataset.h;
+  const r = box.getBoundingClientRect();
+  const scale = Math.min(r.width / W, r.height / H);
+  if (!(scale > 0)) return;
+  p.style.width = (W * scale) + 'px'; p.style.height = (H * scale) + 'px'; p.style.setProperty('--u', scale + 'px');
+}
+// 화면이 돌아가면(가로↔세로) 배치도를 다시 그림
+let lastPortrait = isPortrait();
+window.addEventListener('resize', () => {
+  const pt = isPortrait();
+  if (pt !== lastPortrait) { lastPortrait = pt; if ($('tables2')) renderPlan($('tables2'), S.table); renderStaff(); }
+  else { fitPlan($('tables')); fitPlan($('tables2')); }
+});
+
 /* ---------------- 화면 1: 직원용 대기 ---------------- */
 function renderStaff() {
   const slots = (S.boot && S.boot.slots) || Array.from({ length: 8 }, (_, i) => ({ no: i + 1, taken: false }));
@@ -410,9 +472,7 @@ function renderStaff() {
     const sub = mine ? '이 태블릿' : s.taken ? '사용 중' : '비어 있음';
     return `<button class="slot tap ${cls}" data-slot="${s.no}" ${s.taken && !mine ? 'disabled' : ''}>${s.no}호<small>${sub}</small></button>`;
   }).join('');
-  const n = (S.menu && S.menu.tables) || 16;
-  $('tables').innerHTML = Array.from({ length: n }, (_, i) => i + 1)
-    .map(t => `<button class="tbl tap ${S.table === t ? 'sel' : ''}" data-t="${t}">${t}<small>번 테이블</small></button>`).join('');
+  renderPlan($('tables'), S.table);
   const chips = [1, 2, 3, 4, 5].map(p => `<button class="chip tap ${S.party === p || (p === 5 && S.party >= 5) ? 'sel' : ''}" data-p="${p}">${p === 5 ? '5명+' : p + '명'}</button>`).join('');
   $('party').innerHTML = chips + `<span class="stepper"><button class="tap" data-pd="-1">−</button><span>${S.party}명</span><button class="tap" data-pd="1">+</button></span>`;
   const can = S.table && S.slot && S.connected;
@@ -449,7 +509,7 @@ function startOrder() {
   const ft = (S.menu.firstTab || {});
   S.cat = S.party <= 1 ? (ft.single || 'meal') : (ft.group || 'set');
   S.req = { rice: '', etc: new Set() };
-  $('tblBadge').textContent = `${S.table}번 · ${S.party}명`;
+  updateBadges();
   renderTabs(); renderMenu(); renderCartBar();
   go('s2');
   // 인원수 맞춤 칸(1명 → 식사, 2명 이상 → 추천세트)으로 바로
@@ -646,16 +706,38 @@ $('largeBtn').addEventListener('click', () => {
 });
 $('lgOrderBtn').addEventListener('click', () => { if (S.cart.length) openCart(); });
 
-/* 상단 로고 2초 길게 누르기 → 직원 화면 (손님 화면에서 나가는 유일한 방법) */
-function longPress(el, ms, fn) {
-  let t = 0;
-  const start = e => { t = setTimeout(() => { t = 0; fn(); }, ms); };
-  const end = () => { if (t) clearTimeout(t); t = 0; };
-  el.addEventListener('pointerdown', start); ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => el.addEventListener(ev, end));
+/* 상단 로고 빠르게 3번 누르기 → 직원 화면 (손님 화면에서 나가는 숨은 동작) */
+function multiTap(el, n, ms, fn) {
+  let c = 0, t = 0;
+  el.addEventListener('pointerdown', () => {
+    c++; clearTimeout(t); t = setTimeout(() => { c = 0; }, ms);
+    if (c >= n) { c = 0; clearTimeout(t); fn(); }
+  });
   el.addEventListener('contextmenu', e => e.preventDefault());
 }
-longPress($('logo2'), 2000, () => { go('s1'); renderStaff(); });
-longPress($('logo3'), 2000, () => { resetForNext(); });
+multiTap($('logo2'), 3, 1200, () => { go('s1'); renderStaff(); });
+multiTap($('logo3'), 3, 1200, () => { resetForNext(); });
+
+/* 손님 화면 위쪽 칩: 직원이 건넨 뒤에도 테이블·인원 수정 가능 */
+function updateBadges() { $('tblBadge').textContent = `${S.table}번 ▾`; $('partyBadge').textContent = `${S.party}명 ▾`; }
+$('tblBadge').addEventListener('click', () => {
+  if (S.submitting) return;
+  openModal(`<h3>테이블 바꾸기</h3><div class="planbox" id="tables2" style="height:min(64vh,36rem);width:100%"></div><div class="btnrow"><button class="ghost tap" id="mClose">닫기</button></div>`);
+  renderPlan($('tables2'), S.table);
+});
+function partyModalHtml() {
+  const chips = [1, 2, 3, 4, 5].map(p => `<button class="chip tap ${S.party === p || (p === 5 && S.party >= 5) ? 'sel' : ''}" data-p="${p}">${p === 5 ? '5명+' : p + '명'}</button>`).join('');
+  return `<h3>인원 바꾸기</h3><div class="party">${chips}<span class="stepper"><button class="tap" data-pd="-1">−</button><span>${S.party}명</span><button class="tap" data-pd="1">+</button></span></div><div class="btnrow" style="margin-top:1rem"><button class="cta tap" id="mClose">확인</button></div>`;
+}
+$('partyBadge').addEventListener('click', () => { if (S.submitting) return; openModal(partyModalHtml()); });
+
+/* 직원 화면 '메뉴판 업데이트': 포스기가 최신 화면·메뉴를 즉시 받아 오게 한 뒤 새로고침 */
+$('refreshBtn').addEventListener('click', async () => {
+  const b = $('refreshBtn'); if (b.disabled) return;
+  b.disabled = true; b.textContent = '받는 중…';
+  try { await api('/api/tablet/refresh', { method: 'POST', timeout: 4000 }); } catch (_) {}
+  setTimeout(() => location.reload(), 3500);
+});
 
 /* ---------------- 바텀시트 · 팝업 ---------------- */
 function openSheet(body, foot) {
@@ -790,6 +872,9 @@ $('modal').addEventListener('click', e => {
   if (b.id === 'cfMore') { closeModal(); return; }
   if (b.id === 'cfGo') { submitOrder(b); return; }
   if (b.id === 'mClose') { closeModal(); return; }
+  if (b.dataset.t) { S.table = +b.dataset.t; updateBadges(); closeModal(); return; }
+  if (b.dataset.p) { S.party = +b.dataset.p; updateBadges(); $('modal').innerHTML = partyModalHtml(); return; }
+  if (b.dataset.pd) { S.party = Math.max(1, Math.min(30, S.party + +b.dataset.pd)); updateBadges(); $('modal').innerHTML = partyModalHtml(); return; }
   if (b.dataset.qa) { openQa(b.dataset.qa); return; }
   if (b.id === 'spin') { spinRoulette(); return; }
 });

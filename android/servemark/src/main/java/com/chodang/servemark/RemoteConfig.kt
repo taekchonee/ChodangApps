@@ -139,6 +139,12 @@ object RemoteConfig {
         }
     }
 
+    /** 5분 대기 없이 지금 바로 새로 받기 (태블릿 직원 화면의 '메뉴판 업데이트' 버튼) */
+    fun refreshNow() {
+        lastTry = 0L
+        refreshIfDue()
+    }
+
     private fun apply(text: String) {
         val j = JSONObject(text)
         fun list(k: String, d: List<String>) = j.optJSONArray(k)?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: d

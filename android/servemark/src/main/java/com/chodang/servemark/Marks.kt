@@ -52,6 +52,11 @@ class Marks(context: Context) {
         get() = prefs.getBoolean("diag", false)
         set(v) { prefs.edit().putBoolean("diag", v).apply() }
 
+    /** 카드 결제 후 영수증 '미출력' 자동 누르기까지 기다리는 초 (0 = 끔, 기본 5초) */
+    var receiptSkipSec: Int
+        get() = prefs.getInt("receipt_skip_sec", 5)
+        set(v) { prefs.edit().putInt("receipt_skip_sec", v.coerceIn(0, 30)).apply() }
+
     /** 신규주문 방송 시 메뉴 첫 글자 반복 읽기 여부 (기본 끔) */
     var announceMenu: Boolean
         get() = prefs.getBoolean("announce_menu", false)

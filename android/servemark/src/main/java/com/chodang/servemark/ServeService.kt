@@ -68,6 +68,11 @@ class ServeService : AccessibilityService() {
     var tablet: TabletHub? = null
         private set
     private var kds: KdsServer? = null
+    private var receiptSkipper: ReceiptSkipper? = null
+    /** 영수증 미출력 자동 누르기 대기 초 (0 = 끔). KdsServer 에서 읽고 바꿈 */
+    var receiptSkipSec: Int
+        get() = marks.receiptSkipSec
+        set(v) { marks.receiptSkipSec = v }
     /** 손님 요청사항 메모 아이콘 (테이블 칸 왼쪽 위, 누르면 내용 창) */
     private val memoViews = mutableMapOf<String, TextView>()
     private var memoPopup: View? = null
@@ -112,6 +117,12 @@ class ServeService : AccessibilityService() {
             announcer = announcer,
             onVisualChange = { overlay?.invalidate() }
         )
+        receiptSkipper = ReceiptSkipper(
+            service = this,
+            targetPackage = { marks.targetPackage },
+            delaySec = { marks.receiptSkipSec },
+            onVisualChange = { overlay?.invalidate() }
+        ).also { it.start() }
         tablet = TabletHub(this, kitchen, announcer, runner = { voiceOrder }, onVisualChange = {
             overlay?.invalidate()
             handler.post { updateMemoViews() }
@@ -161,6 +172,7 @@ class ServeService : AccessibilityService() {
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
         if (::voiceOrder.isInitialized) voiceOrder.stop()
+        receiptSkipper?.stop()
         tablet?.stop()
         hideMemoViews()
         kds?.stop()
@@ -953,6 +965,18 @@ class ServeService : AccessibilityService() {
                     c.drawRoundRect(br, bh / 2f, bh / 2f, boxBorder)
                     c.drawText(msg, br.centerX(), textCenterY(br.centerY(), boxText), boxText)
                 }
+            }
+            receiptSkipper?.countdown()?.let { (left, rect) ->
+                val rr = RectF(rect).apply { offset(-loc[0].toFloat(), -loc[1].toFloat()) }
+                val label = "($left)"
+                val bw = maxOf(52 * d, boxText.measureText(label) + 24 * d)
+                val bh = 40 * d
+                val bx = if (rr.right + 8 * d + bw <= width) rr.right + 8 * d else rr.left - 8 * d - bw
+                val br = RectF(bx, rr.centerY() - bh / 2f, bx + bw, rr.centerY() + bh / 2f)
+                boxFill.color = Color.parseColor("#E6DC2626")
+                c.drawRoundRect(br, bh / 2f, bh / 2f, boxFill)
+                c.drawRoundRect(br, bh / 2f, bh / 2f, boxBorder)
+                c.drawText(label, br.centerX(), textCenterY(br.centerY(), boxText), boxText)
             }
             if (marks.diagOverlay) {
                 val lines = listOf(Diag.lastScan.take(70)) + Diag.recent(6).map { it.take(70) }

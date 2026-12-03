@@ -71,6 +71,7 @@ class VoiceOrderController(
     private sealed class PendingAction {
         data class Order(val order: VoiceOrderParser.ParsedOrder) : PendingAction()
         data class Cook(val cook: VoiceOrderParser.ParsedCook) : PendingAction()
+        data class Checkout(val checkout: VoiceOrderParser.ParsedCheckout) : PendingAction()
     }
 
     private val main = Handler(Looper.getMainLooper())
@@ -406,6 +407,10 @@ class VoiceOrderController(
                             parsedAction = PendingAction.Cook(cmd.cook)
                             break
                         }
+                        is VoiceOrderParser.VoiceCommand.Checkout -> {
+                            parsedAction = PendingAction.Checkout(cmd.checkout)
+                            break
+                        }
                         is VoiceOrderParser.VoiceCommand.Error -> {
                             if (cand == list.first()) firstErr = cmd.message
                         }
@@ -422,6 +427,7 @@ class VoiceOrderController(
                 val (spoken, short) = when (parsedAction) {
                     is PendingAction.Order -> parsedAction.order.spokenSummary() to parsedAction.order.shortSummary()
                     is PendingAction.Cook -> parsedAction.cook.spokenSummary() to parsedAction.cook.shortSummary()
+                    is PendingAction.Checkout -> parsedAction.checkout.spokenSummary() to parsedAction.checkout.shortSummary()
                 }
                 main.removeCallbacks(autoConfirmRunnable)
                 setState(State.CONFIRMING, "복창 중 · 끝나고 5초 뒤 자동 발송 (취소는 다시 누르기)", short)
@@ -727,6 +733,27 @@ class VoiceOrderController(
         when (action) {
             is PendingAction.Order -> sendOrderToPos(base, action.order)
             is PendingAction.Cook -> sendCookToPos(base, action.cook)
+            is PendingAction.Checkout -> sendCheckoutToPos(base, action.checkout)
+        }
+    }
+
+    private fun sendCheckoutToPos(base: String, co: VoiceOrderParser.ParsedCheckout) {
+        setState(State.SENDING, "포스기로 계산 명령 전송 중…", co.shortSummary())
+        thread(name = "voice-checkout-send", isDaemon = true) {
+            val res = postJsonData("$base/api/voice_checkout", co.toJson().toString())
+            main.post {
+                val j = if (res != null && res.first in 200..299) runCatching { JSONObject(res.second) }.getOrNull() else null
+                if (j?.optBoolean("ok", false) == true) {
+                    logFn("음성 계산 전송 성공: ${co.shortSummary()}")
+                    setState(State.IDLE, "전송 완료: ${co.shortSummary()}")
+                    say("${co.shortSummary()} 진행합니다.")
+                } else {
+                    val reason = j?.optString("error", "접수 거부").orEmpty().ifEmpty { "연결 오류" }
+                    logFn("음성 계산 실패: $reason")
+                    setState(State.IDLE, "계산 전송 실패: $reason")
+                    say("계산 명령을 보내지 못했습니다. $reason")
+                }
+            }
         }
     }
 

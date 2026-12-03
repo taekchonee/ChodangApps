@@ -73,6 +73,13 @@ object VoiceOrderParser {
         fun shortSummary(): String = spokenSummary()
     }
 
+    /** 계산 명령: 포스에서 그 테이블을 누르고 '카드(간편결제)' 버튼까지 누른다 */
+    data class ParsedCheckout(val table: String, val raw: String) {
+        fun toJson(): JSONObject = JSONObject().put("table", table).put("raw", raw)
+        fun spokenSummary(): String = "${formatTable(table, short = true)} 계산"
+        fun shortSummary(): String = spokenSummary()
+    }
+
     sealed class ParseResult {
         data class Ok(val order: ParsedOrder) : ParseResult()
         data class Error(val message: String) : ParseResult()
@@ -81,6 +88,7 @@ object VoiceOrderParser {
     sealed class VoiceCommand {
         data class Order(val order: ParsedOrder) : VoiceCommand()
         data class Cook(val cook: ParsedCook) : VoiceCommand()
+        data class Checkout(val checkout: ParsedCheckout) : VoiceCommand()
         data class Error(val message: String) : VoiceCommand()
     }
 
@@ -320,6 +328,10 @@ object VoiceOrderParser {
     fun parseForRole(role: String, rawInput: String): VoiceCommand {
         val cleaned = rawInput.trim()
         if (cleaned.isEmpty()) return VoiceCommand.Error("음성이 인식되지 않았습니다.")
+        // 서버(홀)·사장님: "3번 테이블 계산이요" / "3번 계산" → 계산 명령 (메뉴 주문보다 먼저 판별)
+        if ((role == Prefs.ROLE_SERVER || role != Prefs.ROLE_STAFF) && isCheckoutPhrase(cleaned)) {
+            return parseCheckout(cleaned)
+        }
         return when (role) {
             Prefs.ROLE_SERVER -> when (val r = parse(cleaned)) {
                 is ParseResult.Ok -> VoiceCommand.Order(r.order)
@@ -337,6 +349,18 @@ object VoiceOrderParser {
                 }
             }
         }
+    }
+
+    private fun isCheckoutPhrase(text: String): Boolean {
+        val c = text.replace(" ", "")
+        return c.contains("계산") || c.contains("결제")
+    }
+
+    fun parseCheckout(rawInput: String): VoiceCommand {
+        val cleaned = normalizeText(rawInput)
+        val (table, _) = extractTable(cleaned)
+            ?: return VoiceCommand.Error("계산할 테이블 번호를 못 들었습니다. 예: 3번 계산.")
+        return VoiceCommand.Checkout(ParsedCheckout(table = table, raw = rawInput.trim()))
     }
 
     /** 주방 조리완료 명령 파싱 ("3번 테이블 다 나갔어" / "3번 테이블 손두부김치만 빼고 다 나갔어" / "3번 제육만 나갔어") */

@@ -44,7 +44,7 @@ import kotlin.concurrent.thread
 
 /**
  * 초당메뉴판 (태블릿 주문) 껍데기 앱: 한 번 설치하면 화면·메뉴는 포스기에서 받아 씁니다.
- * - 세로 고정 · 전체 화면 · 화면 안 꺼짐 · 뒤로가기 막기
+ * - 직원 화면은 가로, 손님 화면은 세로(웹 화면이 알려 주면 자동 전환) · 전체 화면 · 화면 안 꺼짐 · 뒤로가기 막기
  * - 화면 고정(앱 고정): 직원 화면의 '화면 고정' 버튼으로 켜고 끔 (영업 외 시간엔 풀어서 개인 용도로 사용)
  * - 전원 버튼으로 화면을 끄면 즉시 손님 화면을 지우고, 다시 켜면 직원용 대기 화면부터 시작
  * - 포스기 주소를 기억하고, 끊기면 같은 와이파이에서 포스기(8080)를 다시 찾음
@@ -110,7 +110,14 @@ class MainActivity : Activity() {
         @JavascriptInterface fun version(): String = runCatching { updater.currentCode().toString() }.getOrDefault("")
         @JavascriptInterface fun isPinned(): Boolean = pinned()
         @JavascriptInterface fun togglePin() { handler.post { if (pinned()) runCatching { stopLockTask() } else runCatching { startLockTask() } } }
-        @JavascriptInterface fun onScreen(id: String) { handler.post { curScreen = id; refreshUpd() } }
+        @JavascriptInterface fun onScreen(id: String) {
+            handler.post {
+                curScreen = id; refreshUpd()
+                // 직원 화면(s1)은 가로, 손님 화면(s2·s3)은 세로로 자동 전환
+                requestedOrientation = if (id == "s1") ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                else ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+            }
+        }
         @JavascriptInterface fun changeHost() { handler.post { askHost() } }
     }
 
@@ -130,7 +137,7 @@ class MainActivity : Activity() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val hanji = Color.parseColor("#FAF7F2")
         val wood = Color.parseColor("#7A4B2A")
