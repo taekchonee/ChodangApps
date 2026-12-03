@@ -82,6 +82,8 @@ class ServeService : AccessibilityService() {
     private var overlay: OverlayView? = null
     private var visibleTables: List<Table> = emptyList()
     private var targetVisible = false
+    /** 창이 바뀐 직후 ~ 다음 화면 읽기 전까지: 이전 화면의 표시(서빙완료·대기 순번 등)를 그리지 않음 (잔상 방지) */
+    @Volatile private var overlayStale = false
     @Volatile private var lastUserTouchAt = 0L
     private val scanRunnable = Runnable { scan() }
     private var soupTicks = 0
@@ -189,6 +191,8 @@ class ServeService : AccessibilityService() {
     // 신호
     // ------------------------------------------------------------------
 
+    private var fastScan = false
+
     override fun onAccessibilityEvent(e: AccessibilityEvent) {
         val pkg = e.packageName?.toString() ?: return
         if (pkg == packageName || pkg == "com.android.systemui") return
@@ -217,7 +221,16 @@ class ServeService : AccessibilityService() {
             // 주문 화면 위에 뜨는 '옵션상품 선택' 팝업(예: 모주 → 잔/병)은 주문 화면의 일부로 봅니다.
             // (팝업을 X 로 닫을 때는 아무 이벤트도 오지 않아서, 여기서 바꿔 버리면 주문 화면이 닫힌 걸로 착각함)
             val optionPopup = lastWindowClass.endsWith("EasySale") && e.text.joinToString(" ").contains("옵션상품")
+            val windowChanged = !optionPopup && cls != lastWindowClass
             if (!optionPopup) lastWindowClass = cls
+            if (windowChanged) {
+                // 화면이 바뀌면 이전 화면 표시를 먼저 지우고, 읽기를 평소(0.25초)보다 빨리(0.08초) 시작
+                overlayStale = true
+                hideSaleButton()
+                hideMemoViews()
+                overlay?.invalidate()
+                fastScan = true
+            }
             // 이지포스의 "주문을 취소하시겠습니까?" 창 → 곧 테이블이 비면 결제가 아니라 취소로 봅니다.
             if (lastWindowClass.contains("AlertDialog") && e.text.joinToString(" ").contains("취소")) {
                 cancelPromptAt = System.currentTimeMillis()
@@ -228,7 +241,8 @@ class ServeService : AccessibilityService() {
         }
 
         handler.removeCallbacks(scanRunnable)
-        handler.postDelayed(scanRunnable, 250)
+        handler.postDelayed(scanRunnable, if (fastScan) 80L else 250L)
+        fastScan = false
     }
 
     private fun looksLikePos(pkg: String) =
@@ -320,6 +334,7 @@ class ServeService : AccessibilityService() {
         val root = rootInActiveWindow
         val pkg = root?.packageName?.toString()
         targetVisible = pkg != null && pkg == marks.targetPackage
+        overlayStale = false
         if (root == null || !targetVisible) {
             visibleTables = emptyList()
             hideSaleButton()
@@ -945,7 +960,7 @@ class ServeService : AccessibilityService() {
 
         override fun onDraw(c: Canvas) {
             getLocationOnScreen(loc)
-            if (targetVisible) {
+            if (targetVisible && !overlayStale) {
                 val marked = marks.all()
                 visibleTables.filter { it.label in marked }.forEach { t ->
                     val r = RectF(t.bounds).apply { offset(-loc[0].toFloat(), -loc[1].toFloat()) }

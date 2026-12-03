@@ -68,6 +68,22 @@ button{font:inherit;color:inherit;border:0;background:none;padding:0;cursor:poin
 .ptile .pin small{display:block;font-size:calc(var(--u,1px) * 20);font-weight:700;opacity:.95;margin-top:calc(var(--u,1px) * -4)}
 .ptile .pin{flex-direction:column}
 .sgrp{margin-bottom:1rem}
+/* ---- 직원 화면 다크 모드 (대기전력·번인 대비). 손님 화면(s2·s3)은 기존 디자인 그대로 ---- */
+body.on-s1{background:#000}
+#s1,.modal.dark{--card:#161412;--line:#2e2a26;--ink:#d9cbb8;--muted:#8a8178;--wood:#8b5a2b;--wood-d:#6e4620;--red:#e0735f;--soft:#1d1a17;--green:#5fae7a;--amber:#d19a3a;color:var(--ink)}
+#s1{background:#000}
+.modal.dark{background:#0d0c0b;border:1px solid #2e2a26}
+.modal.dark .slot.taken{color:#5a5249;background:#141210}
+.modal.dark .cta:disabled,#s1 .cta:disabled{background:#2a2622;color:#6b6258}
+.modal.dark .ghost{background:#161412;border-color:#2e2a26;color:var(--ink)}
+#s1 .ptile .pin{border-color:#2e2a26;color:#a89f94}
+#s1 .ptile.sel .pin{background:#8b5a2b;border-color:#c48a4f;color:#fff}
+#s1 .ptile.off .pin{background:#000;color:#4a443d;border-color:#2e2a26}
+#s1 .pill{background:#0d0c0b;border-color:#2e2a26;color:#a89f94}
+#s1 .logo{color:#b79a78}#s1 .logo small{color:#6f675e}
+/* 번인 방지: 화면 내용을 몇 픽셀씩 천천히 옮김 / 오래 안 만지면 어둡게. (덮는 막을 쓰지 않아 터치는 항상 그대로 먹힘) */
+#s1 .top,#s1 .body{transform:translate(var(--sx,0px),var(--sy,0px));transition:transform 1.2s ease}
+#s1.idle{filter:brightness(.45)}
 .sgrp .slots{margin-top:.3rem}
 .tbl{border-radius:1rem;background:var(--card);border:1px solid var(--line);font-size:1.7rem;font-weight:800;color:var(--ink);display:flex;align-items:center;justify-content:center;flex-direction:column}
 .tbl small{font-size:.62rem;color:var(--muted);font-weight:600}
@@ -242,7 +258,7 @@ body.large .tabs{display:none}
 #dim.fast{transition:opacity .3s ease}
 </style>
 </head>
-<body>
+<body class="on-s1">
 
 <!-- 화면 1: 직원용 대기 -->
 <section class="screen on" id="s1">
@@ -407,10 +423,24 @@ function go(id, instant) {
   next.classList.remove('out'); next.classList.add('on');
   setTimeout(() => { prev.classList.remove('out'); prev.classList.remove('instant'); next.classList.remove('instant'); }, 320);
   S.screen = id;
+  document.body.classList.toggle('on-s1', id === 's1');
   closeAll();
   if (id === 's3') startDoneLoops(); else stopDoneLoops();
   if (Shell && Shell.onScreen) { try { Shell.onScreen(id); } catch (_) {} }
 }
+
+/* 직원 화면: 번인 방지 이동(1분마다 몇 px) + 2분간 손대지 않으면 어둡게 */
+let sIdleAt = Date.now(), shiftI = 0;
+const SHIFTS = [[0, 0], [6, 4], [-6, 4], [-6, -4], [6, -4]];
+['pointerdown', 'touchstart'].forEach(ev => document.addEventListener(ev, () => { sIdleAt = Date.now(); $('s1').classList.remove('idle'); }, { passive: true, capture: true }));
+setInterval(() => {
+  if (S.screen === 's1' && Date.now() - sIdleAt > 120000) $('s1').classList.add('idle'); else $('s1').classList.remove('idle');
+}, 5000);
+setInterval(() => {
+  if (S.screen !== 's1') return;
+  shiftI = (shiftI + 1) % SHIFTS.length;
+  $('s1').style.setProperty('--sx', SHIFTS[shiftI][0] + 'px'); $('s1').style.setProperty('--sy', SHIFTS[shiftI][1] + 'px');
+}, 60000);
 
 let toastT = 0;
 function toast(msg, ms = 2600) { const t = $('toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), ms); }
@@ -481,7 +511,7 @@ function settingsHtml() {
     <button class="ghost tap" id="refreshBtn">메뉴판 업데이트</button>${pin}${cart}
     <div class="btnrow" style="margin-top:1rem"><button class="cta tap" id="mClose">닫기</button></div></div>`;
 }
-$('gearBtn').addEventListener('click', () => openModal(settingsHtml()));
+$('gearBtn').addEventListener('click', () => openModal(settingsHtml(), true));
 $('s1').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.t) {
@@ -745,7 +775,7 @@ function openSheet(body, foot) {
   $('backdrop').classList.add('on'); $('sheet').classList.add('on'); $('shBody').scrollTop = 0;
 }
 function closeSheet() { $('sheet').classList.remove('on'); if (!$('modal').classList.contains('on')) $('backdrop').classList.remove('on'); }
-function openModal(html) { $('modal').innerHTML = html; $('backdrop').classList.add('on'); $('modal').classList.add('on'); }
+function openModal(html, dark) { $('modal').classList.toggle('dark', !!dark); $('modal').innerHTML = html; $('backdrop').classList.add('on'); $('modal').classList.add('on'); }
 function closeModal() { $('modal').classList.remove('on'); if (!$('sheet').classList.contains('on')) $('backdrop').classList.remove('on'); S.storyPaused = false; }
 function closeAll() { $('sheet').classList.remove('on'); $('modal').classList.remove('on'); $('backdrop').classList.remove('on'); S.storyPaused = false; }
 $('backdrop').addEventListener('click', () => { if (S.submitting) return; closeAll(); });
