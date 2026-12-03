@@ -58,6 +58,20 @@ class Kitchen(context: Context) {
 
     private val prefs = context.applicationContext.getSharedPreferences("kitchen", Context.MODE_PRIVATE)
     private val tickets = mutableListOf<Ticket>()
+    /** 새 주문 표가 생길 때 앞에 밀려 있던 그릇 수 (그릇당 조리시간 학습용, 메모리만) */
+    private val aheadAt = HashMap<Long, Int>()
+    /** 포스기 전체 주문 기준 학습: 주문→조리완료 분, 걸린 그릇 수(앞선 그릇 포함) */
+    @Volatile var onCookSample: ((Double, Int) -> Unit)? = null
+
+    private fun sampleCooked(t: Ticket, now: Long) {
+        val ahead = aheadAt.remove(t.id) ?: return
+        if (t.kind != "new" || t.adds.isNotEmpty() || t.prepaid) return
+        val own = t.items.entries.filter { forKitchen(it.key) }.sumOf { it.value }
+        if (own <= 0) return
+        val ms = now - t.created
+        if (ms <= 0L || ms > 90 * 60_000L) return
+        onCookSample?.invoke(ms / 60_000.0, ahead + own)
+    }
     /** 테이블별 마지막으로 읽은 메뉴 (추가·취소를 알아채기 위함) */
     private val lastItems = mutableMapOf<String, Map<String, Int>>()
     /** 테이블별 최초 주문 시각 (카드의 큰 경과 시간 기준) */
@@ -205,7 +219,10 @@ class Kitchen(context: Context) {
         lastItems[table] = items
         start[table] = now
         if (needsCooking(items)) {
-            tickets += Ticket(nextId++, table, LinkedHashMap(items), "new", now)
+            val ahead = pendingBowls(exceptTable = table)
+            val nt = Ticket(nextId++, table, LinkedHashMap(items), "new", now)
+            aheadAt[nt.id] = ahead
+            tickets += nt
             ev("new")
             // "초당 두 개, 짬뽕 두 개, 제육 두 개 …" 다 읽은 뒤, 묶음 메뉴는 마지막에 "제육 총 n개 입니다"(기존 대기분 포함 합계)
             val batch = batchPhrases(table, items)
@@ -399,6 +416,7 @@ class Kitchen(context: Context) {
             unserved.remove(table)
             open.forEach { t ->
                 t.cooked = now
+                sampleCooked(t, now)
                 t.items.forEach { (k, v) -> if (forKitchen(k)) totalCooked[k] = (totalCooked[k] ?: 0) + v }
             }
             save()
@@ -453,6 +471,7 @@ class Kitchen(context: Context) {
         val t = tickets.firstOrNull { it.id == id && it.cooked == 0L && it.voided == 0L } ?: return null
         unserved.remove(t.table)
         t.cooked = now
+        sampleCooked(t, now)
         save()
         return t.table
     }

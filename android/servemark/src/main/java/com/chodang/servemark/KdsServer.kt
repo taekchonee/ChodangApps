@@ -56,6 +56,8 @@ class KdsServer(
     private val tablet: TabletHub? = null,
     private val onChange: () -> Unit
 ) {
+    private val pinStore = PinStore(context)
+
 
     companion object {
         const val PORT = 8080
@@ -491,6 +493,20 @@ class KdsServer(
             }
             method == "GET" && path == "/say" ->
                 send(sock, 200, "text/html; charset=utf-8", sayPage().toByteArray())
+            method == "GET" && path == "/api/pin/status" -> {
+                val o = org.json.JSONObject().put("set", pinStore.isSet()).put("lock", pinStore.lockedSeconds())
+                send(sock, 200, "application/json; charset=utf-8", o.toString().toByteArray())
+            }
+            method == "POST" && path == "/api/pin/verify" -> {
+                val ok = pinStore.verify(q("pin").orEmpty())
+                val o = org.json.JSONObject().put("ok", ok).put("set", pinStore.isSet()).put("lock", pinStore.lockedSeconds())
+                send(sock, 200, "application/json; charset=utf-8", o.toString().toByteArray())
+            }
+            method == "POST" && path == "/api/pin/set" -> {
+                val err = pinStore.set(q("pin").orEmpty(), q("old").orEmpty())
+                val o = org.json.JSONObject().put("ok", err == null).put("error", err ?: "")
+                send(sock, 200, "application/json; charset=utf-8", o.toString().toByteArray())
+            }
             method == "POST" && path == "/api/say" -> {
                 val t = q("text")?.trim().orEmpty().take(200)
                 val to = q("to") ?: "both"   // both / mini / phones / owner / server

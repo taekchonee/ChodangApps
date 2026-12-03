@@ -101,6 +101,7 @@ class TabletHub(
 
     init {
         load()
+        kitchen.onCookSample = { m, b -> learnSample(m, b) }
         main.postDelayed(ticker, 1500L)
     }
 
@@ -292,7 +293,6 @@ class TabletHub(
                 else if (o.seenUncooked && now - o.posDoneAt > 20_000L) {
                     o.completedAt = now
                     o.learned = true
-                    learn(o)
                     changed = true
                 }
             }
@@ -360,15 +360,14 @@ class TabletHub(
         }
     }
 
-    private fun learn(o: TOrder) {
-        val bowls = o.bowlsAtOrder + o.myBowls
+    /** 포스기 전체 주문 기준 학습 (주방 조리완료 때마다 Kitchen 이 알려 줌) */
+    private fun learnSample(minutes: Double, bowls: Int) {
         if (bowls <= 0) return
-        val minutes = (o.completedAt - o.createdAt) / 60_000.0
         val sample = (minutes / bowls).coerceIn(0.3, 8.0)
         val prev = minPerBowl
         minPerBowl = if (prev <= 0.0) sample else prev * 0.8 + sample * 0.2
         prefs.edit().putFloat("mpb", minPerBowl.toFloat()).apply()
-        Diag.add("대기시간 학습: ${o.table}번 ${"%.1f".format(Locale.US, minutes)}분/${bowls}그릇 → 그릇당 ${"%.2f".format(Locale.US, minPerBowl)}분")
+        Diag.add("대기시간 학습: ${"%.1f".format(Locale.US, minutes)}분/${bowls}그릇 → 그릇당 ${"%.2f".format(Locale.US, minPerBowl)}분")
     }
 
     // ------------------------------------------------------------------

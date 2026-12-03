@@ -1567,41 +1567,68 @@ class MainActivity : Activity() {
         toast(if (prefs.extHost.isNotEmpty() && prefs.extPort > 0) "저장됨 (${prefs.extHost}:${prefs.extPort})" else "LTE 접속 사용 안 함")
     }
 
-    /** 사장님 PIN 확인(없으면 새로 정하기). 한 번 맞히면 5분 동안은 다시 묻지 않음 */
+    /** 사장님 PIN 확인. PIN 은 포스기에 한 개만 저장(없으면 새로 정하기). 한 번 맞히면 5분 동안은 다시 묻지 않음 */
     private fun requirePin(onOk: () -> Unit, onCancel: () -> Unit = {}) {
         if (System.currentTimeMillis() < pinUnlockedUntil) { onOk(); return }
-        fun field(hint: String) = android.widget.EditText(this).apply {
-            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
-            this.hint = hint
-            filters = arrayOf(android.text.InputFilter.LengthFilter(4))
-            gravity = Gravity.CENTER
-            textSize = 22f
-        }
-        if (!OwnerPin.isSet(this)) {
-            val f1 = field("새 PIN 4자리"); val f2 = field("한 번 더")
-            val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(24), dp(8), dp(24), 0); addView(f1); addView(f2) }
-            android.app.AlertDialog.Builder(this).setTitle("사장님 PIN 정하기")
-                .setMessage("사장님 모드에 들어가거나 알림·LTE 설정을 바꿀 때 쓰는 숫자 4자리입니다.")
-                .setView(box)
-                .setPositiveButton("정하기") { _, _ ->
-                    val a = f1.text.toString(); val b = f2.text.toString()
-                    if (a.length == 4 && a == b) { OwnerPin.set(this, a); pinUnlockedUntil = System.currentTimeMillis() + 5 * 60_000L; toast("PIN을 정했어요"); onOk() }
-                    else { toast("4자리 숫자가 서로 같아야 해요"); onCancel() }
-                }
-                .setNegativeButton("취소") { _, _ -> onCancel() }
-                .setOnCancelListener { onCancel() }
-                .show()
-            return
-        }
-        val locked = OwnerPin.lockedSeconds(this)
-        if (locked > 0) { toast("PIN을 여러 번 틀렸어요. ${locked}초 뒤에 다시 시도해 주세요"); onCancel(); return }
-        val f = field("PIN 4자리")
+        val base = AlertService.baseUrl(prefs).trimEnd('/')
+        if (base.isEmpty()) { toast("포스기에 연결된 뒤에 할 수 있어요"); onCancel(); return }
+        Thread {
+            val st = runCatching { org.json.JSONObject(http("GET", "$base/api/pin/status")) }.getOrNull()
+            runOnUiThread {
+                if (isFinishing) return@runOnUiThread
+                if (st == null) { toast("포스기에 연결할 수 없어요. 잠시 뒤 다시 시도해 주세요"); onCancel(); return@runOnUiThread }
+                if (!st.optBoolean("set")) askNewPin(base, onOk, onCancel)
+                else if (st.optInt("lock") > 0) { toast("PIN을 여러 번 틀렸어요. ${st.optInt("lock")}초 뒤에 다시 시도해 주세요"); onCancel() }
+                else askPin(base, onOk, onCancel)
+            }
+        }.start()
+    }
+
+    private fun pinField(hint: String) = android.widget.EditText(this).apply {
+        inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
+        this.hint = hint
+        filters = arrayOf(android.text.InputFilter.LengthFilter(4))
+        gravity = Gravity.CENTER
+        textSize = 22f
+    }
+
+    private fun askNewPin(base: String, onOk: () -> Unit, onCancel: () -> Unit) {
+        val f1 = pinField("새 PIN 4자리"); val f2 = pinField("한 번 더")
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(24), dp(8), dp(24), 0); addView(f1); addView(f2) }
+        android.app.AlertDialog.Builder(this).setTitle("사장님 PIN 정하기")
+            .setMessage("아직 PIN이 없어요. 사장님 폰에서 정해 주세요. 모든 직원 폰이 이 PIN 하나를 함께 씁니다.")
+            .setView(box)
+            .setPositiveButton("정하기") { _, _ ->
+                val a = f1.text.toString(); val b = f2.text.toString()
+                if (a.length != 4 || a != b) { toast("4자리 숫자가 서로 같아야 해요"); onCancel(); return@setPositiveButton }
+                Thread {
+                    val r = runCatching { org.json.JSONObject(http("POST", "$base/api/pin/set?pin=$a")) }.getOrNull()
+                    runOnUiThread {
+                        if (r != null && r.optBoolean("ok")) { pinUnlockedUntil = System.currentTimeMillis() + 5 * 60_000L; toast("PIN을 정했어요"); onOk() }
+                        else { toast(r?.optString("error")?.ifEmpty { null } ?: "PIN 저장에 실패했어요"); onCancel() }
+                    }
+                }.start()
+            }
+            .setNegativeButton("취소") { _, _ -> onCancel() }
+            .setOnCancelListener { onCancel() }
+            .show()
+    }
+
+    private fun askPin(base: String, onOk: () -> Unit, onCancel: () -> Unit) {
+        val f = pinField("PIN 4자리")
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(24), dp(8), dp(24), 0); addView(f) }
         android.app.AlertDialog.Builder(this).setTitle("사장님 PIN 입력")
             .setView(box)
             .setPositiveButton("확인") { _, _ ->
-                if (OwnerPin.verify(this, f.text.toString())) { pinUnlockedUntil = System.currentTimeMillis() + 5 * 60_000L; onOk() }
-                else { toast("PIN이 맞지 않아요"); onCancel() }
+                val pin = f.text.toString().filter { it.isDigit() }
+                Thread {
+                    val r = runCatching { org.json.JSONObject(http("POST", "$base/api/pin/verify?pin=$pin")) }.getOrNull()
+                    runOnUiThread {
+                        if (r == null) { toast("포스기에 연결할 수 없어요"); onCancel() }
+                        else if (r.optBoolean("ok")) { pinUnlockedUntil = System.currentTimeMillis() + 5 * 60_000L; onOk() }
+                        else { toast(if (r.optInt("lock") > 0) "PIN을 여러 번 틀렸어요. ${r.optInt("lock")}초 뒤에 다시 시도해 주세요" else "PIN이 맞지 않아요"); onCancel() }
+                    }
+                }.start()
             }
             .setNegativeButton("취소") { _, _ -> onCancel() }
             .setOnCancelListener { onCancel() }
