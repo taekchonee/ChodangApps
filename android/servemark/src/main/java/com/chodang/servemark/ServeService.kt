@@ -451,7 +451,7 @@ class ServeService : AccessibilityService() {
                     marks.removePrepaid(table)
                     Diag.add("선결제 해제 버튼: $table")
                     updatePrepaidViews()
-                    overlay?.invalidate()
+                    this@ServeService.overlay?.invalidate()
                     handler.post(scanRunnable)
                 }
             }.also { prepaidViews[table] = it }
