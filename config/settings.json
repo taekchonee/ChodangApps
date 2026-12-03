@@ -61,18 +61,21 @@
     "void": "",
     "move": ""
   },
-  "batchFormat": "{name} {n}개 추가",
+  "batchFormat": "{name} 총 {n}개 입니다",
   "batchNames": {
     "제육불고기": "제육"
   },
   "menuShorts": {
-    "한우미역국": "한미",
-    "전복미역국": "전미",
+    "초당순두부": "초당",
+    "짬뽕순두부": "짬뽕",
+    "제육불고기": "제육",
+    "한우미역국": "한우",
+    "전복미역국": "전복",
     "황태해장국": "황태",
     "열무비빔국수": "열무",
     "손두부김치": "손두부김치"
   },
-  "_방송문구": "phrases: new=신규주문, change=메뉴 빠짐(메뉴변경), add=추가주문({table} 테이블 번호, {items} 추가 메뉴·수량), void=전체취소, move=테이블이동(빈 칸이면 말 안 함). batchFormat/batchNames: 묶음 조리 안내",
+  "_방송문구": "phrases: new=신규주문, change=메뉴 빠짐(메뉴변경), add=추가주문({table} 테이블 번호, {items} 추가 메뉴·수량), void=전체취소, move=테이블이동(빈 칸이면 말 안 함). batchFormat/batchNames: 묶음 조리 안내(n = 대기 중인 수량 합계)",
   "rice": {
     "menus": [
       "초당순두부",

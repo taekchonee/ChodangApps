@@ -37,10 +37,10 @@ object RemoteConfig {
     @Volatile var busy = BusyMonitor.Config(); private set
     /** 방송 문구 (빈 문구면 방송 안 함) */
     @Volatile private var phrases = mapOf("new" to "신규주문", "change" to "메뉴변경 발생", "add" to "추가주문, {table}번 테이블, {items}", "void" to "", "move" to "")
-    /** 묶음 조리 안내: "{name} {n}개 추가", name 은 줄임말 */
-    @Volatile private var batchFormat = "{name} {n}개 추가"
+    /** 묶음 조리 안내: "{name} 총 {n}개 입니다", name 은 줄임말 */
+    @Volatile private var batchFormat = "{name} 총 {n}개 입니다"
     @Volatile private var batchNames = mapOf("제육불고기" to "제육")
-    @Volatile private var menuShorts = mapOf("한우미역국" to "한미", "전복미역국" to "전미", "황태해장국" to "황태", "열무비빔국수" to "열무", "손두부김치" to "손두부김치")
+    @Volatile private var menuShorts = mapOf("초당순두부" to "초당", "짬뽕순두부" to "짬뽕", "제육불고기" to "제육", "한우미역국" to "한우", "전복미역국" to "전복", "황태해장국" to "황태", "열무비빔국수" to "열무", "손두부김치" to "손두부김치")
     fun phrase(key: String) = phrases[key].orEmpty()
     fun batchPhrase(item: String, n: Int) = batchFormat.replace("{name}", batchNames[item] ?: item).replace("{n}", n.toString())
     fun menuShort(name: String, custom: Map<String, String> = emptyMap()): String {

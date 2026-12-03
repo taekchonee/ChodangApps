@@ -155,14 +155,24 @@ class Kitchen(context: Context) {
     var menuShort: (String) -> String = { RemoteConfig.menuShort(it) }
     private fun ev(key: String) { RemoteConfig.phrase(key).takeIf { it.isNotBlank() }?.let { announce?.invoke(it) } }
 
-    /** 묶음 조리 메뉴가 다른 테이블에서 이미 조리 대기 중이면 "제육 n개 추가" */
-    private fun batchCheck(table: String, added: Map<String, Int>) {
+    /** 묶음 조리 메뉴가 다른 테이블에서 이미 조리 대기 중이면 "제육 총 n개 입니다" 문구를 만든다 (n = KDS 묶음 조리 합계 = 대기 중인 수량 + 이번 수량) */
+    private fun batchPhrases(table: String, added: Map<String, Int>): Map<String, String> {
+        val out = LinkedHashMap<String, String>()
         added.forEach { (name, q) ->
             val b = BATCH.firstOrNull { name.contains(it) } ?: return@forEach
             val waiting = tickets.filter { it.table != table && it.voided == 0L && it.served == 0L && it.cooked == 0L }
                 .sumOf { t -> t.items.filterKeys { it.contains(b) }.values.sum() }
-            if (waiting > 0 && q > 0) announce?.invoke(RemoteConfig.batchPhrase(b, q))
+            if (waiting > 0 && q > 0) out[name] = RemoteConfig.batchPhrase(b, waiting + q)
         }
+        return out
+    }
+    private fun batchCheck(table: String, added: Map<String, Int>) {
+        batchPhrases(table, added).values.forEach { announce?.invoke(it) }
+    }
+    /** 고유어 개수 ("하나", "두 개", "세 개" …) */
+    private fun countWord(n: Int): String = when (n) {
+        1 -> "하나"; 2 -> "두 개"; 3 -> "세 개"; 4 -> "네 개"; 5 -> "다섯 개"; 6 -> "여섯 개"
+        7 -> "일곱 개"; 8 -> "여덟 개"; 9 -> "아홉 개"; 10 -> "열 개"; else -> "${n}개"
     }
     private fun spoken(m: Map<String, Int>) = m.filterKeys { forKitchen(it) }.entries.joinToString(", ") { "${it.key} ${it.value}개" }
 
@@ -194,9 +204,11 @@ class Kitchen(context: Context) {
         if (needsCooking(items)) {
             tickets += Ticket(nextId++, table, LinkedHashMap(items), "new", now)
             ev("new")
-            val chars = items.filterKeys { forKitchen(it) }.entries.flatMap { (name, q) ->
+            // "초당 두 개, 짬뽕 두 개, 제육 두 개 …" 다 읽은 뒤, 묶음 메뉴는 마지막에 "제육 총 n개 입니다"(기존 대기분 포함 합계)
+            val batch = batchPhrases(table, items)
+            val chars = items.filterKeys { forKitchen(it) }.entries.mapNotNull { (name, q) ->
                 val ch = menuShort(name)
-                if (ch.isEmpty() || q <= 0) emptyList() else List(minOf(q, 10)) { ch }
+                if (ch.isEmpty() || q <= 0) null else "$ch ${countWord(q)}"
             }
             if (chars.isNotEmpty()) {
                 val joined = chars.joinToString(", ")
@@ -204,7 +216,7 @@ class Kitchen(context: Context) {
                 if (menuCb != null) menuCb(joined)
                 else if (announceMenu()) announce?.invoke(joined)
             }
-            batchCheck(table, items)
+            batch.values.forEach { announce?.invoke(it) }
         }
         save()
     }
