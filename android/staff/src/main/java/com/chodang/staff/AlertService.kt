@@ -52,6 +52,7 @@ class AlertService : Service() {
         @Volatile var instance: AlertService? = null; private set
 
         fun start(ctx: Context) {
+            if (Prefs(ctx).deviceMode != "staff") return   // KDS·메뉴판 모드 기기에서는 직원용 알림 서비스를 켜지 않음
             val i = Intent(ctx, AlertService::class.java)
             if (Build.VERSION.SDK_INT >= 26) ctx.startForegroundService(i) else ctx.startService(i)
         }
@@ -861,6 +862,8 @@ class Prefs(ctx: Context) {
     var ttsMode: String get() = p.getString("ttsMode", "auto") ?: "auto"; set(v) = p.edit().putString("ttsMode", v).apply()
     /** 고급 AI 보이스 프리셋: "F3" / "F1" / "F4" / "F5" */
     var ttsVoicePreset: String get() = p.getString("ttsVoicePreset", "F3") ?: "F3"; set(v) = p.edit().putString("ttsVoicePreset", v).apply()
+    /** 이 기기의 용도: "staff"(직원 앱) / "kds"(주방 화면) / "menu"(손님 메뉴판) */
+    var deviceMode: String get() = p.getString("deviceMode", "staff") ?: "staff"; set(v) = p.edit().putString("deviceMode", v).apply()
     /** 알림음 스타일: "luxury" (고급 벨) / "xylophone" (기존 실로폰) / "off" (끔) */
     var chimeStyle: String get() = p.getString("chimeStyle", "luxury") ?: "luxury"; set(v) = p.edit().putString("chimeStyle", v).apply()
 }

@@ -23,6 +23,11 @@
     <!-- 내장 발주에이전트: 매일 발주 알림 및 예약 발송 -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <!-- KDS 모드의 블루투스 스피커 연결 유지 (KDS 모드에서만 권한 요청) -->
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+
     <uses-feature android:name="android.hardware.telephony" android:required="false" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
@@ -39,16 +44,40 @@
         android:usesCleartextTraffic="true"
         android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar">
 
+        <!-- 앱 아이콘 진입점: 화면 없이 이 기기에 저장된 모드(직원/KDS/메뉴판)의 화면으로 보냄 -->
         <activity
-            android:name=".MainActivity"
-            android:launchMode="singleTop"
-            android:windowSoftInputMode="adjustResize"
-            android:exported="true">
+            android:name=".LauncherActivity"
+            android:exported="true"
+            android:theme="@android:style/Theme.NoDisplay"
+            android:excludeFromRecents="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <activity
+            android:name=".MainActivity"
+            android:launchMode="singleTop"
+            android:windowSoftInputMode="adjustResize"
+            android:exported="true" />
+
+        <!-- KDS 모드: 주방 화면 전체 화면 -->
+        <activity
+            android:name=".kds.KdsActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen"
+            android:configChanges="orientation|screenSize|keyboardHidden" />
+
+        <!-- 메뉴판 모드: 손님용 태블릿 주문 (직원 화면 가로, 손님 화면 세로, 화면 고정 지원) -->
+        <activity
+            android:name=".tablet.TabletActivity"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:screenOrientation="sensorLandscape"
+            android:lockTaskMode="if_whitelisted"
+            android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar.Fullscreen"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|navigation|uiMode" />
 
         <service
             android:name=".AlertService"

@@ -348,7 +348,10 @@ class MainActivity : Activity() {
         }
     }
 
+    private var autoUpdateChecked = false
+
     override fun onResume() {
+        if (!autoUpdateChecked) { autoUpdateChecked = true; handler.postDelayed({ if (!isFinishing) autoUpdateCheck() }, 4000L) }
         super.onResume()
         handler.post(tick)
         if (pageReady) {
@@ -1153,6 +1156,17 @@ class MainActivity : Activity() {
             )
             body.addView(appRow)
 
+            body.addView(UiKit.text(this, "이 기기의 용도", 14.5f, UiColors.TEXT_PRIMARY, bold = true).apply { setPadding(0, dp(14), 0, dp(6)) })
+            val modeRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            modeRow.addView(
+                UiKit.button(this, "KDS 모드로", UiKit.ButtonStyle.OUTLINE, minHeightDp = 48, textSizeSp = 13.5f) { confirmModeSwitch(ModeSwitch.KDS) },
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            )
+            modeRow.addView(
+                UiKit.button(this, "메뉴판 모드로", UiKit.ButtonStyle.OUTLINE, minHeightDp = 48, textSizeSp = 13.5f) { confirmModeSwitch(ModeSwitch.MENU) },
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(8) }
+            )
+            body.addView(modeRow)
             body.addView(
                 UiKit.button(this, "앱 업데이트 확인", UiKit.ButtonStyle.OUTLINE, minHeightDp = 48, textSizeSp = 13.5f) {
                     runUpdate()
@@ -1504,6 +1518,38 @@ class MainActivity : Activity() {
         }, prefs.engine.ifEmpty { null })
     }
 
+    /** 앱을 열 때 새 버전이 있으면 한 번 물어봄 (같은 버전은 하루 한 번만) */
+    private fun autoUpdateCheck() {
+        val u = Updater(this, "staff-alert.apk")
+        u.check { latest, cur ->
+            if (latest != null && latest > cur) {
+                val sp = getSharedPreferences("staff", Context.MODE_PRIVATE)
+                val asked = sp.getString("updAsked", "") ?: ""
+                val key = "$latest@${System.currentTimeMillis() / 86_400_000L}"
+                if (asked != key && !isFinishing) {
+                    sp.edit().putString("updAsked", key).apply()
+                    android.app.AlertDialog.Builder(this)
+                        .setTitle("새 버전이 있어요")
+                        .setMessage("지금 업데이트할까요? (설치 창에서 '설치'를 눌러 주세요)")
+                        .setPositiveButton("업데이트") { _, _ -> u.install { toast(it) } }
+                        .setNegativeButton("나중에", null)
+                        .show()
+                }
+            }
+        }
+    }
+
+    /** 이 기기를 KDS 또는 메뉴판 전용으로 바꿈 (확인 후) */
+    private fun confirmModeSwitch(mode: String) {
+        android.app.AlertDialog.Builder(this)
+            .setTitle("${ModeSwitch.label(mode)} 모드로 바꿀까요?")
+            .setMessage("이 기기는 앞으로 앱을 켜면 ${ModeSwitch.label(mode)} 화면만 나옵니다. 직원 알림은 이 기기에서 꺼집니다.
+직원 모드로 돌아오는 방법: ${if (mode == ModeSwitch.KDS) "화면 왼쪽 위 모서리를 3초 안에 5번 빠르게 누르기" else "직원용 화면의 ⚙ 설정 안 '직원 앱으로 전환'"}")
+            .setPositiveButton("바꾸기") { _, _ -> ModeSwitch.switchTo(this, mode) }
+            .setNegativeButton("취소", null)
+            .show()
+    }
+
     private fun runUpdate() {
         val u = Updater(this, "staff-alert.apk")
         toast("새 버전 확인 중…")
@@ -1532,6 +1578,7 @@ class MainActivity : Activity() {
 /** 폰을 켜거나 앱이 업데이트되면 다시 시작 */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(c: Context, i: Intent) {
+        if (Prefs(c).deviceMode != "staff") return   // KDS·메뉴판 모드 기기는 직원용 자동 시작을 하지 않음
         if (Prefs(c).on) runCatching { AlertService.start(c) }
         runCatching { BaljuDailyAlarm.schedule(c) }
         runCatching { BaljuScheduledSend.arm(c) }
