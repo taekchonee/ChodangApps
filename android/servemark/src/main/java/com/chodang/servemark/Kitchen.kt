@@ -25,6 +25,7 @@ class Kitchen(context: Context) {
         val LOW: List<String> get() = RemoteConfig.low
         /** 여러 주문을 묶어 한 번에 조리하는 메뉴 → 주방 화면 위에 합계 */
         val BATCH: List<String> get() = RemoteConfig.batch
+        private const val PREPAID_DONE_KEEP = 15_000L
         /** 취소 표시를 남겨 두는 시간 */
         const val CANCEL_SHOW = 90_000L
 
@@ -51,6 +52,8 @@ class Kitchen(context: Context) {
         val adds: MutableList<Add> = mutableListOf(),
         /** 홀에서 서빙완료한 시각 (주방 화면에서 숨김, 서빙완료 해제하면 되살림) */
         var served: Long = 0L,
+        /** 선결제: 홀에서 결제가 먼저 끝났지만 아직 조리 전인 주문표 (조리완료 전까지 주방 화면에 남김) */
+        var prepaid: Boolean = false,
     )
 
     private val prefs = context.applicationContext.getSharedPreferences("kitchen", Context.MODE_PRIVATE)
@@ -198,7 +201,7 @@ class Kitchen(context: Context) {
     @Synchronized fun newOrder(table: String, items: Map<String, Int>, now: Long) {
         ensureStatsDay(now)
         adjustDailyCounts(items, +1)
-        tickets.removeAll { it.table == table && it.voided == 0L }
+        tickets.removeAll { it.table == table && it.voided == 0L && !(it.prepaid && it.cooked == 0L) }
         lastItems[table] = items
         start[table] = now
         if (needsCooking(items)) {
@@ -305,8 +308,13 @@ class Kitchen(context: Context) {
     }
 
     /** 결제로 테이블이 비었을 때(forget=true), 또는 홀에서 서빙완료 했을 때 → 조용히 삭제 */
-    @Synchronized fun clearTable(table: String, forget: Boolean) {
-        val changed = tickets.removeAll { it.table == table && it.voided == 0L }
+    @Synchronized fun clearTable(table: String, forget: Boolean, keepPending: Boolean = false) {
+        // keepPending(선결제): 아직 조리 안 한 주문표는 지우지 않고 '선결제' 로 표시만 해 둠 (조리완료하면 expire 가 정리)
+        val changed = if (keepPending) {
+            var c = tickets.removeAll { it.table == table && it.voided == 0L && !(it.cooked == 0L && needsCooking(it.items)) }
+            tickets.filter { it.table == table && it.voided == 0L }.forEach { it.prepaid = true; c = true }
+            c
+        } else tickets.removeAll { it.table == table && it.voided == 0L }
         if (forget) { lastItems.remove(table); start.remove(table); unserved.remove(table) }
         if (changed || forget) save()
     }
@@ -345,6 +353,8 @@ class Kitchen(context: Context) {
     /** 오래된 취소 표시 정리 (주기적으로 호출) */
     @Synchronized fun expire(now: Long) {
         var changed = tickets.removeAll { it.voided > 0L && now - it.voided > CANCEL_SHOW }
+        // 선결제 주문표는 조리완료되면 (홀에는 이미 빈 테이블이라) 잠시 뒤 정리
+        if (tickets.removeAll { it.prepaid && it.cooked > 0L && now - it.cooked > PREPAID_DONE_KEEP }) changed = true
         tickets.forEach { t ->
             if (t.cancelled.isNotEmpty() && now - t.cancelAt > CANCEL_SHOW) { t.cancelled.clear(); changed = true }
         }
@@ -475,7 +485,7 @@ class Kitchen(context: Context) {
             arr.put(JSONObject().put("id", t.id).put("table", t.table).put("kind", t.kind)
                 .put("add", t.kind != "new").put("created", t.created).put("cooked", t.cooked)
                 .put("items", pairs(t.items)).put("cancelled", pairs(t.cancelled))
-                .put("cancelAt", t.cancelAt).put("voided", t.voided).put("served", t.served).put("movedFrom", t.movedFrom)
+                .put("cancelAt", t.cancelAt).put("voided", t.voided).put("served", t.served).put("movedFrom", t.movedFrom).put("prepaid", t.prepaid)
                 .put("adds", JSONArray().apply { t.adds.forEach { a -> put(JSONArray().put(a.name).put(a.qty).put(a.at)) } }))
         }
         val last = JSONObject()
@@ -518,6 +528,7 @@ class Kitchen(context: Context) {
                     o.getLong("created"), o.optLong("cooked"), unpairs(o.optJSONArray("cancelled")),
                     o.optLong("cancelAt"), o.optLong("voided"), o.optString("movedFrom", "")).also { t ->
                     t.served = o.optLong("served")
+                    t.prepaid = o.optBoolean("prepaid", false)
                     o.optJSONArray("adds")?.let { a -> for (j in 0 until a.length()) a.getJSONArray(j).let { x -> t.adds += Add(x.getString(0), x.getInt(1), x.getLong(2)) } }
                 }
             }

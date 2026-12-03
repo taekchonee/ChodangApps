@@ -19,6 +19,12 @@ class Marks(context: Context) {
     }
     fun clear() = save(emptySet())
 
+    // ---- 선결제 (결제가 서빙완료·조리완료보다 먼저 끝난 테이블): 오버레이에 '선결제' 테두리 표시, 길게 눌러 해제 ----
+    fun prepaidAll(): Set<String> = prefs.getStringSet("prepaid", emptySet())!!.toSet()
+    fun isPrepaid(table: String) = table in prepaidAll()
+    fun addPrepaid(table: String) { prefs.edit().putStringSet("prepaid", prepaidAll() + table).apply() }
+    fun removePrepaid(table: String) { if (isPrepaid(table)) prefs.edit().putStringSet("prepaid", prepaidAll() - table).apply() }
+
     private fun save(s: Set<String>) { prefs.edit().putStringSet("tables", s).apply() }
 
     // ---- 서빙 순서 (테이블별 주문 시작 시각·금액·우선 시각) ----

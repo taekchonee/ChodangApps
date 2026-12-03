@@ -395,51 +395,30 @@ class VoiceOrderController(
                 }
 
                 logFn("음성인식 후보(${prefs.role}): ${list.take(3).joinToString(" / ")}")
-                var parsedAction: PendingAction? = null
                 var firstErr = "명령을 이해하지 못했습니다."
-                for (cand in list.take(4)) {
-                    when (val cmd = VoiceOrderParser.parseForRole(prefs.role, cand)) {
-                        is VoiceOrderParser.VoiceCommand.Order -> {
-                            parsedAction = PendingAction.Order(cmd.order)
-                            break
-                        }
-                        is VoiceOrderParser.VoiceCommand.Cook -> {
-                            parsedAction = PendingAction.Cook(cmd.cook)
-                            break
-                        }
-                        is VoiceOrderParser.VoiceCommand.Checkout -> {
-                            parsedAction = PendingAction.Checkout(cmd.checkout)
-                            break
-                        }
-                        is VoiceOrderParser.VoiceCommand.Error -> {
-                            if (cand == list.first()) firstErr = cmd.message
-                        }
+                // 후보 4개를 모두 해석해서, 같은 결과가 여러 후보에서 나오면 그쪽을 고른다 (1순위 후보에 가장 큰 점수)
+                val scored = LinkedHashMap<String, Pair<PendingAction, Int>>()
+                list.take(4).forEachIndexed { idx, cand ->
+                    val action: PendingAction? = when (val cmd = VoiceOrderParser.parseForRole(prefs.role, cand)) {
+                        is VoiceOrderParser.VoiceCommand.Order -> PendingAction.Order(cmd.order)
+                        is VoiceOrderParser.VoiceCommand.Cook -> PendingAction.Cook(cmd.cook)
+                        is VoiceOrderParser.VoiceCommand.Checkout -> PendingAction.Checkout(cmd.checkout)
+                        is VoiceOrderParser.VoiceCommand.Error -> { if (idx == 0) firstErr = cmd.message; null }
+                    }
+                    if (action != null) {
+                        val key = actionKey(action)
+                        val prev = scored[key]
+                        scored[key] = (prev?.first ?: action) to ((prev?.second ?: 0) + (4 - idx))
                     }
                 }
+                val parsedAction: PendingAction? = scored.values.maxByOrNull { it.second }?.first
+                if (scored.size > 1) logFn("음성 해석 후보 ${scored.size}종 → 다수결: " + scored.keys.joinToString(" / "))
                 if (parsedAction == null) {
-                    setState(State.IDLE, "인식 실패: ${list.first()}")
-                    say(firstErr)
+                    // 규칙 파서가 못 읽었으면 PC 의 AI 해석(백업)에 한 번 물어본다. 결과는 반드시 복창·5초 확인을 거친다.
+                    askAiBackup(list, firstErr)
                     return
                 }
-
-                pendingAction = parsedAction
-                val confirmTok = ++sessionToken
-                val (spoken, short) = when (parsedAction) {
-                    is PendingAction.Order -> parsedAction.order.spokenSummary() to parsedAction.order.shortSummary()
-                    is PendingAction.Cook -> parsedAction.cook.spokenSummary() to parsedAction.cook.shortSummary()
-                    is PendingAction.Checkout -> parsedAction.checkout.spokenSummary() to parsedAction.checkout.shortSummary()
-                }
-                main.removeCallbacks(autoConfirmRunnable)
-                setState(State.CONFIRMING, "복창 중 · 끝나고 5초 뒤 자동 발송 (취소는 다시 누르기)", short)
-                say(spoken) {
-                    main.post {
-                        if (state == State.CONFIRMING && sessionToken == confirmTok && pendingAction != null) {
-                            setState(State.CONFIRMING, "5초 뒤 자동 발송 · 취소하려면 버튼 다시 누르기", short)
-                            main.removeCallbacks(autoConfirmRunnable)
-                            main.postDelayed(autoConfirmRunnable, AUTO_SEND_DELAY_MS)
-                        }
-                    }
-                }
+                startConfirm(parsedAction)
             }
             override fun onPartialResults(partialResults: Bundle?) {}
             override fun onEvent(eventType: Int, params: Bundle?) {}
@@ -755,6 +734,67 @@ class VoiceOrderController(
                 }
             }
         }
+    }
+
+    /** 복창 → 5초 뒤 자동 발송 단계 시작 */
+    private fun startConfirm(parsedAction: PendingAction) {
+        pendingAction = parsedAction
+        val confirmTok = ++sessionToken
+        val (spoken, short) = when (parsedAction) {
+            is PendingAction.Order -> parsedAction.order.spokenSummary() to parsedAction.order.shortSummary()
+            is PendingAction.Cook -> parsedAction.cook.spokenSummary() to parsedAction.cook.shortSummary()
+            is PendingAction.Checkout -> parsedAction.checkout.spokenSummary() to parsedAction.checkout.shortSummary()
+        }
+        main.removeCallbacks(autoConfirmRunnable)
+        setState(State.CONFIRMING, "복창 중 · 끝나고 5초 뒤 자동 발송 (취소는 다시 누르기)", short)
+        say(spoken) {
+            main.post {
+                if (state == State.CONFIRMING && sessionToken == confirmTok && pendingAction != null) {
+                    setState(State.CONFIRMING, "5초 뒤 자동 발송 · 취소하려면 버튼 다시 누르기", short)
+                    main.removeCallbacks(autoConfirmRunnable)
+                    main.postDelayed(autoConfirmRunnable, AUTO_SEND_DELAY_MS)
+                }
+            }
+        }
+    }
+
+    /** 규칙 파서 실패 시: 포스 → PC 음성 서버 → Gemini 에게 해석을 부탁 (실패하면 원래 오류 안내) */
+    private fun askAiBackup(candidates: List<String>, firstErr: String) {
+        val failMsg = { setState(State.IDLE, "인식 실패: ${candidates.first()}"); say(firstErr) }
+        val base = AlertService.baseUrl(prefs).trimEnd('/')
+        if (base.isEmpty()) { failMsg(); return }
+        val token = ++sessionToken
+        setState(State.SENDING, "AI 로 해석 중…", candidates.first())
+        thread(name = "voice-ai-parse", isDaemon = true) {
+            val req = JSONObject().put("role", prefs.role)
+                .put("candidates", JSONArray().apply { candidates.take(4).forEach { put(it) } })
+                .put("menus", JSONArray().apply { VoiceOrderParser.menuNames().forEach { put(it) } })
+            val res = postJsonData("$base/api/voice_ai", req.toString())
+            val cmd = if (res != null && res.first in 200..299)
+                runCatching { VoiceOrderParser.fromAi(prefs.role, JSONObject(res.second), candidates.first()) }.getOrNull() else null
+            main.post {
+                if (sessionToken != token || state != State.SENDING) return@post
+                val action: PendingAction? = when (cmd) {
+                    is VoiceOrderParser.VoiceCommand.Order -> PendingAction.Order(cmd.order)
+                    is VoiceOrderParser.VoiceCommand.Cook -> PendingAction.Cook(cmd.cook)
+                    is VoiceOrderParser.VoiceCommand.Checkout -> PendingAction.Checkout(cmd.checkout)
+                    else -> null
+                }
+                if (action == null) {
+                    logFn("AI 해석 실패/불확실: " + candidates.take(2).joinToString(" / "))
+                    failMsg()
+                } else {
+                    logFn("AI 해석 사용: ${candidates.first()} → ${actionKey(action)}")
+                    startConfirm(action)
+                }
+            }
+        }
+    }
+
+    private fun actionKey(a: PendingAction): String = when (a) {
+        is PendingAction.Order -> "주문 ${a.order.table}: " + a.order.items.joinToString(",") { "${it.name}${it.qty}" }
+        is PendingAction.Cook -> "조리 ${a.cook.table}: ${a.cook.mode} " + a.cook.menus.joinToString(",")
+        is PendingAction.Checkout -> "계산 ${a.checkout.table}"
     }
 
     private fun sendOrderToPos(base: String, order: VoiceOrderParser.ParsedOrder) {

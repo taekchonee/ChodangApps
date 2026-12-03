@@ -281,6 +281,15 @@ class ServeService : AccessibilityService() {
             return
         }
         val table = visibleTables.firstOrNull { it.label == label }
+        if (marks.isPrepaid(label)) {
+            // 선결제 해제 (손님이 나간 뒤): 서빙완료 해제와 같은 방식으로 길게 누르기
+            marks.removePrepaid(label)
+            Diag.add("길게 누름: $label 선결제 해제")
+            overlay?.invalidate()
+            handler.post(scanRunnable)
+            closeDeadline = System.currentTimeMillis() + 4000
+            return
+        }
         if (table != null && !table.occupied && !marks.has(label)) {
             Diag.add("길게 누름: $label 은 빈 테이블이라 표시 안 함")
             return
@@ -546,8 +555,11 @@ class ServeService : AccessibilityService() {
         } else {
             val paidAmt = marks.lastAmount(table)
             if (paidAmt > 0L) kitchen.recordSale(paidAmt, now)
-            kitchen.clearTable(table, forget = true)
-            if (marks.has(table)) Diag.add("$table 결제 완료 → 서빙완료 표시 삭제")
+            // 서빙완료 표시가 없는데 결제가 끝났으면 선결제: 주방 주문표는 남기고, 오버레이에 '선결제' 표시
+            val prepaid = !marks.has(table)
+            kitchen.clearTable(table, forget = true, keepPending = prepaid)
+            if (prepaid) { marks.addPrepaid(table); Diag.add("$table 선결제 (서빙·조리 전 결제) → 주방 주문표 유지, 오버레이 선결제 표시") }
+            else Diag.add("$table 결제 완료 → 서빙완료 표시 삭제")
         }
         marks.remove(table)
         marks.forgetOrder(table)
@@ -589,6 +601,7 @@ class ServeService : AccessibilityService() {
             val items = itemsOf(t)
             // 다시 주문이 생긴 테이블은 '비워짐' 기록을 먼저 정리
             gone[t.label]?.let { finishGone(t.label, it) }
+            marks.removePrepaid(t.label)   // 새 손님이 앉았으면 선결제 표시는 끝
             soup.observe(t.label, items, served = marks.has(t.label))
             val seen = marks.orderSince(t.label)
             if (seen == 0L || !kitchen.knownTable(t.label)) {
@@ -894,6 +907,10 @@ class ServeService : AccessibilityService() {
 
         /** 서빙 순서 번호, 다음 서빙(빨간 띠), 남은 서빙 수 */
         private var blinking = false
+        private val prepaidFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#EB7C3AED") }
+        private val prepaidStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#7C3AED"); style = Paint.Style.STROKE; strokeWidth = 2.5f * d
+        }
         private val amberFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#EBD97706") }
         private val amberStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.parseColor("#D97706"); style = Paint.Style.STROKE; strokeWidth = 2.5f * d
@@ -965,6 +982,11 @@ class ServeService : AccessibilityService() {
                 visibleTables.filter { it.label in marked }.forEach { t ->
                     val r = RectF(t.bounds).apply { offset(-loc[0].toFloat(), -loc[1].toFloat()) }
                     drawTableHighlight(c, r, stroke, fill, "서빙완료")
+                }
+                val prepaid = marks.prepaidAll()
+                if (prepaid.isNotEmpty()) visibleTables.filter { it.label in prepaid && !it.occupied }.forEach { t ->
+                    val r = RectF(t.bounds).apply { offset(-loc[0].toFloat(), -loc[1].toFloat()) }
+                    drawTableHighlight(c, r, prepaidStroke, prepaidFill, "선결제")
                 }
                 if (visibleTables.size >= 5) drawQueue(c)
             }

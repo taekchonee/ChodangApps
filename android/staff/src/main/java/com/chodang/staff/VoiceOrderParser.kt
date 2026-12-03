@@ -145,47 +145,47 @@ object VoiceOrderParser {
             "초당순두부", "초당",
             listOf(
                 "초당순두부", "초당두부", "초당순", "초순두부", "초순",
-                "초당", "흰순두부", "백순두부", "하얀순두부", "순두부"
+                "초당", "초단", "초땅", "조당", "흰순두부", "백순두부", "하얀순두부", "순두부"
             )
         ),
         MenuAlias(
             "짬뽕순두부", "짬뽕",
             listOf(
                 "짬뽕순두부", "짬뽕두부", "짬뽕순", "짬순두부", "짬순",
-                "짬뽕", "빨간순두부", "매운순두부"
+                "짬뽕", "짬봉", "잠뽕", "잠봉", "짬뿅", "빨간순두부", "매운순두부"
             )
         ),
         MenuAlias(
             "열무비빔국수", "열무",
-            listOf("열무비빔국수", "열무비빔", "열무국수", "비빔국수", "열비", "열무", "국수")
+            listOf("열무비빔국수", "열무비빔", "열무국수", "비빔국수", "열비", "열무", "열모", "연무", "국수")
         ),
         MenuAlias(
             "제육불고기", "제육",
-            listOf("제육불고기", "제육볶음", "제육고기", "불고기", "제불", "제육")
+            listOf("제육불고기", "제육볶음", "제육복음", "제육고기", "불고기", "제불", "제육", "제욱", "제역", "제유")
         ),
         MenuAlias(
             "세트할인", "세트할인",
-            listOf("세트할인", "셋트할인", "세투할인", "셋할", "세할", "세트", "셋트", "할인")
+            listOf("세트할인", "셋트할인", "세투할인", "세트하인", "셋할", "세할", "세트", "셋트", "할인")
         ),
         MenuAlias(
             "전복미역국", "전미",
-            listOf("전복미역국", "전복미역", "전복국", "전미", "전복")
+            listOf("전복미역국", "전복미역", "전복국", "전미", "전복", "전북", "전봉")
         ),
         MenuAlias(
             "한우미역국", "한미",
-            listOf("한우미역국", "소고기미역국", "한우미역", "한우국", "한미", "한우", "미역국", "미역")
+            listOf("한우미역국", "소고기미역국", "한우미역", "한우국", "한미", "한우", "한유", "미역국", "미역")
         ),
         MenuAlias(
             "황태해장국", "황태",
-            listOf("황태해장국", "황태국", "황해", "황태", "해장국")
+            listOf("황태해장국", "황태국", "황해", "황태", "황테", "황대", "해장국")
         ),
         MenuAlias(
             "손두부김치", "손두부김치",
-            listOf("손두부김치", "두부김치", "손두부", "손김", "두김")
+            listOf("손두부김치", "두부김치", "손두부", "손도부", "손김", "두김")
         ),
         MenuAlias(
             "공기밥", "공기밥",
-            listOf("공기밥", "공깃밥", "밥추가", "공기", "공깃")
+            listOf("공기밥", "공깃밥", "공기방", "밥추가", "공기", "공깃")
         ),
         MenuAlias(
             "면추가", "면추가",
@@ -193,7 +193,7 @@ object VoiceOrderParser {
         ),
         MenuAlias(
             "지평막걸리", "막걸리",
-            listOf("지평막걸리", "지평", "막걸리", "막걸")
+            listOf("지평막걸리", "지평", "막걸리", "막걸이", "막걸")
         ),
         MenuAlias("소주", "소주", listOf("소주", "참이슬", "처음처럼", "진로", "새로", "이슬")),
         MenuAlias("맥주", "맥주", listOf("맥주", "카스", "테라", "켈리")),
@@ -351,8 +351,49 @@ object VoiceOrderParser {
         }
     }
 
+    /** 메뉴 정식 이름 목록 (AI 해석 요청·검증용) */
+    fun menuNames(): List<String> = MENU_CATALOG.map { it.canonical }
+
+    private val TABLE_OK = Regex("^(\\d{1,2}|포장\\d{0,2})$")
+
+    /** AI 가 돌려준 JSON 을 검증해서 명령으로 바꾼다. 메뉴 이름·수량·테이블이 이상하면 null (규칙 파서와 같은 역할 제한) */
+    fun fromAi(role: String, j: JSONObject, raw: String): VoiceCommand? {
+        val type = j.optString("type", "none")
+        val table = j.optString("table", "").trim()
+        if (type == "none" || !TABLE_OK.matches(table)) return null
+        if (table.all { it.isDigit() } && table.toInt() !in 1..99) return null
+        val names = menuNames().toSet()
+        val mayOrder = role != Prefs.ROLE_STAFF
+        val mayCook = role != Prefs.ROLE_SERVER
+        return when (type) {
+            "order" -> {
+                if (!mayOrder) return null
+                val arr = j.optJSONArray("items") ?: return null
+                val items = (0 until arr.length()).mapNotNull { i ->
+                    val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                    val n = o.optString("name", ""); val q = o.optInt("qty", 0)
+                    if (n in names && q in 1..20) OrderItem(n, q) else null
+                }
+                if (items.isEmpty() || items.size != arr.length()) null
+                else VoiceCommand.Order(ParsedOrder(table, items, raw))
+            }
+            "checkout" -> if (mayOrder) VoiceCommand.Checkout(ParsedCheckout(table, raw)) else null
+            "cook" -> {
+                if (!mayCook) return null
+                val mode = j.optString("mode", "all")
+                if (mode !in setOf("all", "only", "exclude")) return null
+                val arr = j.optJSONArray("menus") ?: JSONArray()
+                val menus = (0 until arr.length()).map { arr.optString(it, "") }
+                if (menus.any { it !in names }) return null
+                if (mode != "all" && menus.isEmpty()) return null
+                VoiceCommand.Cook(ParsedCook(table, mode, menus, raw))
+            }
+            else -> null
+        }
+    }
+
     private fun isCheckoutPhrase(text: String): Boolean {
-        val c = text.replace(" ", "")
+        val c = fixSounds(text).replace(" ", "")
         return c.contains("계산") || c.contains("결제")
     }
 
@@ -413,7 +454,29 @@ object VoiceOrderParser {
     }
 
     private fun normalizeText(raw: String): String =
-        raw.trim().replace(Regex("[,./!?;·]+"), " ").replace(Regex("\\s+"), " ")
+        fixSounds(raw.trim().replace(Regex("[,./!?;·]+"), " ").replace(Regex("\\s+"), " "))
+
+    /**
+     * 음성인식이 자주 헷갈리는 소리를 바로잡는다 (예: "산본 테이블" → "삼번 테이블", "결재" → "결제").
+     * 메뉴 이름의 비슷한 소리는 MENU_CATALOG 별칭에 따로 들어 있다.
+     */
+    private val SOUND_FIXES: List<Pair<Regex, String>> = listOf(
+        // 명령어
+        Regex("결재|결체|결제을") to "결제",
+        Regex("게산|계샨|개산|계싼") to "계산",
+        // 테이블
+        Regex("테이불|테이플|태이블|테이블르|테이블이|떼이블") to "테이블",
+        // 번호: '번'이 '본·분·뻔'으로, '삼'이 '산·샴'으로 들리는 경우
+        Regex("(산|샴|삼)\\s*(번|본|분|뻔)") to "삼번",
+        Regex("([일이삼사오육칠팔구십])\\s*(본|분|뻔)(?=\\s*(?:테이블|\\s|$|[은는이가에도로]))") to "$1번",
+        Regex("(\\d{1,2})\\s*(본|분|뻔)(?=\\s*(?:테이블|\\s|$|[은는이가에도로]))") to "$1번",
+    )
+
+    private fun fixSounds(text: String): String {
+        var t = text
+        for ((re, to) in SOUND_FIXES) t = re.replace(t, to)
+        return t
+    }
 
     private fun extractTable(text: String): Pair<String, String>? {
         TAKEOUT_REGEX.find(text)?.let { m ->

@@ -63,6 +63,7 @@ class KdsServer(
         private const val TTS_CACHE_MAX_BYTES = 8 * 1024 * 1024
         private const val TTS_ITEM_MAX_BYTES = 2 * 1024 * 1024
         private const val TTS_TOTAL_BUDGET_MS = 6000L
+        private const val TTS_OWN_BUDGET_MS = 3500L   // 포스기 자체 음성 엔진으로 만드는 시간 (넘으면 PC 음성 서버로)
         private const val WALKIE_MAX_CLIPS = 10
         private const val WALKIE_MAX_BYTES = 512 * 1024
         private val TTS_UPSTREAMS = listOf("http://127.0.0.1:8880/tts", "http://192.168.0.95:8880/tts")
@@ -74,6 +75,7 @@ class KdsServer(
     private val main = Handler(Looper.getMainLooper())
     @Volatile private var server: ServerSocket? = null
     @Volatile private var httpPool: ThreadPoolExecutor? = null
+    private val posTts by lazy { PosTts(app) }
     private val ttsCache = LinkedHashMap<String, CachedAudio>(TTS_CACHE_MAX_ITEMS, 0.75f, true)
     private var ttsCacheBytes = 0
     private val walkieClips = LinkedHashMap<String, ByteArray>(12, 0.75f, false)
@@ -622,6 +624,25 @@ class KdsServer(
                 }
                 send(sock, 200, "application/json; charset=utf-8", out.toString().toByteArray())
             }
+            method == "POST" && path == "/api/voice_ai" -> {
+                // 직원 앱의 규칙 파서가 못 읽은 음성 → PC 음성 서버(/parse, Gemini)에 해석을 부탁하고 결과 JSON 을 그대로 돌려줌
+                val data = q("data").orEmpty()
+                var body: ByteArray? = null
+                if (data.isNotEmpty() && data.length < 4000) {
+                    val enc = URLEncoder.encode(data, "UTF-8")
+                    for (base in TTS_UPSTREAMS) {
+                        body = runCatching {
+                            val conn = (URL(base.removeSuffix("/tts") + "/parse?data=$enc").openConnection() as HttpURLConnection).apply {
+                                requestMethod = "GET"; connectTimeout = 1500; readTimeout = 7000; useCaches = false
+                            }
+                            try { if (conn.responseCode == 200) conn.inputStream.use { it.readBytes() } else null } finally { conn.disconnect() }
+                        }.getOrNull()
+                        if (body != null) break
+                    }
+                }
+                if (body != null) send(sock, 200, "application/json; charset=utf-8", body)
+                else send(sock, 502, "application/json; charset=utf-8", "{\"type\":\"none\",\"error\":\"AI 해석 서버 연결 안 됨\"}".toByteArray())
+            }
             path == "/api/receipt_skip" -> {
                 val svc = ServeService.instance
                 q("sec")?.toIntOrNull()?.let { s -> svc?.receiptSkipSec = s.coerceIn(0, 30) }
@@ -725,6 +746,14 @@ class KdsServer(
         val encVoice = URLEncoder.encode(voice, "UTF-8")
         // 전체 제한 시간: 직원 폰(8.5초)보다 먼저 응답해야 폰이 기다리지 않고 내장 음성으로 넘어간다
         val deadline = System.currentTimeMillis() + TTS_TOTAL_BUDGET_MS
+        // 1순위: 포스기 자체 한국어 음성 엔진 (PC 없이도 동작, 기기 설정 속도·축약어는 각 기기에서 따로 적용)
+        val own = runCatching { posTts.synthesize(text, TTS_OWN_BUDGET_MS) }.getOrNull()
+        if (own != null) {
+            val audio = CachedAudio("audio/wav", own)
+            storeTts(key, audio)
+            return audio
+        }
+        // 2순위: PC 음성 서버
         for (base in TTS_UPSTREAMS) {
             val left = (deadline - System.currentTimeMillis()).toInt()
             if (left < 300) break
