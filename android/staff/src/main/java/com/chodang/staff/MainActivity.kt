@@ -1543,8 +1543,7 @@ class MainActivity : Activity() {
     private fun confirmModeSwitch(mode: String) {
         android.app.AlertDialog.Builder(this)
             .setTitle("${ModeSwitch.label(mode)} 모드로 바꿀까요?")
-            .setMessage("이 기기는 앞으로 앱을 켜면 ${ModeSwitch.label(mode)} 화면만 나옵니다. 직원 알림은 이 기기에서 꺼집니다.
-직원 모드로 돌아오는 방법: ${if (mode == ModeSwitch.KDS) "화면 왼쪽 위 모서리를 3초 안에 5번 빠르게 누르기" else "직원용 화면의 ⚙ 설정 안 '직원 앱으로 전환'"}")
+            .setMessage("이 기기는 앞으로 앱을 켜면 ${ModeSwitch.label(mode)} 화면만 나옵니다. 직원 알림은 이 기기에서 꺼집니다.\n직원 모드로 돌아오는 방법: ${if (mode == ModeSwitch.KDS) "화면 왼쪽 위 모서리를 3초 안에 5번 빠르게 누르기" else "직원용 화면의 ⚙ 설정 안 '직원 앱으로 전환'"}")
             .setPositiveButton("바꾸기") { _, _ -> ModeSwitch.switchTo(this, mode) }
             .setNegativeButton("취소", null)
             .show()
