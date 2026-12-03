@@ -808,13 +808,17 @@ class VoiceOrderController(
             is PendingAction.Checkout -> parsedAction.checkout.spokenSummary() to parsedAction.checkout.shortSummary()
         }
         main.removeCallbacks(autoConfirmRunnable)
-        setState(State.CONFIRMING, "복창 중 · 끝나고 5초 뒤 자동 발송 (취소는 다시 누르기)", short)
+        val isCheckout = parsedAction is PendingAction.Checkout
+        // 계산 명령은 복창이 느려도 최대 4초 안에 보냄 (복창이 끝나면 2초 뒤)
+        if (isCheckout) main.postDelayed(autoConfirmRunnable, 4_000L)
+        setState(State.CONFIRMING, "복창 중 · 끝나고 ${if (isCheckout) 2 else 5}초 뒤 자동 발송 (취소는 다시 누르기)", short)
         say(spoken) {
             main.post {
                 if (state == State.CONFIRMING && sessionToken == confirmTok && pendingAction != null) {
-                    setState(State.CONFIRMING, "5초 뒤 자동 발송 · 취소하려면 버튼 다시 누르기", short)
+                    val wait = if (isCheckout) 2_000L else AUTO_SEND_DELAY_MS
+                    setState(State.CONFIRMING, "${wait / 1000}초 뒤 자동 발송 · 취소하려면 버튼 다시 누르기", short)
                     main.removeCallbacks(autoConfirmRunnable)
-                    main.postDelayed(autoConfirmRunnable, AUTO_SEND_DELAY_MS)
+                    main.postDelayed(autoConfirmRunnable, wait)
                 }
             }
         }
