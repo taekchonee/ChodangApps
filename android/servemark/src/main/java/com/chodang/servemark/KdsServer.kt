@@ -62,6 +62,7 @@ class KdsServer(
         private const val TTS_CACHE_MAX_ITEMS = 40
         private const val TTS_CACHE_MAX_BYTES = 8 * 1024 * 1024
         private const val TTS_ITEM_MAX_BYTES = 2 * 1024 * 1024
+        private const val TTS_TOTAL_BUDGET_MS = 6000L
         private const val WALKIE_MAX_CLIPS = 10
         private const val WALKIE_MAX_BYTES = 512 * 1024
         private val TTS_UPSTREAMS = listOf("http://127.0.0.1:8880/tts", "http://192.168.0.95:8880/tts")
@@ -701,12 +702,16 @@ class KdsServer(
         }
         val encText = URLEncoder.encode(text, "UTF-8")
         val encVoice = URLEncoder.encode(voice, "UTF-8")
+        // 전체 제한 시간: 직원 폰(8.5초)보다 먼저 응답해야 폰이 기다리지 않고 내장 음성으로 넘어간다
+        val deadline = System.currentTimeMillis() + TTS_TOTAL_BUDGET_MS
         for (base in TTS_UPSTREAMS) {
+            val left = (deadline - System.currentTimeMillis()).toInt()
+            if (left < 300) break
             val fetched = runCatching {
                 val conn = (URL("$base?text=$encText&voice=$encVoice").openConnection() as HttpURLConnection).apply {
                     requestMethod = "GET"
-                    connectTimeout = 1200
-                    readTimeout = 8000
+                    connectTimeout = minOf(1200, left)
+                    readTimeout = left
                     useCaches = false
                 }
                 try {

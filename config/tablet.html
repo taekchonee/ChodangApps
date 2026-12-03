@@ -219,7 +219,7 @@ body.large .tabs{display:none}
 .roul .row{display:flex;justify-content:space-between;padding:.6rem .2rem;border-bottom:1px solid var(--line);font-size:1.05rem}
 .roul .row b{font-variant-numeric:tabular-nums}
 #dim{position:fixed;inset:0;background:#000;opacity:0;pointer-events:none;transition:opacity 2.4s ease;z-index:70}
-#dim.on{opacity:.9;pointer-events:auto}
+#dim.on{opacity:.9;pointer-events:none}
 #dim.fast{transition:opacity .3s ease}
 </style>
 </head>
@@ -929,6 +929,9 @@ function undim(tease) {
   if (tease) ['rouletteBtn', 'secretBtn'].forEach(id => { const b = $(id); b.classList.remove('tease'); void b.offsetWidth; b.classList.add('tease'); });
 }
 ['pointerdown', 'touchstart'].forEach(ev => document.addEventListener(ev, () => { lastTouch = Date.now(); if (dimState) undim(false); }, { passive: true, capture: true }));
+// 화면 깨어날 때(슬립 해제): 어둡게 남아 있던 상태를 바로 풀어서 테이블 선택이 막히지 않게 함
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { lastTouch = Date.now(); if (dimState || $('dim').classList.contains('on')) undim(false); } });
+window.addEventListener('pageshow', () => { lastTouch = Date.now(); if (dimState || $('dim').classList.contains('on')) undim(false); });
 
 $('myOrderBtn').addEventListener('click', () => {
   const o = S.order; if (!o) return;
