@@ -353,9 +353,11 @@ class TabletHub(
         alerts.removeAll { it.id == o.id }
         alerts += Alert(o.id, o.table, text, System.currentTimeMillis(), level)
         // 직원 폰(사장님 폰 포함)으로 바로 방송. 주방 화면에는 /api/state 의 tabletAlerts 로 빨간 띠.
-        val spoken = if (level == "fail") "${o.table}번 테이블 태블릿 주문, 포스기 자동입력 실패. 수동 확인 필요합니다."
-        else "${o.table}번 테이블 태블릿 주문, 포스기 입력 대기 중. 포스기를 잠시 비워 주세요."
-        announcer.say(spoken, mini = false, phones = true, target = "phones")
+        // 방송은 '확인이 필요한 실패'만 (입력 대기 중 안내는 방송하지 않음). 같은 문장을 2번 반복
+        if (level == "fail") {
+            val one = "${o.table}번 테이블 태블릿메뉴판 주문 동기화 실패."
+            announcer.say("$one $one", mini = false, phones = true, target = "phones", kind = "tabletfail")
+        }
     }
 
     private fun learn(o: TOrder) {

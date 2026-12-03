@@ -782,18 +782,36 @@ class MainActivity : Activity() {
         }
         renderVoicePanel()
 
-        val roleSeg = UiKit.SegmentedControl(
-            ctx = this,
-            labels = listOf("직원 (주방)", "서버 (홀)", "사장님"),
-            initialIndex = initRoleIdx,
-            heightDp = 48
-        ) { idx ->
-            val nextRole = when (idx) {
-                1 -> Prefs.ROLE_SERVER
-                2 -> Prefs.ROLE_OWNER
-                else -> Prefs.ROLE_STAFF
+        val segHolder = arrayOfNulls<UiKit.SegmentedControl>(1)
+        val kindsPanel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(10), 0, 0) }
+        fun renderKindsPanel() {
+            kindsPanel.removeAllViews()
+            if (prefs.role != Prefs.ROLE_OWNER) { kindsPanel.visibility = View.GONE; return }
+            kindsPanel.visibility = View.VISIBLE
+            kindsPanel.addView(UiKit.divider(this, marginV = 8))
+            kindsPanel.addView(UiKit.text(this, "듣고 싶은 알림 (사장님 모드)", 14f, UiColors.TEXT_PRIMARY, bold = true))
+            KIND_ALL.forEach { (key, nameDesc) ->
+                val cb = android.widget.CheckBox(this).apply {
+                    text = nameDesc.first + "  ·  " + nameDesc.second
+                    textSize = 13.5f
+                    isChecked = prefs.ownerKinds.contains(key)
+                    setPadding(0, dp(6), 0, dp(6))
+                }
+                cb.setOnClickListener {
+                    val want = cb.isChecked
+                    cb.isChecked = !want   // PIN 확인 전에는 원래대로 보이게 둠
+                    requirePin({
+                        cb.isChecked = want
+                        prefs.ownerKinds = if (want) prefs.ownerKinds + key else prefs.ownerKinds - key
+                    })
+                }
+                kindsPanel.addView(cb)
             }
+            kindsPanel.addView(UiKit.text(this, "사장님 호출은 항상 들립니다. 바꾸려면 PIN이 필요해요.", 12f, UiColors.TEXT_MUTED).apply { setPadding(0, dp(4), 0, 0) })
+        }
+        fun applyRole(nextRole: String) {
             prefs.role = nextRole
+            renderKindsPanel()
             roleDesc.text = roleDescription(nextRole)
             renderVoicePanel()
             syncOwnerFeatures()
@@ -809,9 +827,29 @@ class MainActivity : Activity() {
                 requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 202)
             }
         }
+        val roleSeg = UiKit.SegmentedControl(
+            ctx = this,
+            labels = listOf("직원 (주방)", "서버 (홀)", "사장님"),
+            initialIndex = initRoleIdx,
+            heightDp = 48
+        ) { idx ->
+            val nextRole = when (idx) {
+                1 -> Prefs.ROLE_SERVER
+                2 -> Prefs.ROLE_OWNER
+                else -> Prefs.ROLE_STAFF
+            }
+            if (nextRole == Prefs.ROLE_OWNER && prefs.role != Prefs.ROLE_OWNER) {
+                // 사장님 모드는 PIN 확인 후에만 (취소하면 원래 모드 표시로 되돌림)
+                segHolder[0]?.setSelected(if (prefs.role == Prefs.ROLE_SERVER) 1 else 0)
+                requirePin({ segHolder[0]?.setSelected(2); applyRole(Prefs.ROLE_OWNER) })
+            } else applyRole(nextRole)
+        }
+        segHolder[0] = roleSeg
+        renderKindsPanel()
         roleCard.addView(roleSeg, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         roleCard.addView(roleDesc)
         roleCard.addView(voicePanel)
+        roleCard.addView(kindsPanel)
         col.addView(roleCard)
 
         // ---- 방송 옵션 ----
@@ -1084,13 +1122,14 @@ class MainActivity : Activity() {
             extRow.addView(extHostEd, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 2.1f))
             extRow.addView(extPortEd, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(8) })
             body.addView(extRow)
+            if (!prefs.lteEnabled) {
+                extHostEd.isEnabled = false; extPortEd.isEnabled = false
+                body.addView(UiKit.text(this, "LTE 접속은 사장님 모드에서만 사용할 수 있어요. 이 기기는 매장 Wi-Fi에서만 연결됩니다.", 12f, UiColors.TEXT_MUTED).apply { setPadding(0, dp(6), 0, 0) })
+            }
             body.addView(
                 UiKit.button(this, "LTE 접속 주소 저장", UiKit.ButtonStyle.SECONDARY, minHeightDp = 48) {
-                    prefs.extHost = extHostEd.text.toString().trim()
-                    prefs.extPort = extPortEd.text.toString().trim().toIntOrNull() ?: 0
-                    prefs.activeBase = ""
-                    AlertService.instance?.wake()
-                    toast(if (prefs.extHost.isNotEmpty() && prefs.extPort > 0) "저장됨 (${prefs.extHost}:${prefs.extPort})" else "LTE 접속 사용 안 함")
+                    if (!prefs.lteEnabled) toast("사장님 모드에서만 바꿀 수 있어요")
+                    else requirePin { saveLte(extHostEd.text.toString(), extPortEd.text.toString()) }
                 }.apply {
                     layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                         topMargin = dp(10)
@@ -1516,6 +1555,57 @@ class MainActivity : Activity() {
                 }
             }
         }, prefs.engine.ifEmpty { null })
+    }
+
+    private var pinUnlockedUntil = 0L
+
+    private fun saveLte(host: String, port: String) {
+        prefs.extHost = host.trim()
+        prefs.extPort = port.trim().toIntOrNull() ?: 0
+        prefs.activeBase = ""
+        AlertService.instance?.wake()
+        toast(if (prefs.extHost.isNotEmpty() && prefs.extPort > 0) "저장됨 (${prefs.extHost}:${prefs.extPort})" else "LTE 접속 사용 안 함")
+    }
+
+    /** 사장님 PIN 확인(없으면 새로 정하기). 한 번 맞히면 5분 동안은 다시 묻지 않음 */
+    private fun requirePin(onOk: () -> Unit, onCancel: () -> Unit = {}) {
+        if (System.currentTimeMillis() < pinUnlockedUntil) { onOk(); return }
+        fun field(hint: String) = android.widget.EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
+            this.hint = hint
+            filters = arrayOf(android.text.InputFilter.LengthFilter(4))
+            gravity = Gravity.CENTER
+            textSize = 22f
+        }
+        if (!OwnerPin.isSet(this)) {
+            val f1 = field("새 PIN 4자리"); val f2 = field("한 번 더")
+            val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(24), dp(8), dp(24), 0); addView(f1); addView(f2) }
+            android.app.AlertDialog.Builder(this).setTitle("사장님 PIN 정하기")
+                .setMessage("사장님 모드에 들어가거나 알림·LTE 설정을 바꿀 때 쓰는 숫자 4자리입니다.")
+                .setView(box)
+                .setPositiveButton("정하기") { _, _ ->
+                    val a = f1.text.toString(); val b = f2.text.toString()
+                    if (a.length == 4 && a == b) { OwnerPin.set(this, a); pinUnlockedUntil = System.currentTimeMillis() + 5 * 60_000L; toast("PIN을 정했어요"); onOk() }
+                    else { toast("4자리 숫자가 서로 같아야 해요"); onCancel() }
+                }
+                .setNegativeButton("취소") { _, _ -> onCancel() }
+                .setOnCancelListener { onCancel() }
+                .show()
+            return
+        }
+        val locked = OwnerPin.lockedSeconds(this)
+        if (locked > 0) { toast("PIN을 여러 번 틀렸어요. ${locked}초 뒤에 다시 시도해 주세요"); onCancel(); return }
+        val f = field("PIN 4자리")
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(24), dp(8), dp(24), 0); addView(f) }
+        android.app.AlertDialog.Builder(this).setTitle("사장님 PIN 입력")
+            .setView(box)
+            .setPositiveButton("확인") { _, _ ->
+                if (OwnerPin.verify(this, f.text.toString())) { pinUnlockedUntil = System.currentTimeMillis() + 5 * 60_000L; onOk() }
+                else { toast("PIN이 맞지 않아요"); onCancel() }
+            }
+            .setNegativeButton("취소") { _, _ -> onCancel() }
+            .setOnCancelListener { onCancel() }
+            .show()
     }
 
     /** 앱을 열 때 새 버전이 있으면 한 번 물어봄 (같은 버전은 하루 한 번만) */

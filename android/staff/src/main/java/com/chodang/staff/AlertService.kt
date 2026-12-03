@@ -58,9 +58,12 @@ class AlertService : Service() {
         }
         fun stop(ctx: Context) { ctx.stopService(Intent(ctx, AlertService::class.java)) }
 
-        fun baseUrl(prefs: Prefs): String = prefs.activeBase.ifEmpty {
-            if (prefs.host.isNotEmpty()) "http://${prefs.host}:$PORT"
-            else if (prefs.extHost.isNotBlank() && prefs.extPort > 0) "http://${prefs.extHost.trim()}:${prefs.extPort}"
+        fun baseUrl(prefs: Prefs): String {
+            val ab = prefs.activeBase
+            // 외부(LTE) 주소는 사장님 모드에서만 사용
+            if (ab.isNotEmpty() && (prefs.lteEnabled || prefs.extHost.isBlank() || !ab.contains(prefs.extHost.trim()))) return ab
+            return if (prefs.host.isNotEmpty()) "http://${prefs.host}:$PORT"
+            else if (prefs.lteEnabled && prefs.extHost.isNotBlank() && prefs.extPort > 0) "http://${prefs.extHost.trim()}:${prefs.extPort}"
             else ""
         }
     }
@@ -646,7 +649,7 @@ class AlertService : Service() {
                     base = "http://$host:$PORT"
                 }
             }
-            if (base == null && hasNetwork() && prefs.extHost.isNotBlank() && prefs.extPort > 0) {
+            if (base == null && hasNetwork() && prefs.lteEnabled && prefs.extHost.isNotBlank() && prefs.extPort > 0) {
                 val ext = "http://${prefs.extHost.trim()}:${prefs.extPort}"
                 if (aliveBase(ext)) { base = ext; viaLte = true }
             }
@@ -682,7 +685,9 @@ class AlertService : Service() {
                             val target = item.optString("target", "all")
                             val shouldPlay = when (prefs.role) {
                                 Prefs.ROLE_SERVER -> target == "server"
-                                Prefs.ROLE_OWNER -> target == "all" || target == "phones" || target == "owner"
+                                // 사장님 모드: 주방·직원 방송 + 서버(홀) 방송("n번 테이블 음식 나왔습니다" 등)도 함께 들음
+                                Prefs.ROLE_OWNER -> target == "owner" ||
+                                    ((target == "all" || target == "phones" || target == "server") && prefs.ownerHears(item.optString("kind", "")))
                                 else -> target == "all" || target == "phones"
                             }
                             if (!shouldPlay) continue
@@ -862,8 +867,26 @@ class Prefs(ctx: Context) {
     var ttsMode: String get() = p.getString("ttsMode", "auto") ?: "auto"; set(v) = p.edit().putString("ttsMode", v).apply()
     /** 고급 AI 보이스 프리셋: "F3" / "F1" / "F4" / "F5" */
     var ttsVoicePreset: String get() = p.getString("ttsVoicePreset", "F3") ?: "F3"; set(v) = p.edit().putString("ttsVoicePreset", v).apply()
+    /** 사장님 모드에서 듣고 싶은 방송 종류 (기본 전부). 키: order·rice·ready·auto·tabletfail·cast */
+    var ownerKinds: Set<String>
+        get() = p.getStringSet("ownerKinds", null)?.toSet() ?: KIND_ALL.keys
+        set(v) = p.edit().putStringSet("ownerKinds", v).apply()
+    /** 사장님 모드에서 이 종류의 방송을 들을지 (종류 표시가 없는 방송은 항상 들음) */
+    fun ownerHears(kind: String): Boolean = kind.isEmpty() || kind !in KIND_ALL || kind in ownerKinds
+    /** LTE(외부 주소) 접속은 사장님 모드에서만 */
+    val lteEnabled: Boolean get() = role == ROLE_OWNER
     /** 이 기기의 용도: "staff"(직원 앱) / "kds"(주방 화면) / "menu"(손님 메뉴판) */
     var deviceMode: String get() = p.getString("deviceMode", "staff") ?: "staff"; set(v) = p.edit().putString("deviceMode", v).apply()
     /** 알림음 스타일: "luxury" (고급 벨) / "xylophone" (기존 실로폰) / "off" (끔) */
     var chimeStyle: String get() = p.getString("chimeStyle", "luxury") ?: "luxury"; set(v) = p.edit().putString("chimeStyle", v).apply()
 }
+
+/** 사장님 모드에서 고를 수 있는 방송 종류 (키 → 화면 이름·설명) */
+val KIND_ALL: LinkedHashMap<String, Pair<String, String>> = linkedMapOf(
+    "order" to ("주문 알림" to "신규·추가·취소·이동·메뉴 변경, 제육 총 n개"),
+    "rice" to ("밥·국 알림" to "밥 지으세요 등"),
+    "ready" to ("음식 나왔습니다" to "조리완료 후 홀 호출"),
+    "auto" to ("포스 자동입력 결과" to "\"3번 주문 완료\", \"자동 주문 실패\""),
+    "tabletfail" to ("태블릿주문확인오류" to "태블릿메뉴판 주문 동기화 실패"),
+    "cast" to ("직원 방송·워키토키" to "직접 방송, 음성 메모"),
+)

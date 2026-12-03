@@ -346,7 +346,7 @@ class KdsServer(
                 } else {
                     lastCallOwnerAt = now
                     Diag.add("주방 → 사장님 호출")
-                    announcer.say("주방에서 사장님을 호출했습니다. 빨리 내려오세요.", mini = false, phones = true, target = "owner")
+                    announcer.say("주방에서 사장님을 호출했습니다. 빨리 내려오세요.", mini = false, phones = true, target = "owner", kind = "owner")
                     thread(name = "call-owner", isDaemon = true) {
                         runCatching {
                             val conn = (URL("http://192.168.0.45/api/webhook/chodang_call_owner").openConnection() as HttpURLConnection).apply {
@@ -366,7 +366,7 @@ class KdsServer(
                     Diag.add("주방 조리완료: $id${if (table != null) " ($table)" else ""}")
                     if (table != null) {
                         val msg = formatTableReadyMsg(table)
-                        announcer.say(msg, mini = false, phones = true, target = "server")
+                        announcer.say(msg, mini = false, phones = true, target = "server", kind = "ready")
                     }
                     onChange()
                 }
@@ -408,7 +408,7 @@ class KdsServer(
                                     "$tblPrefix, $doneTxt 나왔습니다."
                                 }
                             }
-                            announcer.say(serverMsg, mini = false, phones = true, target = "server")
+                            announcer.say(serverMsg, mini = false, phones = true, target = "server", kind = "ready")
                             onChange()
                         } else {
                             Diag.add("음성 조리완료 실패($table): ${r.error}")
@@ -496,11 +496,11 @@ class KdsServer(
                 val to = q("to") ?: "both"   // both / mini / phones / owner / server
                 if (t.isNotEmpty()) {
                     when (to) {
-                        "owner" -> announcer.say(t, mini = false, phones = true, target = "owner")
-                        "server" -> announcer.say(t, mini = false, phones = true, target = "server")
-                        "phones" -> announcer.say(t, mini = false, phones = true, target = "phones")
+                        "owner" -> announcer.say(t, mini = false, phones = true, target = "owner", kind = "owner")
+                        "server" -> announcer.say(t, mini = false, phones = true, target = "server", kind = "cast")
+                        "phones" -> announcer.say(t, mini = false, phones = true, target = "phones", kind = "cast")
                         "mini" -> announcer.say(t, mini = true, phones = false, target = "mini")
-                        else -> announcer.say(t, mini = true, phones = true, target = "all")
+                        else -> announcer.say(t, mini = true, phones = true, target = "all", kind = "cast")
                     }
                 }
                 send(sock, 200, "application/json", "{\"ok\":${t.isNotEmpty()}}".toByteArray())

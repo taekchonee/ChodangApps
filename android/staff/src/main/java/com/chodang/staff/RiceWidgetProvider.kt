@@ -118,7 +118,7 @@ class RiceWidgetProvider : AppWidgetProvider() {
         if (prefs.activeBase.isNotEmpty()) candidates += prefs.activeBase
         val prefix = wifiPrefix(ctx)
         if (prefix != null && prefs.host.startsWith("$prefix.")) candidates += "http://${prefs.host}:${AlertService.PORT}"
-        if (prefs.extHost.isNotBlank() && prefs.extPort > 0) candidates += "http://${prefs.extHost.trim()}:${prefs.extPort}"
+        if (prefs.lteEnabled && prefs.extHost.isNotBlank() && prefs.extPort > 0) candidates += "http://${prefs.extHost.trim()}:${prefs.extPort}"
 
         var raw: String? = null
         var activeBase: String? = null

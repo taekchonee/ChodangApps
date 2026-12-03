@@ -243,7 +243,7 @@ class VoiceOrderRunner(
                     head.onResult.invoke(false, "포스기가 5분 넘게 바빠서 자동 입력을 못 했습니다.")
                 } else {
                     val msg = "${head.spokenTable()} 음성 주문이 5분 이상 대기하여 취소되었습니다."
-                    announcer.say(msg, mini = false, phones = true, target = "server")
+                    announcer.say(msg, mini = false, phones = true, target = "server", kind = "auto")
                 }
                 onVisualChange()
                 return
@@ -471,7 +471,7 @@ class VoiceOrderRunner(
         lastResultText = "성공: ${order.spokenTable()}"
         Diag.add("자동주문 입력 성공: ${order.spokenTable()} (" + order.items.joinToString(", ") { "${it.name} ${it.qty}" } + ")")
         if (order.onResult != null) order.onResult.invoke(true, "")
-        else announcer.say("${order.shortTable()} 주문 완료.", mini = false, phones = true, target = "server")
+        else announcer.say("${order.shortTable()} 주문 완료.", mini = false, phones = true, target = "server", kind = "auto")
         active = null
         step = Step.IDLE
         pendingTaps.clear()
@@ -486,7 +486,7 @@ class VoiceOrderRunner(
         lastResultText = "실패(${order.spokenTable()}): $reason"
         Diag.add("자동주문 실패(${order.spokenTable()}): $reason")
         if (order.onResult != null) order.onResult.invoke(false, reason)
-        else announcer.say("${order.spokenTable()} 자동 주문 실패. $reason", mini = false, phones = true, target = "server")
+        else announcer.say("${order.spokenTable()} 자동 주문 실패. $reason", mini = false, phones = true, target = "server", kind = "auto")
         active = null
         step = Step.IDLE
         pendingTaps.clear()

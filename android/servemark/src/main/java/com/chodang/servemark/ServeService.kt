@@ -107,7 +107,7 @@ class ServeService : AccessibilityService() {
         kitchen.announceMenuPart = { announcer.event(it, isMenuShort = true) }
         kitchen.announceMenu = { marks.announceMenu }
         kitchen.menuShort = { name -> RemoteConfig.menuShort(name, customShorts()) }
-        soup = Soup(this).also { it.announce = { t -> announcer.event(t) } }
+        soup = Soup(this).also { it.announce = { t -> announcer.event(t, kind = "rice") } }
         busy = BusyMonitor()
         voiceOrder = VoiceOrderRunner(
             service = this,

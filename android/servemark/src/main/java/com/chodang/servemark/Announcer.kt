@@ -23,7 +23,7 @@ class Announcer(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("announce", Context.MODE_PRIVATE)
     private val main = Handler(Looper.getMainLooper())
     private val net = Executors.newSingleThreadExecutor()
-    private val pending = LinkedHashMap<String, MutableList<Pair<String, Boolean>>>()
+    private val pending = LinkedHashMap<String, MutableList<Pair<String, Boolean>>>()   // 방송 종류(kind) → 모은 문구
 
     var enabled: Boolean
         get() = prefs.getBoolean("on", true)
@@ -33,20 +33,20 @@ class Announcer(context: Context) {
         set(v) { prefs.edit().putString("url", v).apply() }
 
     /** 이벤트 문구를 잠깐 모아 한 문장으로 (같은 문구가 겹치면 한 번만): "신규주문, 제육 2개 추가" */
-    fun event(part: String, isMenuShort: Boolean = false) = main.post {
-        val list = pending.getOrPut("") { mutableListOf() }
-        if (list.isEmpty()) main.postDelayed({ flush() }, MERGE_MS)
+    fun event(part: String, isMenuShort: Boolean = false, kind: String = "order") = main.post {
+        val list = pending.getOrPut(kind) { mutableListOf() }
+        if (list.isEmpty()) main.postDelayed({ flush(kind) }, MERGE_MS)
         if (list.none { it.first == part && it.second == isMenuShort }) list += (part to isMenuShort)
     }
 
-    private fun flush() {
-        val parts = pending.remove("") ?: return
+    private fun flush(kind: String) {
+        val parts = pending.remove(kind) ?: return
         if (parts.isEmpty()) return
         val baseText = parts.filter { !it.second }.map { it.first }.joinToString(", ")
         val fullText = parts.map { it.first }.joinToString(", ")
         val primary = baseText.ifEmpty { fullText }
         val withMenu = if (fullText != primary) fullText else ""
-        if (primary.isNotEmpty()) say(primary, textWithMenu = withMenu)
+        if (primary.isNotEmpty()) say(primary, textWithMenu = withMenu, kind = kind)
     }
 
     // ---------------- 직원 폰 (매장 와이파이로 문장만 받아 폰 자체 음성으로 읽음) ----------------
@@ -56,7 +56,9 @@ class Announcer(context: Context) {
         val text: String,
         val target: String = "all",
         val textWithMenu: String = "",
-        val audioId: String = ""
+        val audioId: String = "",
+        /** 방송 종류: order(주문)·rice(밥국)·ready(음식 나왔습니다)·auto(포스 자동입력)·tabletfail(태블릿주문 확인오류)·cast(직원 방송·워키토키). 비어 있으면 항상 재생 */
+        val kind: String = ""
     )
     private val lock = Object()
     private var seq = 0L
@@ -80,6 +82,7 @@ class Announcer(context: Context) {
             val obj = JSONObject().put("seq", it.seq).put("text", it.text).put("target", it.target)
             if (it.textWithMenu.isNotEmpty()) obj.put("textWithMenu", it.textWithMenu)
             if (it.audioId.isNotEmpty()) obj.put("audioId", it.audioId)
+            if (it.kind.isNotEmpty()) obj.put("kind", it.kind)
             items.put(obj)
         }
         JSONObject().put("seq", seq).put("items", items)
@@ -92,7 +95,7 @@ class Announcer(context: Context) {
     }
 
     /** 문장 그대로 방송: phones=직원 폰, mini=홈미니(KDS 태블릿 BT + HA 웹훅), target=all|mini|phones|owner|server */
-    fun say(text: String, mini: Boolean = true, phones: Boolean = true, target: String = "all", textWithMenu: String = "") {
+    fun say(text: String, mini: Boolean = true, phones: Boolean = true, target: String = "all", textWithMenu: String = "", kind: String = "") {
         val effectiveTarget = when {
             target == "owner" -> "owner"
             target == "server" -> "server"
@@ -103,7 +106,7 @@ class Announcer(context: Context) {
         }
         if (phones || mini) synchronized(lock) {
             seq++
-            log.addLast(LogEntry(seq, text, effectiveTarget, textWithMenu))
+            log.addLast(LogEntry(seq, text, effectiveTarget, textWithMenu, kind = kind))
             while (log.size > 50) log.removeFirst()
             lock.notifyAll()
         }
@@ -138,14 +141,14 @@ class Announcer(context: Context) {
     }
 
     /** 생음성 워키토키 클립 브로드캐스트 (TTS 생성 없이 WAV 직전송) */
-    fun sayAudio(audioId: String, label: String, target: String) {
+    fun sayAudio(audioId: String, label: String, target: String, kind: String = "cast") {
         val effectiveTarget = when (target) {
             "server", "owner", "phones" -> target
             else -> "phones"
         }
         synchronized(lock) {
             seq++
-            log.addLast(LogEntry(seq, label, effectiveTarget, "", audioId))
+            log.addLast(LogEntry(seq, label, effectiveTarget, "", audioId, kind))
             while (log.size > 50) log.removeFirst()
             lock.notifyAll()
         }
