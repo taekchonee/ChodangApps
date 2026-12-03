@@ -31,7 +31,7 @@ class PinStore(context: Context) {
 
     /** PIN 이 아직 없으면 누구나 처음 한 번 정할 수 있고, 있으면 현재 PIN 을 맞혀야 바꿀 수 있다. */
     @Synchronized fun set(newPin: String, oldPin: String): String? {
-        if (!Regex("\d{4}").matches(newPin)) return "PIN은 숫자 4자리여야 해요"
+        if (newPin.length != 4 || !newPin.all { it in '0'..'9' }) return "PIN은 숫자 4자리여야 해요"
         if (isSet()) {
             if (lockedSeconds() > 0) return "PIN을 여러 번 틀렸어요. 잠시 뒤에 다시 시도해 주세요"
             if (!verify(oldPin)) return "현재 PIN이 맞지 않아요"
