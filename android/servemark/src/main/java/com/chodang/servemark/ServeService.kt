@@ -370,6 +370,7 @@ class ServeService : AccessibilityService() {
         // 테이블 화면이 확실할 때만(5개 이상 보일 때) 결제 완료·새 주문·추가 주문을 판단합니다.
         if (visibleTables.size >= 5) {
             updateQueue()
+            updateFloorLayout()
         }
         updateMemoViews()
         updatePrepaidViews()
@@ -790,6 +791,66 @@ class ServeService : AccessibilityService() {
             PixelFormat.TRANSLUCENT,
         ).apply { gravity = Gravity.TOP or Gravity.START; x = r.left; y = r.top }
         if (b.parent == null) wm.addView(b, lp) else wm.updateViewLayout(b, lp)
+    }
+
+    // ---- 바깥 프로그램(CCTV 등)에 주는 매장 배치·상태: 화면 영상 대신 글자 데이터 ----
+    @Volatile private var floorLayout: org.json.JSONArray? = null
+
+    private fun roundN(v: Float): Double = Math.round(v * 10000f) / 10000.0
+
+    /** 테이블 칸의 상대 위치(0~1). 보이는 칸들을 감싸는 영역 기준이라 화면 크기와 무관. */
+    private fun updateFloorLayout() {
+        if (visibleTables.isEmpty()) return
+        val minX = visibleTables.minOf { it.bounds.left }.toFloat()
+        val minY = visibleTables.minOf { it.bounds.top }.toFloat()
+        val w = (visibleTables.maxOf { it.bounds.right }.toFloat() - minX).coerceAtLeast(1f)
+        val h = (visibleTables.maxOf { it.bounds.bottom }.toFloat() - minY).coerceAtLeast(1f)
+        val arr = org.json.JSONArray()
+        visibleTables.sortedWith(compareBy({ it.bounds.top }, { it.bounds.left })).forEach { t ->
+            arr.put(org.json.JSONObject().put("label", t.label)
+                .put("x", roundN((t.bounds.left - minX) / w)).put("y", roundN((t.bounds.top - minY) / h))
+                .put("w", roundN(t.bounds.width() / w)).put("h", roundN(t.bounds.height() / h)))
+        }
+        val old = floorLayout
+        if (old == null || old.toString() != arr.toString()) {
+            floorLayout = arr
+            runCatching { java.io.File(filesDir, "floor_layout.json").writeText(arr.toString()) }
+        }
+    }
+
+    private fun layoutArray(): org.json.JSONArray {
+        floorLayout?.let { return it }
+        val loaded = runCatching { org.json.JSONArray(java.io.File(filesDir, "floor_layout.json").readText()) }.getOrNull()
+            ?: org.json.JSONArray()
+        floorLayout = loaded
+        return loaded
+    }
+
+    /** 배치 한 번 (칸 이름과 상대 위치) */
+    fun floorLayoutJson(): String = org.json.JSONObject().put("tables", layoutArray()).toString()
+
+    /** 칸마다 지금 상태: 손님·금액·서빙완료·선결제·조리 대기·서빙 순번·요청사항 */
+    fun floorStateJson(): String {
+        val live = targetVisible && !overlayStale && visibleTables.size >= 5
+        val byLabel = visibleTables.associateBy { it.label }
+        val memoTables = tablet?.memos()?.map { it.table }?.toSet() ?: emptySet()
+        val arr = org.json.JSONArray()
+        val lay = layoutArray()
+        for (i in 0 until lay.length()) {
+            val label = lay.getJSONObject(i).getString("label")
+            val t = byLabel[label]
+            val occ = t?.occupied == true
+            val qIdx = queue.indexOf(label)
+            arr.put(org.json.JSONObject().put("label", label)
+                .put("occupied", occ)
+                .put("amount", if (occ && t != null) amountOf(t) else 0L)
+                .put("served", marks.has(label))
+                .put("prepaid", marks.isPrepaid(label))
+                .put("cooking", kitchen.hasUncooked(label))
+                .put("nextNo", if (qIdx >= 0) qIdx + 1 else 0)
+                .put("memo", label in memoTables))
+        }
+        return org.json.JSONObject().put("live", live).put("at", System.currentTimeMillis()).put("tables", arr).toString()
     }
 
     private fun hideSaleButton() {

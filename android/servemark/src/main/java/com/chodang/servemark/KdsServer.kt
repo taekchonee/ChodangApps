@@ -298,6 +298,10 @@ class KdsServer(
                 RemoteConfig.refreshIfDue()
                 send(sock, 200, "text/html; charset=utf-8", RemoteConfig.staffHtml())
             }
+            method == "GET" && path == "/api/floor/layout" ->
+                send(sock, 200, "application/json; charset=utf-8", (ServeService.instance?.floorLayoutJson() ?: "{\"tables\":[]}").toByteArray())
+            method == "GET" && path == "/api/floor/state" ->
+                send(sock, 200, "application/json; charset=utf-8", (ServeService.instance?.floorStateJson() ?: "{\"live\":false,\"tables\":[]}").toByteArray())
             method == "GET" && path == "/api/state" ->
                 send(sock, 200, "application/json; charset=utf-8", stateJson().toByteArray())
             method == "GET" && path == "/api/recipes" ->
