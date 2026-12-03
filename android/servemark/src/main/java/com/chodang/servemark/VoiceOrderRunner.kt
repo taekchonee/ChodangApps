@@ -74,7 +74,7 @@ class VoiceOrderRunner(
         }
     }
 
-    private enum class Step { IDLE, CHECKOUT_CARD, OPENING_TABLE, TAPPING_ITEMS, SUBMITTING, WAITING_CLOSE }
+    private enum class Step { IDLE, CHECKOUT_CARD, CHECKOUT_VERIFY, OPENING_TABLE, TAPPING_ITEMS, SUBMITTING, WAITING_CLOSE }
 
     private val main = Handler(Looper.getMainLooper())
     private val queue = ArrayDeque<Order>()
@@ -265,14 +265,31 @@ class VoiceOrderRunner(
                     if (card != null) {
                         if (!clickNode(card)) { failOrder(order, "카드(간편결제) 버튼 터치에 실패했습니다."); return }
                         Diag.add("음성 계산: ${order.spokenTable()} 카드(간편결제) 클릭")
-                        lastResultText = "계산 진행: ${order.spokenTable()}"
-                        active = null; step = Step.IDLE; pendingTaps.clear()
-                        main.postDelayed({ isExecuting = false; onVisualChange() }, 1_500L)
+                        step = Step.CHECKOUT_VERIFY
+                        stepStartedAt = now
                         return
                     }
                 }
                 if (now - stepStartedAt > 5_000L) {
                     failOrder(order, "카드(간편결제) 버튼을 찾지 못했습니다.")
+                }
+            }
+            Step.CHECKOUT_VERIFY -> {
+                val root = service.rootInActiveWindow
+                val blocked = root?.findAccessibilityNodeInfosByText("결제를 진행할 수 없")?.firstOrNull { it.isVisibleToUser }
+                if (blocked != null) {
+                    // 주문이 없는 테이블 등: 경고창 '확인' 누르고 주문 화면도 닫는다
+                    val ok = root.findAccessibilityNodeInfosByText("확인").firstOrNull { it.isVisibleToUser && (it.isClickable || it.parent?.isClickable == true) }
+                    if (ok != null) clickNode(ok)
+                    main.postDelayed({ closeEasySaleSilently() }, 600L)
+                    failOrder(order, "${order.spokenTable()}은 지금 결제할 수 없는 상태입니다.")
+                    return
+                }
+                val reading = root?.findAccessibilityNodeInfosByText("카드를 읽")?.any { it.isVisibleToUser } == true
+                if (reading || now - stepStartedAt > 2_500L) {
+                    lastResultText = "계산 진행: ${order.spokenTable()}"
+                    active = null; step = Step.IDLE; pendingTaps.clear()
+                    main.postDelayed({ isExecuting = false; onVisualChange() }, 1_500L)
                 }
             }
             Step.OPENING_TABLE -> {
