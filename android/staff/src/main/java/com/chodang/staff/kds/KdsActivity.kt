@@ -21,6 +21,7 @@ import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
 import android.webkit.JavascriptInterface
+import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -175,6 +176,8 @@ class KdsActivity : Activity() {
             settings.allowUniversalAccessFromFileURLs = false
             settings.userAgentString = settings.userAgentString + " ChodangKDS"
             addJavascriptInterface(KdsBtBridge(), "KdsBt")
+            // confirm() 창을 띄우려면 WebChromeClient 가 필요함 (없으면 '사장님 호출' 확인창이 조용히 취소됨)
+            webChromeClient = WebChromeClient()
             webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                     val uri = request?.url ?: return true
