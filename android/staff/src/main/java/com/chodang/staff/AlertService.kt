@@ -52,7 +52,7 @@ class AlertService : Service() {
         @Volatile var instance: AlertService? = null; private set
 
         fun start(ctx: Context) {
-            if (Prefs(ctx).deviceMode != "staff") return   // KDS·메뉴판 모드 기기에서는 직원용 알림 서비스를 켜지 않음
+            if (Prefs(ctx).deviceMode == "menu") return   // 손님 메뉴판 기기에서는 직원용 알림 서비스를 켜지 않음 (KDS·직원 기기는 켬)
             val i = Intent(ctx, AlertService::class.java)
             if (Build.VERSION.SDK_INT >= 26) ctx.startForegroundService(i) else ctx.startService(i)
         }

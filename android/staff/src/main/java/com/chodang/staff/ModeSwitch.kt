@@ -7,7 +7,8 @@ import android.content.Intent
 /**
  * 한 앱을 기기별로 '직원 / KDS / 메뉴판' 모드로 쓰기 위한 전환 도우미.
  * - 모드는 기기에 저장되고, 앱을 켤 때 LauncherActivity 가 그 모드 화면으로 보냄
- * - 직원이 아닌 모드에서는 직원용 알림 서비스·부팅 자동 시작을 하지 않음
+ * - 메뉴판(손님용) 모드에서는 직원용 알림 서비스·부팅 자동 시작을 하지 않음
+ * - KDS 모드는 직원 모드와 같은 알림을 받음
  */
 object ModeSwitch {
     const val STAFF = "staff"
@@ -22,7 +23,8 @@ object ModeSwitch {
     fun switchTo(act: Activity, mode: String) {
         runCatching { act.stopLockTask() }
         Prefs(act).deviceMode = mode
-        if (mode != STAFF) runCatching { AlertService.stop(act.applicationContext) }
+        if (mode == MENU) runCatching { AlertService.stop(act.applicationContext) }
+        else if (Prefs(act).on) runCatching { AlertService.start(act.applicationContext) }
         act.startActivity(Intent(act, LauncherActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
         act.finish()
     }

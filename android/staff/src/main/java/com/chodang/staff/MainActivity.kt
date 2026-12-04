@@ -1725,7 +1725,7 @@ class MainActivity : Activity() {
     private fun confirmModeSwitch(mode: String) {
         android.app.AlertDialog.Builder(this)
             .setTitle("${ModeSwitch.label(mode)} 모드로 바꿀까요?")
-            .setMessage("이 기기는 앞으로 앱을 켜면 ${ModeSwitch.label(mode)} 화면만 나옵니다. 직원 알림은 이 기기에서 꺼집니다.\n직원 모드로 돌아오는 방법: ${if (mode == ModeSwitch.KDS) "화면 왼쪽 아래의 '직원 모드로' 버튼" else "직원용 화면의 ⚙ 설정 안 '직원 앱으로 전환'"}")
+            .setMessage("이 기기는 앞으로 앱을 켜면 ${ModeSwitch.label(mode)} 화면만 나옵니다. ${if (mode == ModeSwitch.MENU) "직원 알림은 이 기기에서 꺼집니다." else "직원과 같은 알림을 계속 받습니다."}\n직원 모드로 돌아오는 방법: ${if (mode == ModeSwitch.KDS) "화면 왼쪽 아래의 '직원 모드로' 버튼" else "직원용 화면의 ⚙ 설정 안 '직원 앱으로 전환'"}")
             .setPositiveButton("바꾸기") { _, _ -> ModeSwitch.switchTo(this, mode) }
             .setNegativeButton("취소", null)
             .show()
@@ -1759,7 +1759,7 @@ class MainActivity : Activity() {
 /** 폰을 켜거나 앱이 업데이트되면 다시 시작 */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(c: Context, i: Intent) {
-        if (Prefs(c).deviceMode != "staff") return   // KDS·메뉴판 모드 기기는 직원용 자동 시작을 하지 않음
+        if (Prefs(c).deviceMode == "menu") return   // 손님 메뉴판 기기는 직원용 자동 시작을 하지 않음 (KDS·직원 기기는 시작)
         if (Prefs(c).on) runCatching { AlertService.start(c) }
         runCatching { BaljuDailyAlarm.schedule(c) }
         runCatching { BaljuScheduledSend.arm(c) }
