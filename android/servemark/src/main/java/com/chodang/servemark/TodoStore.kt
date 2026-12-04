@@ -104,6 +104,111 @@ class TodoStore(context: Context) {
         return listJson(now)
     }
 
+    // ---------------- 예약·반복 할 일 ----------------
+    // schedules: [{id,text,kind:"once"|"weekly",date:"yyyy-MM-dd",time:"HH:mm",days:[1..7(일=1)],lastFired:"yyyy-MM-dd"}]
+
+    private fun loadSchedules(): MutableList<JSONObject> {
+        val arr = runCatching { JSONArray(prefs.getString("schedules", "[]") ?: "[]") }.getOrNull() ?: return mutableListOf()
+        val out = mutableListOf<JSONObject>()
+        for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { out += it }
+        return out
+    }
+
+    private fun saveSchedules(list: List<JSONObject>) {
+        val arr = JSONArray()
+        list.forEach { arr.put(it) }
+        prefs.edit().putString("schedules", arr.toString()).apply()
+    }
+
+    private fun ymd(c: Calendar) = "%04d-%02d-%02d".format(c.get(Calendar.YEAR), c.get(Calendar.MONTH) + 1, c.get(Calendar.DAY_OF_MONTH))
+
+    @Synchronized
+    fun scheduleListJson(): String {
+        val arr = JSONArray()
+        loadSchedules().forEach { arr.put(it) }
+        return JSONObject().put("ok", true).put("schedules", arr).toString()
+    }
+
+    /** kind: "once"(date+time) | "weekly"(days+time) */
+    @Synchronized
+    fun addSchedule(text: String, kind: String, date: String, time: String, days: List<Int>): String {
+        val clean = text.trim().take(80)
+        val timeOk = Regex("""\d{2}:\d{2}""").matches(time)
+        val dateOk = Regex("""\d{4}-\d{2}-\d{2}""").matches(date)
+        val dayList = days.filter { it in 1..7 }.distinct().sorted()
+        val valid = clean.isNotEmpty() && timeOk &&
+            ((kind == "once" && dateOk) || (kind == "weekly" && dayList.isNotEmpty()))
+        if (!valid) return JSONObject().put("ok", false).toString()
+        val list = loadSchedules()
+        // 반복은 '오늘 이미 지난 시각'이면 오늘은 건너뛰고 다음 해당 요일부터 올린다
+        val nowC = Calendar.getInstance()
+        val tp = time.split(":")
+        val passedToday = nowC.get(Calendar.HOUR_OF_DAY) * 60 + nowC.get(Calendar.MINUTE) >= (tp[0].toInt() * 60 + tp[1].toInt())
+        list.add(
+            JSONObject().put("id", System.nanoTime().toString(36)).put("text", clean).put("kind", kind)
+                .put("date", if (kind == "once") date else "").put("time", time)
+                .put("days", JSONArray(dayList))
+                .put("lastFired", if (kind == "weekly" && passedToday) ymd(nowC) else "")
+        )
+        saveSchedules(list)
+        Diag.add("할 일 예약: $clean ($kind $date $time $dayList)")
+        return scheduleListJson()
+    }
+
+    @Synchronized
+    fun deleteSchedule(id: String): String {
+        val list = loadSchedules()
+        if (list.removeAll { it.optString("id") == id }) saveSchedules(list)
+        return scheduleListJson()
+    }
+
+    /** 때가 된 예약을 '오늘 할 일'로 올리고, 올라온 문구 목록을 돌려준다 (포스기가 30초마다 호출) */
+    @Synchronized
+    fun tickSchedules(now: Long = System.currentTimeMillis()): List<String> {
+        val sch = loadSchedules()
+        if (sch.isEmpty()) return emptyList()
+        val c = Calendar.getInstance().apply { timeInMillis = now }
+        val today = ymd(c)
+        val dow = c.get(Calendar.DAY_OF_WEEK)
+        val nowMin = c.get(Calendar.HOUR_OF_DAY) * 60 + c.get(Calendar.MINUTE)
+        val fired = mutableListOf<String>()
+        val todos = loadRaw()
+        pruneAndPromote(todos, now)
+        val iter = sch.iterator()
+        var changed = false
+        while (iter.hasNext()) {
+            val s = iter.next()
+            val t = s.optString("time", "09:00").split(":")
+            val min = (t.getOrNull(0)?.toIntOrNull() ?: 9) * 60 + (t.getOrNull(1)?.toIntOrNull() ?: 0)
+            val due: Boolean
+            if (s.optString("kind") == "once") {
+                val d = s.optString("date")
+                due = d < today || (d == today && nowMin >= min)
+            } else {
+                val ds = s.optJSONArray("days")
+                val has = (0 until (ds?.length() ?: 0)).any { ds!!.optInt(it) == dow }
+                due = has && nowMin >= min && s.optString("lastFired") != today
+            }
+            if (!due) continue
+            val text = s.optString("text")
+            todos.add(
+                0,
+                JSONObject().put("id", System.nanoTime().toString(36)).put("text", text).put("status", "today")
+                    .put("createdAt", now).put("updatedAt", now).put("tomorrowUntil", 0L)
+                    .put("repeat", s.optString("kind") == "weekly")
+            )
+            fired += text
+            changed = true
+            if (s.optString("kind") == "once") iter.remove() else s.put("lastFired", today)
+        }
+        if (changed) {
+            saveRaw(todos)
+            saveSchedules(sch)
+            Diag.add("예약 할 일 올림: ${fired.joinToString()}")
+        }
+        return fired
+    }
+
     @Synchronized
     fun setState(id: String, status: String, now: Long = System.currentTimeMillis()): String {
         if (status !in VALID_STATUS) return listJson(now)

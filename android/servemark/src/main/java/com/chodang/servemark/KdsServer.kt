@@ -297,6 +297,17 @@ class KdsServer(
     fun start() {
         if (server != null) return
         val pool = createHttpPool().also { httpPool = it }
+        // 예약·반복 할 일: 30초마다 확인해서 때가 되면 '오늘 할 일'로 올리고 음성 알림
+        thread(name = "todo-scheduler", isDaemon = true) {
+            while (true) {
+                runCatching {
+                    todos.tickSchedules().forEach { t ->
+                        announcer.say("새 할 일, ${t.take(80)}", mini = false, phones = true, target = "phones", kind = "todo")
+                    }
+                }
+                try { Thread.sleep(30_000L) } catch (_: InterruptedException) { break }
+            }
+        }
         thread(name = "kds-server", isDaemon = true) {
             var attempt = 0
             while (server == null && attempt < 5) {
@@ -688,6 +699,15 @@ class KdsServer(
                 }
                 send(sock, 200, "application/json; charset=utf-8", json.toByteArray())
             }
+            method == "GET" && path == "/api/todos/schedules" ->
+                send(sock, 200, "application/json; charset=utf-8", todos.scheduleListJson().toByteArray())
+            method == "POST" && path == "/api/todos/schedule" -> {
+                val days = q("days").orEmpty().split(",").mapNotNull { it.trim().toIntOrNull() }
+                val json = todos.addSchedule(q("text").orEmpty(), q("kind").orEmpty(), q("date").orEmpty(), q("time").orEmpty(), days)
+                send(sock, 200, "application/json; charset=utf-8", json.toByteArray())
+            }
+            method == "POST" && path == "/api/todos/schedule/delete" ->
+                send(sock, 200, "application/json; charset=utf-8", todos.deleteSchedule(q("id").orEmpty()).toByteArray())
             method == "POST" && path == "/api/todos/state" -> {
                 val id = q("id").orEmpty()
                 val st = q("status").orEmpty()

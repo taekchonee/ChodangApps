@@ -1435,7 +1435,7 @@ input[type=range]{
       const st = it.status || 'today';
       const chip = document.createElement('button');
       chip.className = 'todo-chip ' + st;
-      chip.textContent = (prefix[st] || '[오늘] ') + (it.text || '');
+      chip.textContent = (prefix[st] || '[오늘] ') + (it.repeat ? '↻ ' : '') + (it.text || '');
       chip.onclick = () => openTodoActionSheet(it);
       flow.appendChild(chip);
     });
@@ -1452,6 +1452,7 @@ input[type=range]{
       box.querySelector('#tdAdd').onclick = async () => {
         const t = inp.value.trim();
         if (!t) return toast('내용을 입력해 주세요');
+        if (state.ownerMode) { openTodoWhenSheet(t); return; }
         close();
         try {
           const r = await apiFetch('/api/todos/add?text=' + encodeURIComponent(t), 'POST');
@@ -1461,6 +1462,115 @@ input[type=range]{
       };
     });
   };
+
+  /* 사장님 모드: 추가하기를 누르면 '언제 추가할까요?' (지금 / 날짜·시간 / 매주 반복) */
+  function openTodoWhenSheet(text) {
+    const pad = (n) => String(n).padStart(2, '0');
+    const d0 = new Date();
+    const today = `${d0.getFullYear()}-${pad(d0.getMonth() + 1)}-${pad(d0.getDate())}`;
+    const dayDefs = [['월', 2], ['화', 3], ['수', 4], ['목', 5], ['금', 6], ['토', 7], ['일', 1]];
+    openSheet('언제 추가할까요?', text, (box, close) => {
+      const picked = new Set();
+      let mode = '';
+      box.innerHTML = `
+        <div id="tw_modes">
+          <button class="btn btn-primary btn-full" id="tw_now" style="margin-bottom:8px">지금 바로 추가</button>
+          <button class="btn btn-secondary btn-full" id="tw_date" style="margin-bottom:8px">날짜·시간 지정</button>
+          <button class="btn btn-secondary btn-full" id="tw_week" style="margin-bottom:8px">매주 반복</button>
+          <button class="btn btn-outline btn-full" id="tw_list">예약된 할 일 보기</button>
+        </div>
+        <div id="tw_form" class="hidden">
+          <div id="tw_dateWrap"><label class="field-label">날짜</label><input class="field" type="date" id="tw_d" value="${today}" min="${today}"></div>
+          <div id="tw_dayWrap" class="hidden"><label class="field-label">요일 (여러 개 선택 가능)</label>
+            <div style="display:flex;gap:6px" id="tw_days"></div></div>
+          <label class="field-label">시각</label><input class="field" type="time" id="tw_t" value="09:00">
+          <div class="btn-row" style="margin-top:14px">
+            <button class="btn btn-outline" id="tw_back">뒤로</button>
+            <button class="btn btn-primary grow-15" id="tw_save">예약하기</button>
+          </div>
+        </div>`;
+      const $q = (s) => box.querySelector(s);
+      const dw = $q('#tw_days');
+      dayDefs.forEach(([lbl, v]) => {
+        const b = document.createElement('button');
+        b.className = 'btn btn-secondary';
+        b.style.cssText = 'flex:1;padding:10px 0;min-width:0';
+        b.textContent = lbl;
+        b.onclick = () => {
+          if (picked.has(v)) picked.delete(v); else picked.add(v);
+          b.className = 'btn ' + (picked.has(v) ? 'btn-primary' : 'btn-secondary');
+        };
+        dw.appendChild(b);
+      });
+      const showForm = (m) => {
+        mode = m;
+        $q('#tw_modes').classList.add('hidden');
+        $q('#tw_form').classList.remove('hidden');
+        $q('#tw_dateWrap').classList.toggle('hidden', m !== 'once');
+        $q('#tw_dayWrap').classList.toggle('hidden', m !== 'weekly');
+      };
+      $q('#tw_now').onclick = async () => {
+        close();
+        try {
+          const r = await apiFetch('/api/todos/add?text=' + encodeURIComponent(text), 'POST');
+          state.todosSig = '';
+          renderTodos(r.items || []);
+        } catch { toast('추가 실패'); }
+      };
+      $q('#tw_date').onclick = () => showForm('once');
+      $q('#tw_week').onclick = () => showForm('weekly');
+      $q('#tw_back').onclick = () => {
+        $q('#tw_form').classList.add('hidden');
+        $q('#tw_modes').classList.remove('hidden');
+      };
+      $q('#tw_list').onclick = () => openTodoScheduleList();
+      $q('#tw_save').onclick = async () => {
+        const time = $q('#tw_t').value;
+        if (!time) return toast('시각을 입력해 주세요');
+        let url = `/api/todos/schedule?text=${encodeURIComponent(text)}&kind=${mode}&time=${encodeURIComponent(time)}`;
+        if (mode === 'once') {
+          const d = $q('#tw_d').value;
+          if (!d) return toast('날짜를 입력해 주세요');
+          url += '&date=' + d;
+        } else {
+          if (!picked.size) return toast('요일을 하나 이상 골라 주세요');
+          url += '&days=' + [...picked].join(',');
+        }
+        try {
+          const r = await apiFetch(url, 'POST');
+          if (r && r.ok === false) return toast('예약 실패');
+          close();
+          toast('예약했습니다');
+        } catch { toast('예약 실패'); }
+      };
+    });
+  }
+
+  async function openTodoScheduleList() {
+    let list = [];
+    try { list = (await apiFetch('/api/todos/schedules')).schedules || []; } catch { return toast('목록을 불러오지 못했습니다'); }
+    const dn = { 1: '일', 2: '월', 3: '화', 4: '수', 5: '목', 6: '금', 7: '토' };
+    openSheet('예약된 할 일', list.length ? '삭제하려면 휴지통을 누르세요' : '예약된 할 일이 없습니다', (box, close) => {
+      list.forEach((s) => {
+        const when = s.kind === 'weekly'
+          ? '매주 ' + (s.days || []).map((d) => dn[d]).join('·') + ' ' + s.time
+          : s.date + ' ' + s.time;
+        const row = document.createElement('div');
+        row.style.cssText = 'display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--border)';
+        row.innerHTML = `<div style="flex:1;min-width:0"><div style="font-weight:700;font-size:14px;word-break:keep-all">${esc(s.text)}</div>
+          <div style="font-size:12.5px;color:var(--text-3)">${esc(when)}</div></div>`;
+        const del = document.createElement('button');
+        del.className = 'btn btn-danger btn-sm';
+        del.textContent = '삭제';
+        del.onclick = async () => {
+          try { await apiFetch('/api/todos/schedule/delete?id=' + encodeURIComponent(s.id), 'POST'); close(); toast('삭제했습니다'); }
+          catch { toast('삭제 실패'); }
+        };
+        row.appendChild(del);
+        box.appendChild(row);
+      });
+    });
+  }
 
   function openTodoActionSheet(it) {
     if (!apiBase() && !isHttpOrigin) return toast('포스기와 연결된 뒤에 바꿀 수 있습니다');
