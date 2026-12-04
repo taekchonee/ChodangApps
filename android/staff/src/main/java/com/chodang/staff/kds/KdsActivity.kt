@@ -362,7 +362,7 @@ class KdsActivity : Activity() {
             addView(btBanner, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
                 Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(58) })
             addView(TextView(this@KdsActivity).apply {
-                text = "직원 모드로"
+                text = "주방 모드로"
                 setTextColor(textSecondary)
                 textSize = 13f
                 gravity = Gravity.CENTER
@@ -370,8 +370,8 @@ class KdsActivity : Activity() {
                 background = roundRect(Color.parseColor("#CC151B26"), 18, cardBorder, 1)
                 setOnClickListener {
                     android.app.AlertDialog.Builder(this@KdsActivity)
-                        .setTitle("직원 모드로 바꿀까요?")
-                        .setMessage("이 기기가 직원 앱 화면으로 돌아갑니다.")
+                        .setTitle("주방 모드로 바꿀까요?")
+                        .setMessage("이 기기가 주방 모드 화면으로 돌아갑니다.")
                         .setPositiveButton("바꾸기") { _, _ -> ModeSwitch.toStaff(this@KdsActivity) }
                         .setNegativeButton("취소", null)
                         .show()

@@ -883,9 +883,9 @@ class MainActivity : Activity() {
             AlertService.instance?.syncRoleAndVoice()
             refresh()
             val label = when (nextRole) {
-                Prefs.ROLE_SERVER -> "서버 모드 (조리완료 알림 · 이어폰 음성 주문)"
+                Prefs.ROLE_SERVER -> "홀 모드 (조리완료 알림 · 이어폰 음성 주문)"
                 Prefs.ROLE_OWNER -> "사장님 모드 (발주 탭 · 사장님 알림 활성화)"
-                else -> "직원 모드 (주방 알림 수신)"
+                else -> "주방 모드 (주방 알림 수신)"
             }
             toast(label)
             if (prefs.isVoiceCmdActive && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
@@ -1478,13 +1478,13 @@ class MainActivity : Activity() {
                     badgeStroke = UiColors.PRIMARY_LIGHT
                 }
                 Prefs.ROLE_SERVER -> {
-                    badgeLabel = "서버 모드"
+                    badgeLabel = "홀 모드"
                     badgeTextColor = UiColors.LTE_TEXT
                     badgeBg = UiColors.LTE_SOFT_BG
                     badgeStroke = UiColors.LTE_DOT
                 }
                 else -> {
-                    badgeLabel = "직원 모드"
+                    badgeLabel = "주방 모드"
                     badgeTextColor = UiColors.TEXT_SECONDARY
                     badgeBg = UiColors.BG_SUBTLE
                     badgeStroke = Color.TRANSPARENT
@@ -1685,7 +1685,7 @@ class MainActivity : Activity() {
     private fun buildModeBar(): View {
         val bar = UiKit.SegmentedControl(
             ctx = this,
-            labels = listOf("직원", "서버", "KDS", "테이블오더", "사장님"),
+            labels = listOf("주방", "홀", "KDS", "테이블오더", "사장님"),
             initialIndex = modeIndexOf(prefs.role),
             heightDp = 44
         ) { idx ->
@@ -1738,7 +1738,7 @@ class MainActivity : Activity() {
     private fun confirmModeSwitch(mode: String) {
         android.app.AlertDialog.Builder(this)
             .setTitle("${ModeSwitch.label(mode)} 모드로 바꿀까요?")
-            .setMessage("이 기기는 앞으로 앱을 켜면 ${ModeSwitch.label(mode)} 화면만 나옵니다. ${if (mode == ModeSwitch.MENU) "직원 알림은 이 기기에서 꺼집니다." else "직원과 같은 알림을 계속 받습니다."}\n직원 모드로 돌아오는 방법: ${if (mode == ModeSwitch.KDS) "화면 왼쪽 아래의 '직원 모드로' 버튼" else "직원용 화면의 ⚙ 설정 안 '직원 앱으로 전환'"}")
+            .setMessage("이 기기는 앞으로 앱을 켜면 ${ModeSwitch.label(mode)} 화면만 나옵니다. ${if (mode == ModeSwitch.MENU) "직원 알림은 이 기기에서 꺼집니다." else "주방 모드와 같은 알림을 계속 받습니다."}\n주방 모드로 돌아오는 방법: ${if (mode == ModeSwitch.KDS) "화면 왼쪽 아래의 '주방 모드로' 버튼" else "메뉴판 화면의 ⚙ 설정 안 '주방 모드로 전환'"}")
             .setPositiveButton("바꾸기") { _, _ -> ModeSwitch.switchTo(this, mode) }
             .setNegativeButton("취소", null)
             .show()

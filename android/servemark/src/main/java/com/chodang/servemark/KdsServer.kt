@@ -681,7 +681,12 @@ class KdsServer(
                 send(sock, 200, "application/json; charset=utf-8", todos.listJson().toByteArray())
             method == "POST" && path == "/api/todos/add" -> {
                 val text = q("text")?.trim().orEmpty()
-                send(sock, 200, "application/json; charset=utf-8", todos.add(text).toByteArray())
+                val json = todos.add(text)
+                // 새 할 일이 올라오면 직원·사장님·KDS 폰에 음성으로 알림 (홈미니는 제외)
+                if (text.isNotEmpty()) {
+                    announcer.say("새 할 일, ${text.take(80)}", mini = false, phones = true, target = "phones", kind = "todo")
+                }
+                send(sock, 200, "application/json; charset=utf-8", json.toByteArray())
             }
             method == "POST" && path == "/api/todos/state" -> {
                 val id = q("id").orEmpty()

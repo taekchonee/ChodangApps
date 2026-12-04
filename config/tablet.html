@@ -506,7 +506,7 @@ function settingsHtml() {
     return `<button class="slot tap ${cls}" data-slot="${s.no}" ${s.taken && !mine ? 'disabled' : ''}>${s.no}호<small>${sub}</small></button>`;
   }).join('');
   const pin = (Shell && Shell.togglePin) ? `<button class="ghost tap" id="pinBtn" style="margin-top:.6rem">${(() => { try { return Shell.isPinned && Shell.isPinned() ? '화면 고정 풀기' : '화면 고정'; } catch (_) { return '화면 고정'; } })()}</button>` : '';
-  const exitMode = (Shell && Shell.exitMode) ? `<button class="ghost tap" id="exitModeBtn" style="margin-top:.6rem">직원 앱으로 전환</button>` : '';
+  const exitMode = (Shell && Shell.exitMode) ? `<button class="ghost tap" id="exitModeBtn" style="margin-top:.6rem">주방 모드로 전환</button>` : '';
   const cart = S.cart.length ? `<p style="font-size:.8rem;color:var(--muted)">담긴 메뉴 ${cartCount()}개가 남아 있어요 <button id="clearCart" style="text-decoration:underline;color:var(--red)">비우기</button></p>` : '';
   return `<div id="settingsBox"><h3>설정</h3><div class="sgrp"><p class="sec-title">이 태블릿 번호</p><div class="slots">${sl}</div></div>
     <button class="ghost tap" id="refreshBtn">메뉴판 업데이트</button>${pin}${exitMode}${cart}
