@@ -629,7 +629,7 @@ class KdsServer(
             }
             method == "GET" && path == "/api/tts" -> {
                 val text = q("text")?.trim().orEmpty().take(200)
-                val voice = q("voice")?.trim().orEmpty().ifEmpty { "F3" }.take(20)
+                val voice = q("voice")?.trim().orEmpty().ifEmpty { "F4" }.take(20)
                 val audio = if (text.isNotEmpty()) fetchOrCachedTts(voice, text) else null
                 if (audio != null) send(sock, 200, audio.contentType, audio.bytes)
                 else send(sock, 404, "text/plain", "tts unavailable".toByteArray())
@@ -841,14 +841,7 @@ class KdsServer(
         val encVoice = URLEncoder.encode(voice, "UTF-8")
         // 전체 제한 시간: 직원 폰(8.5초)보다 먼저 응답해야 폰이 기다리지 않고 내장 음성으로 넘어간다
         val deadline = System.currentTimeMillis() + TTS_TOTAL_BUDGET_MS
-        // 1순위: 포스기 자체 한국어 음성 엔진 (PC 없이도 동작, 기기 설정 속도·축약어는 각 기기에서 따로 적용)
-        val own = runCatching { posTts.synthesize(text, TTS_OWN_BUDGET_MS) }.getOrNull()
-        if (own != null) {
-            val audio = CachedAudio("audio/wav", own)
-            storeTts(key, audio)
-            return audio
-        }
-        // 2순위: PC 음성 서버
+        // 1순위: PC 음성 서버(F4 목소리)
         for (base in TTS_UPSTREAMS) {
             val left = (deadline - System.currentTimeMillis()).toInt()
             if (left < 300) break
@@ -874,6 +867,13 @@ class KdsServer(
                 storeTts(key, fetched)
                 return fetched
             }
+        }
+        // 2순위: 포스기 자체 구글 음성 (PC 음성 서버가 꺼졌을 때 대신 읽음)
+        val own = runCatching { posTts.synthesize(text, TTS_OWN_BUDGET_MS) }.getOrNull()
+        if (own != null) {
+            val audio = CachedAudio("audio/wav", own)
+            storeTts(key, audio)
+            return audio
         }
         return null
     }

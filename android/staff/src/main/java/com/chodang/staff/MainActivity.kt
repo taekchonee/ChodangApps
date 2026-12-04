@@ -89,7 +89,6 @@ class MainActivity : Activity() {
     private lateinit var menuSwitch: Switch
     private lateinit var baljuSettingsDivider: View
     private lateinit var baljuSettingsRow: View
-    private lateinit var voiceText: TextView
     private lateinit var rateText: TextView
     private lateinit var rateBar: SeekBar
 
@@ -946,94 +945,10 @@ class MainActivity : Activity() {
         val voiceAccordion = UiKit.accordionSection(
             ctx = this,
             title = "목소리 · 알림음",
-            subtitle = "AI 여성 음성, 알림음, 폰·주방 스피커 공통 속도",
+            subtitle = "알림음, 음성 속도",
             iconRes = R.drawable.ic_volume,
             initiallyExpanded = false
         ) { voiceCard ->
-            voiceCard.addView(UiKit.text(this, "음성 모드", 14.5f, UiColors.TEXT_PRIMARY, bold = true))
-            voiceCard.addView(
-                UiKit.text(this, "자동 모드는 고급 AI 여성 음성을 우선 사용하고, 연결 불가 시 폰 음성으로 즉시 전환합니다.", 12f, UiColors.TEXT_SECONDARY).apply {
-                    setPadding(0, dp(3), 0, dp(10))
-                    setLineSpacing(0f, 1.25f)
-                }
-            )
-            val presetWrap = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                visibility = if (prefs.ttsMode == "auto") View.VISIBLE else View.GONE
-                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    topMargin = dp(12)
-                }
-            }
-            val modeSeg = UiKit.SegmentedControl(
-                ctx = this,
-                labels = listOf("고급 AI 여성 음성 (자동)", "폰 기본 음성만"),
-                initialIndex = if (prefs.ttsMode == "device") 1 else 0,
-                heightDp = 48
-            ) { idx ->
-                prefs.ttsMode = if (idx == 1) "device" else "auto"
-                presetWrap.visibility = if (prefs.ttsMode == "auto") View.VISIBLE else View.GONE
-            }
-            voiceCard.addView(modeSeg, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-
-            presetWrap.addView(UiKit.text(this, "고급 보이스 프리셋", 13.5f, UiColors.TEXT_SECONDARY, bold = true).apply {
-                setPadding(0, 0, 0, dp(8))
-            })
-            val presets = listOf(
-                "F3" to "F3 · 아나운서",
-                "F1" to "F1 · 차분함",
-                "F4" to "F4 · 또렷함",
-                "F5" to "F5 · 부드러움"
-            )
-            val presetViews = linkedMapOf<String, TextView>()
-            fun renderPresetChips() {
-                val cur = prefs.ttsVoicePreset
-                presetViews.forEach { (code, tv) ->
-                    val active = code == cur
-                    tv.setTextColor(if (active) UiColors.PRIMARY_PRESSED else UiColors.TEXT_SECONDARY)
-                    tv.typeface = if (active) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-                    tv.background = UiKit.rippleBg(
-                        fill = if (active) UiColors.PRIMARY_SOFT_BG else UiColors.BG_SUBTLE,
-                        stroke = if (active) UiColors.PRIMARY else Color.TRANSPARENT,
-                        strokePx = if (active) dpF(1.5f).toInt().coerceAtLeast(1) else 0,
-                        radiusPx = dpF(12f),
-                        rippleColor = UiColors.RIPPLE_LIGHT
-                    )
-                }
-            }
-            for (rowIdx in 0..1) {
-                val r = LinearLayout(this).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                        if (rowIdx > 0) topMargin = dp(8)
-                    }
-                }
-                for (colIdx in 0..1) {
-                    val (code, label) = presets[rowIdx * 2 + colIdx]
-                    val chip = TextView(this).apply {
-                        text = label
-                        textSize = 13.5f
-                        gravity = Gravity.CENTER
-                        minimumHeight = dp(48)
-                        setPadding(dp(10), dp(10), dp(10), dp(10))
-                        isClickable = true
-                        isFocusable = true
-                        setOnClickListener {
-                            prefs.ttsVoicePreset = code
-                            renderPresetChips()
-                        }
-                    }
-                    presetViews[code] = chip
-                    r.addView(chip, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                        if (colIdx > 0) leftMargin = dp(8)
-                    })
-                }
-                presetWrap.addView(r)
-            }
-            renderPresetChips()
-            voiceCard.addView(presetWrap)
-
-            voiceCard.addView(UiKit.divider(this, marginV = 14))
-
             voiceCard.addView(UiKit.text(this, "알림음 스타일", 14.5f, UiColors.TEXT_PRIMARY, bold = true).apply {
                 setPadding(0, 0, 0, dp(8))
             })
@@ -1105,7 +1020,7 @@ class MainActivity : Activity() {
             voiceCard.addView(rateBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
             voiceCard.addView(
-                UiKit.button(this, "현재 목소리 · 알림음 미리 듣기", UiKit.ButtonStyle.TONAL_PRIMARY, iconRes = R.drawable.ic_volume, minHeightDp = 48, textSizeSp = 14.5f) {
+                UiKit.button(this, "음성 · 알림음 미리 듣기", UiKit.ButtonStyle.TONAL_PRIMARY, iconRes = R.drawable.ic_volume, minHeightDp = 48, textSizeSp = 14.5f) {
                     val sample = if (prefs.isServerMode) "3번 테이블 음식 나왔습니다." else "신규주문, 제육 2개 추가"
                     AlertService.instance?.speak(sample) ?: toast("먼저 알림을 켜 주세요")
                 }.apply {
@@ -1115,29 +1030,6 @@ class MainActivity : Activity() {
                 }
             )
 
-            voiceCard.addView(UiKit.divider(this, marginV = 14))
-
-            voiceCard.addView(UiKit.text(this, "폰 기본 음성 · 폴백 설정", 13.5f, UiColors.TEXT_SECONDARY, bold = true))
-            voiceText = UiKit.text(this, "", 13f, UiColors.TEXT_MUTED).apply {
-                setPadding(0, dp(4), 0, 0)
-            }
-            voiceCard.addView(voiceText)
-
-            val vBtnRow = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    topMargin = dp(10)
-                }
-            }
-            vBtnRow.addView(
-                UiKit.button(this, "음성 엔진", UiKit.ButtonStyle.SECONDARY, minHeightDp = 48, textSizeSp = 13.5f) { pickEngine() },
-                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            )
-            vBtnRow.addView(
-                UiKit.button(this, "목소리 선택", UiKit.ButtonStyle.SECONDARY, minHeightDp = 48, textSizeSp = 13.5f) { pickVoice() },
-                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(8) }
-            )
-            voiceCard.addView(vBtnRow)
         }
         voiceAccordion.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             bottomMargin = dp(14)
@@ -1498,10 +1390,8 @@ class MainActivity : Activity() {
                 if (badgeStroke != Color.TRANSPARENT) dp(1) else 0,
                 dpF(999f)
             )
-            val voiceLabel = if (prefs.ttsMode == "device") "폰 기본 음성" else "AI 음성(${prefs.ttsVoicePreset})"
-            settingsSummarySub.text = "$s  ·  $voiceLabel %.1f배".format(Locale.US, prefs.rate)
+            settingsSummarySub.text = "$s  ·  음성 %.1f배".format(Locale.US, prefs.rate)
         }
-        voiceText.text = "엔진: " + prefs.engine.ifEmpty { "폰 기본값" } + "  ·  목소리: " + prefs.voice.ifEmpty { "기본 한국어" }
         rateText.text = "%.1f배".format(Locale.US, prefs.rate)
         if (showingSettings) refreshSetupCard()
 

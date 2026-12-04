@@ -858,9 +858,10 @@ class Prefs(ctx: Context) {
     /** 설정 화면에서 '확인 완료'를 한 번 눌렀는지 */
     var setupDone: Boolean get() = p.getBoolean("setupDone", false); set(v) = p.edit().putBoolean("setupDone", v).apply()
     /** 음성 모드: "auto" (고급 AI 여성 음성 자동 + 폴백) / "device" (폰 기본 음성만) */
-    var ttsMode: String get() = p.getString("ttsMode", "auto") ?: "auto"; set(v) = p.edit().putString("ttsMode", v).apply()
+    /** 목소리는 F4 하나로 고정(선택 기능 없음). AI 음성이 안 되면 포스기 구글 음성 → 폰 기본 음성 순으로 자동 대체 */
+    val ttsMode: String get() = "auto"
     /** 고급 AI 보이스 프리셋: "F3" / "F1" / "F4" / "F5" */
-    var ttsVoicePreset: String get() = p.getString("ttsVoicePreset", "F3") ?: "F3"; set(v) = p.edit().putString("ttsVoicePreset", v).apply()
+    val ttsVoicePreset: String get() = "F4"
     /** 사장님 모드에서 듣고 싶은 방송 종류 (기본 전부). 키: order·rice·ready·auto·tabletfail·cast */
     var ownerKinds: Set<String>
         get() = p.getStringSet("ownerKinds", null)?.toSet() ?: KIND_ALL.keys
