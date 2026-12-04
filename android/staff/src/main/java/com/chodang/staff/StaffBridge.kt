@@ -280,6 +280,7 @@ class StaffBridge(
 
     @JavascriptInterface
     fun baljuGetConfig(): String {
+        if (!prefs.ownerMode) return "{}"   // 직원 모드에는 발주 주소·토큰을 주지 않음
         val suppliers = runCatching {
             JSONArray(baljuPrefs.getString("suppliers", "[]"))
         }.getOrElse { JSONArray() }

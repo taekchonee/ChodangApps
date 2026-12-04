@@ -216,9 +216,11 @@ class KdsServer(
         val factory = ThreadFactory { r ->
             Thread(r, "kds-http-${seq.getAndIncrement()}").apply { isDaemon = true }
         }
+        // 방송 대기(롱폴링)가 요청 하나당 스레드를 25초씩 잡으므로, 스레드를 처음부터 넉넉히(필요할 때만 만들어짐).
+        // (코어<최대+대기줄 구조는 줄이 꽉 차야 스레드가 늘어 다른 요청이 줄 서서 멈춤)
         return ThreadPoolExecutor(
-            6,
-            32,
+            48,
+            48,
             30L,
             TimeUnit.SECONDS,
             LinkedBlockingQueue(64),

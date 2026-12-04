@@ -37,6 +37,8 @@ class TabletHub(
         const val DEFAULT_NAVER_URL = "https://map.naver.com/p/entry/place/1869622917"
         /** 자동 입력기에 아직 못 넘긴 채 이 시간이 지나면 포기하고 수동 입력 요청 */
         const val GIVE_UP_MS = 3 * 60_000L
+        /** 포스기 입력 '처리 중'인데 이 시간이 지나도 결과가 안 오면 확인 요청 */
+        const val PROCESSING_GIVE_UP_MS = 2 * 60_000L
         /** 포스기 입력 후 이 시간 안에 조리완료가 안 잡히면 대기시간 학습에서 뺌 */
         const val LEARN_WINDOW_MS = 90 * 60_000L
         private const val ALERT_SHOW_MS = 5 * 60_000L
@@ -281,6 +283,10 @@ class TabletHub(
                     }
                     if (o.status == "PENDING" && now - o.createdAt > GIVE_UP_MS) {
                         markFailed(o, "포스기가 3분 넘게 바빠서 자동 입력을 못 했어요.")
+                        changed = true
+                    } else if (o.status == "PROCESSING" && o.startedAt > 0L && now - o.startedAt > PROCESSING_GIVE_UP_MS) {
+                        // 자동 입력기 결과가 안 돌아오면 '들어갔는지 확인' 안내로 사람에게 넘김 (이미 들어갔을 수도 있어 다시 넣지 않음)
+                        markFailed(o, VoiceOrderRunner.UNSURE_PREFIX + "포스기 입력이 2분 넘게 끝나지 않았어요.")
                         changed = true
                     }
                 }

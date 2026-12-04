@@ -72,6 +72,8 @@ class MainActivity : Activity() {
     /** 화면 맨 위 5개 모드 막대 (직원·서버·KDS·테이블오더·사장님) */
     private var modeBar: UiKit.SegmentedControl? = null
     private var roleApply: ((String) -> Unit)? = null
+    private var modeWrap: View? = null
+    private var statusTopInset = 0
     /** 고급 설정 안의 LTE 접속 칸 묶음 (사장님 모드에서만 보임) */
     private var lteBoxView: View? = null
     private lateinit var settingsBarWrap: View
@@ -174,10 +176,13 @@ class MainActivity : Activity() {
         setContentView(root)
         runCatching {
             UiKit.setupLightStatusBar(this)
+            // 설정 화면에서는 위 앱바가 숨겨지고 모드 막대가 맨 위가 되므로, 그때는 모드 막대가 상태 표시줄 높이를 비켜 가야 함
+            // (설정 제목 줄은 모드 막대 아래라서 따로 비키지 않음)
             UiKit.applyEdgeToEdgeInsets(
                 root = root,
-                topViews = listOf(mainAppBar, settingsBarWrap),
-                bottomViews = listOf(webView, settingsScroll)
+                topViews = listOf(mainAppBar),
+                bottomViews = listOf(webView, settingsScroll),
+                onTop = { top -> statusTopInset = top; applyModeBarInset() }
             )
         }
 
@@ -516,6 +521,7 @@ class MainActivity : Activity() {
         settingsView.visibility = if (on) View.VISIBLE else View.GONE
         mainAppBar.visibility = if (on) View.GONE else View.VISIBLE
         webView.visibility = if (on) View.GONE else View.VISIBLE
+        applyModeBarInset()
         refreshSetupCard()
         val base = activeBaseUrl()
         if (on && base.isNotEmpty()) {
@@ -1697,7 +1703,14 @@ class MainActivity : Activity() {
             setBackgroundColor(UiColors.BG_SURFACE)
             setPadding(dp(12), 0, dp(12), dp(8))
             addView(bar, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        }
+        }.also { modeWrap = it }
+    }
+
+    /** 모드 막대 위 여백: 설정 화면(위 앱바가 숨겨진 때)에는 상태 표시줄(시계·와이파이·배터리) 높이만큼 비움 */
+    private fun applyModeBarInset() {
+        val w = modeWrap ?: return
+        val top = if (showingSettings) statusTopInset else 0
+        if (w.paddingTop != top) w.setPadding(w.paddingLeft, top, w.paddingRight, w.paddingBottom)
     }
 
     /** 앱을 열 때 새 버전이 있으면 한 번 물어봄 (같은 버전은 하루 한 번만) */
