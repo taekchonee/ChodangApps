@@ -189,6 +189,13 @@ class StaffBridge(
     @JavascriptInterface
     fun getActiveBase(): String = getActiveBaseUrl()
 
+    /** 사장님 모드 LTE(바깥) 주소. 매장 안 주소로 실패하면 화면이 이 주소로 한 번 더 시도한다. 없으면 "" */
+    @JavascriptInterface
+    fun getExtBase(): String =
+        if (prefs.lteEnabled && prefs.extHost.isNotBlank() && prefs.extPort > 0)
+            "http://${prefs.extHost.trim()}:${prefs.extPort}"
+        else ""
+
     @JavascriptInterface
     fun getDefaultRecipesJson(): String = runCatching {
         act.assets.open("recipes.json").bufferedReader(Charsets.UTF_8).use { it.readText() }

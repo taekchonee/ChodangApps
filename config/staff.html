@@ -640,17 +640,28 @@ input[type=range]{
   }
 
   async function apiFetch(path, method = 'GET') {
-    const base = apiBase();
-    if (!isHttpOrigin && !base) throw new Error('포스기 미연결');
-    const ctrl = new AbortController();
-    const tid = setTimeout(() => ctrl.abort(), 4500);
-    try {
-      const res = await fetch(base + path, { method, cache: 'no-store', signal: ctrl.signal });
-      if (!res.ok) throw new Error('HTTP ' + res.status);
-      return await res.json();
-    } finally {
-      clearTimeout(tid);
+    // 1) 지금 주소(매장 안 등)로 먼저 시도  2) 안 되면 바깥(LTE) 주소로 한 번 더
+    const bases = [apiBase()];
+    let ext = '';
+    try { ext = (Bridge && Bridge.getExtBase && Bridge.getExtBase()) || ''; } catch (_) {}
+    if (ext && !bases.includes(ext)) bases.push(ext.replace(/\/$/, ''));
+    let lastErr = null;
+    for (const base of bases) {
+      if (!isHttpOrigin && !base) continue;
+      const ctrl = new AbortController();
+      const tid = setTimeout(() => ctrl.abort(), bases.length > 1 ? 3000 : 4500);
+      try {
+        const res = await fetch(base + path, { method, cache: 'no-store', signal: ctrl.signal });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        return await res.json();
+      } catch (e) {
+        lastErr = e;
+        if (e && e.message && e.message.startsWith('HTTP ')) throw e; // 포스기가 응답한 오류는 재시도하지 않음
+      } finally {
+        clearTimeout(tid);
+      }
     }
+    throw lastErr || new Error('포스기 미연결');
   }
 
   /* ---------------- 자가진단 신호등 (사장님 모드 전용, 포스기 /api/health) ---------------- */
@@ -1521,7 +1532,9 @@ input[type=range]{
           if (r && r.ok === false) return toast('예약 실패');
           close();
           toast('예약했습니다');
-        } catch { toast('예약 실패'); }
+        } catch (e) {
+          toast('예약 실패: ' + (e && e.name === 'AbortError' ? '포스기 응답 없음(시간 초과)' : '포스기 연결 안 됨'));
+        }
       };
     });
   }
