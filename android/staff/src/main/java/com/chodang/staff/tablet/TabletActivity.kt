@@ -188,6 +188,13 @@ class TabletActivity : Activity() {
             background = GradientDrawable().apply { cornerRadius = dp(999).toFloat(); setStroke(dp(1), Color.parseColor("#E6DDD2")); setColor(Color.WHITE) }
             setOnClickListener { askHost() }
         }
+        // 포스기를 못 찾아도(LTE 등) 항상 보이는 나가기 버튼: 직원 앱으로 돌아감
+        val toStaff = TextView(this).apply {
+            text = "직원 앱으로 돌아가기"; textSize = 14f; setTextColor(wood); gravity = Gravity.CENTER
+            setPadding(dp(16), dp(10), dp(16), dp(10))
+            background = GradientDrawable().apply { cornerRadius = dp(999).toFloat(); setStroke(dp(1), Color.parseColor("#E6DDD2")); setColor(Color.WHITE) }
+            setOnClickListener { ModeSwitch.toStaff(this@TabletActivity) }
+        }
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
             setPadding(dp(32), dp(32), dp(32), dp(28))
@@ -197,6 +204,7 @@ class TabletActivity : Activity() {
             addView(title, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(16) })
             addView(sub)
             addView(manual, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(20) })
+            addView(toStaff, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(12) })
         }
         loading = FrameLayout(this).apply {
             setBackgroundColor(hanji)
