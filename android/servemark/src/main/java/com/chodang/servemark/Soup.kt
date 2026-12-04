@@ -254,6 +254,10 @@ class Soup(context: Context) {
                     ed.putLong("cooker_phase_since", 0L)
                         .putLong("rice_done_at", 0L)
                         .putBoolean("rice_stir_reminded", false)
+                    // 취사 → 대기로 바로 바뀌는 경우도 있다 (취사 끝 직후 전력이 10W 밑으로 3분 넘게 떨어짐): 15분 넘게 취사했으면 완료로 봄
+                    if (prevPhase == PHASE_COOKING && prevSince > 0L && now - prevSince >= 15L * 60_000L) {
+                        autoFinishCook = true
+                    }
                 }
             }
             val pTag = if (powerWatts != null) " (${"%.0f".format(powerWatts)}W)" else ""
@@ -263,7 +267,13 @@ class Soup(context: Context) {
         }
         ed.apply()
         if (autoFinishCook) {
-            finishRiceCook(manual = false)
+            // 전력으로 취사가 끝난 것을 확인했으니 40분 타이머가 남아 있어도 지금 반영한다
+            finishRiceCook(manual = false, fromPower = true)
+            if (nextPhase == PHASE_IDLE) {
+                // finishRiceCook 이 보온중으로 적어 두므로, 실제 상태(대기)로 되돌려 놓는다
+                prefs.edit().putString("cooker_phase", PHASE_IDLE).putString("cooker_status", label)
+                    .putLong("cooker_phase_since", 0L).apply()
+            }
         }
         return label
     }
@@ -300,6 +310,10 @@ class Soup(context: Context) {
         if (a.size == 1 && a[0] <= 0.001 && prefs.getFloat("rice_used", 0f) <= 0.001f) a.clear()
         return a
     }
+
+    /** 주문은 들어왔는데 아직 서빙완료가 안 돼서 잔량에서 안 빠진 공기밥 (나가야 할 밥) */
+    private fun pendingRice(): Int =
+        last.entries.sumOf { (t, m) -> maxOf(0, (m[RICE] ?: 0) - (riceDeducted[t] ?: 0)) }
 
     private fun cooking(): MutableList<Long> = runCatching {
         val a = JSONArray(prefs.getString("rice_cook", "[]")); (0 until a.length()).map { a.getLong(it) }.toMutableList()
@@ -479,14 +493,14 @@ class Soup(context: Context) {
     }
 
     /** 스마트 플러그 보온 전환 시: 짓는 중인 밥 1솥을 즉시 완료 처리(단독 신호도 +1솥 보장) + 취사완료 즉시 방송(5분 뒤 2차 방송 예약) */
-    @Synchronized fun finishRiceCook(manual: Boolean = false): Boolean {
+    @Synchronized fun finishRiceCook(manual: Boolean = false, fromPower: Boolean = false): Boolean {
         val now = System.currentTimeMillis()
         if (!manual && now - prefs.getLong("rice_done_at", 0L) < 90_000L) {
             Diag.add("공기밥 취사완료 중복 신호 무시")
             return true
         }
         // 짓는 중인 타이머가 아직 남아 있으면 (보온 전환이 일찍 잡혀도) 반영은 타이머 종료 시점(tick)에 함
-        if (!manual) {
+        if (!manual && !fromPower) {
             val pending = cooking().filter { it > now }.minOrNull()
             if (pending != null) {
                 val leftMin = kotlin.math.ceil((pending - now) / 60_000.0).toInt()
@@ -632,7 +646,8 @@ class Soup(context: Context) {
         val used = prefs.getFloat("rice_used", 0f).toDouble()
         val f = if (exp >= 5) (used / exp).coerceIn(0.6, 1.6) else 1.0
         val close = r.closeMin.toDouble()
-        val remain = riceAmts().sum()
+        // 서빙대기 주문(나가야 할 밥)은 이미 쓴 것으로 보고 예측한다 (표시 잔량은 서빙완료 기준 그대로)
+        val remain = riceAmts().sum() - pendingRice()
         val cook = cooking().toMutableList()
         // 실시간 전력 기반 취사중이 3분 이상 지속 중이고 수동 타이머가 없으면 1솥 진행 중으로 예측에 반영
         if (cook.isEmpty() && rawCookerPhase(now) == PHASE_COOKING) {
@@ -729,7 +744,16 @@ class Soup(context: Context) {
     @Volatile private var lastAutoCookAt = 0L
 
     private fun checkRice(now: Long) {
-        if (!started(RICE) || rice().weekday.isEmpty()) return
+        if (!started(RICE)) return
+        val short = pendingRice() - riceAmts().sum()
+        val alertedI = prefs.getBoolean("alerted_instant", false)
+        if (short > 0.5 && !alertedI) {
+            val n = kotlin.math.ceil(short).toInt()
+            prefs.edit().putBoolean("alerted_instant", true).apply()
+            Diag.add("공기밥 모자람 ${n}공기 (주문 ${pendingRice()} > 솥 ${riceAmts().sum().roundToInt()}) → 즉석밥 방송")
+            announce?.invoke("밥이 모자라요. 즉석밥 ${n}개 돌리세요")
+        } else if (short <= 0.5 && alertedI) prefs.edit().putBoolean("alerted_instant", false).apply()
+        if (rice().weekday.isEmpty()) return
         val m = minuteOfDay(now)
         if (m < 8 * 60 || m >= rice().closeMin) return
         if (now - lastRiceOpenAt < 3 * 60_000L) return
@@ -798,14 +822,48 @@ class Soup(context: Context) {
                 .put("pots", JSONArray(a.map { (it / rc.perPot * 100).roundToInt().coerceIn(0, 100) }))
                 .put("cooking", JSONArray(cooking().map { kotlin.math.ceil(((it - now) / 60_000.0).coerceAtLeast(0.0)).toInt() }))
                 .put("riceDoneAt", doneAt).put("riceDoneMin", doneMin)
+                .put("pendingOrders", pendingRice())
+                .put("potBowls", JSONArray(a.map { it.roundToInt().coerceAtLeast(0) }))
                 .put("toClose", pl.toClose.roundToInt()).put("runOut", pl.runOut).put("low", pl.low)
                 .put("closed", minuteOfDay(now) >= rc.closeMin)
+            val (lv, say, why) = riceAdvice(now, a.sum(), pl, cs, rc)
+            o.put("adviceLevel", lv).put("adviceSay", say).put("adviceWhy", why)
         } else {
             val activeCook = activeCooking(now)
             o.put("cooking", JSONArray(activeCook.map { kotlin.math.ceil(((it - now) / 60_000.0).coerceAtLeast(0.0)).toInt() }))
         }
         arr.put(o)
         return JSONObject().put("items", arr).put("now", now).toString()
+    }
+
+    /** 공기밥 카드 맨 아래 결론 문장: (level ok|warn|danger, 문장, 이유). 밥 짓는 시간은 설정값(40분) 기준 */
+    private fun riceAdvice(now: Long, sum: Double, pl: Plan, cs: CookerState, rc: Rice): Triple<String, String, String> {
+        if (minuteOfDay(now) >= rc.closeMin) return Triple("ok", "영업 마감 시간", "")
+        val pend = pendingRice()
+        val real = sum - pend
+        val s = sum.roundToInt()
+        val head = if (pend > 0) "솥에 ${s}공기 중 ${pend}공기는 이미 주문 받음 → 실제 ${real.roundToInt()}공기" else "솥에 ${s}공기"
+        val cookLeft = cooking().filter { it > now }.minOrNull()?.let { kotlin.math.ceil((it - now) / 60_000.0).toInt() }
+            ?: if (cs.phase == PHASE_COOKING) cs.remainMin.coerceAtLeast(0) else -1
+        val isCooking = cookLeft >= 0
+        val hhmm = { min: Int -> SimpleDateFormat("H시 mm분", Locale.KOREA).format(Date(now + min * 60_000L)).replace(" 00분", "") }
+        if (real < -0.5) {
+            val n = kotlin.math.ceil(-real).toInt()
+            val say = if (isCooking) "즉석밥 ${n}개 돌리세요" else "즉석밥 ${n}개 돌리고, 지금 밥 지으세요"
+            val why = "솥에 ${s}공기인데 이미 ${pend}공기 주문 받음" + (if (isCooking) "\n${cookLeft}분 뒤 ${rc.perPot}공기 나와요" else "")
+            return Triple("danger", say, why)
+        }
+        if (isCooking) {
+            if (pl.runOut < 0) return Triple("ok", "밥 나올 때까지 버틸 수 있어요", "$head\n${cookLeft}분 뒤 ${rc.perPot}공기 나오면 마감까지 충분해요")
+            if (pl.runOut <= cookLeft) return Triple("danger", "밥 나오기 전에 떨어질 수 있어요 · 즉석밥 준비", "$head\n약 ${pl.runOut}분 뒤 바닥, 밥은 ${cookLeft}분 뒤 나와요")
+            val dl = pl.runOut - rc.cookMin
+            return if (dl <= 0) Triple("danger", "한 솥 더 지금 지으세요", "$head\n짓는 밥까지 써도 약 ${pl.runOut}분 뒤 바닥나요")
+            else Triple("warn", "한 솥 더: ${hhmm(dl)}까지 지으세요", "$head\n짓는 밥까지 써도 약 ${pl.runOut}분 뒤 바닥나요")
+        }
+        if (pl.runOut < 0) return Triple("ok", "오늘은 더 안 지어도 돼요", "$head\n마감까지 약 ${pl.toClose.roundToInt()}공기 필요")
+        val dl = pl.runOut - rc.cookMin
+        if (dl <= 0) return Triple("danger", "지금 지으세요", "$head\n약 ${pl.runOut}분 뒤 바닥 · 밥 짓는 데 ${rc.cookMin}분")
+        return Triple(if (dl <= 15) "warn" else "ok", "${hhmm(dl)}까지만 지으면 돼요", "$head\n약 ${pl.runOut}분 뒤 바닥 · 밥 짓는 데 ${rc.cookMin}분")
     }
 
     private fun saveLast() {

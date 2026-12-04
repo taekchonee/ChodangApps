@@ -155,7 +155,7 @@
     "stableN": 2,
     "clearSec": 300,
     "cooldownSec": 1200,
-    "webhookUrl": "http://192.168.0.45/api/webhook/chodang_pos_busy",
+    "webhookUrl": "",
     "notDish": [
       "공기밥",
       "면추가",

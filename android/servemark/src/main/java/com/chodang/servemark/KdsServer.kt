@@ -434,16 +434,6 @@ class KdsServer(
                     lastCallOwnerAt = now
                     Diag.add("주방 → 사장님 호출")
                     announcer.say("주방에서 사장님을 호출했습니다. 빨리 내려오세요.", mini = false, phones = true, target = "owner", kind = "owner")
-                    thread(name = "call-owner", isDaemon = true) {
-                        runCatching {
-                            val conn = (URL("http://192.168.0.45/api/webhook/chodang_call_owner").openConnection() as HttpURLConnection).apply {
-                                requestMethod = "POST"
-                                connectTimeout = 3000
-                                readTimeout = 3000
-                            }
-                            try { conn.responseCode } finally { conn.disconnect() }
-                        }
-                    }
                     send(sock, 200, "application/json", "{\"ok\":true,\"cooldownSec\":30}".toByteArray())
                 }
             }

@@ -206,6 +206,15 @@ textarea.field{resize:vertical;min-height:96px;line-height:1.5}
 .vessel-lbl{font-size:11.5px;font-weight:700;color:var(--text-2);margin-top:5px;white-space:nowrap}
 .vessel-lbl.now{color:var(--primary-dark)}
 .vessel-hint{font-size:12px;color:var(--text-3);margin-top:8px}
+/* 공기밥 솥: 위 = 주문 받은 밥(빗금), 아래 = 남은 밥, 옆 } 합계, 빈 솥은 겹쳐 쌓기 */
+.rv-pot{display:flex;align-items:center}
+.rv-brace{display:flex;align-items:center;margin:0 0 0 -2px;height:97px}
+.rv-brace .b{font-size:50px;font-weight:200;color:#94A3B8;line-height:1;transform:scaleX(.6);margin-right:-4px}
+.rv-brace .n{font-size:19px;font-weight:800;color:var(--text)}
+.rv-empties{display:flex;align-items:flex-end}
+.rv-empties > svg + svg{margin-left:-54px}
+.rv-legend{display:flex;gap:12px;justify-content:center;font-size:11.5px;color:var(--text-3);margin-top:6px}
+.rv-legend i{display:inline-block;width:12px;height:10px;border-radius:2px;vertical-align:-1px;margin-right:4px}
 .insight-pill{
   margin-top:10px;padding:8px 12px;border-radius:12px;
   background:var(--info-soft);border:1px solid var(--info-border);
@@ -401,7 +410,6 @@ input[type=range]{
   <div class="seg" id="mainTabs" role="tablist">
     <button class="seg-btn active" data-tab="kitchen" role="tab">주방 현황</button>
     <button class="seg-btn" data-tab="recipes" role="tab">레시피</button>
-    <button class="seg-btn" data-tab="say" role="tab">직접 방송</button>
     <button class="seg-btn hidden" data-tab="balju" id="tabBaljuBtn" role="tab">발주</button>
     <button class="seg-btn hidden" data-tab="tablet" id="tabTabletBtn" role="tab">태블릿</button>
   </div>
@@ -444,32 +452,6 @@ input[type=range]{
     <span class="sec-meta" id="recipeCountMeta"></span>
   </div>
   <div id="recipeList"></div>
-</section>
-
-<!-- 3. 직접 방송 탭 -->
-<section id="sec-say" class="page hidden">
-  <div class="card">
-    <h2 class="card-title">직접 음성 방송</h2>
-    <p class="card-sub" style="margin-bottom:12px">주방 스피커(홈미니)와 직원 폰으로 음성 안내를 보냅니다.</p>
-    <textarea class="field" id="sayInput" rows="3" placeholder="주방으로 전달할 안내 문구를 입력하세요"></textarea>
-    <label class="field-label">보낼 대상</label>
-    <div class="seg seg-sm" id="sayTargetSeg">
-      <button class="seg-btn active" data-to="both">전체</button>
-      <button class="seg-btn" data-to="mini">홈미니</button>
-      <button class="seg-btn" data-to="phones">직원 폰</button>
-    </div>
-    <button class="btn btn-primary btn-full" id="saySendBtn" style="margin-top:14px">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
-      방송 보내기
-    </button>
-  </div>
-
-  <div id="recentSayWrap" class="hidden">
-    <div class="sec-head">
-      <span class="sec-title">최근 보낸 방송 · 탭해서 다시 입력</span>
-    </div>
-    <div id="recentSayList"></div>
-  </div>
 </section>
 
 <!-- 4. 발주 탭 (사장님 전용) -->
@@ -600,7 +582,6 @@ input[type=range]{
     undoTimer: null,
     recipes: [],
     recipesLoadedFromServer: false,
-    sayTarget: 'both',
     balju: {
       sub: 'today',
       init: false,
@@ -762,7 +743,7 @@ input[type=range]{
       b.classList.toggle('active', b.dataset.tab === tab);
     });
     if (tab === 'tablet') { loadTabletAdmin(); try { rvLoad(); } catch (e) {} }
-    ['kitchen', 'recipes', 'say', 'balju', 'tablet'].forEach((t) => {
+    ['kitchen', 'recipes', 'balju', 'tablet'].forEach((t) => {
       $('sec-' + t).classList.toggle('hidden', t !== tab);
     });
     if (tab === 'kitchen') pollKitchen(true);
@@ -770,7 +751,6 @@ input[type=range]{
       renderRecipes();
       if (!state.recipesLoadedFromServer) fetchRecipes();
     }
-    if (tab === 'say') renderRecentSay();
     if (tab === 'balju') onBaljuTabOpen(forceBaljuRefresh);
     else $('baljuSticky').classList.add('hidden');
   }
@@ -1619,9 +1599,47 @@ input[type=range]{
     if (pct <= 45) return '#F59E0B';
     return '#0D9488';
   }
+  /* 공기밥 솥 그림: total=솥에 든 공기, res=그중 주문 받은 공기(위쪽 빗금), short=모자란 공기(빨간 -n) */
+  function riceVesselSvg(it, per) {
+    const total = Math.max(0, it.bowls || 0), res = Math.max(0, it.res || 0), free = Math.max(0, total - res);
+    const short = Math.max(0, it.short || 0);
+    const empty = total <= 0 && !short;
+    const H = 58, BOT = 80, MIN = 21;
+    let fh = free > 0 ? Math.max(MIN, H * free / per) : 0;
+    let rh = res > 0 ? Math.max(MIN, H * res / per) : 0;
+    if (fh + rh > H) { const k = H / (fh + rh); fh *= k; rh *= k; }
+    const uid = Math.random().toString(36).slice(2, 8);
+    const edge = short ? '#E24B4A' : it.now ? '#0D9488' : empty ? '#CBD5E1' : '#94A3B8';
+    const lid = short ? '#E24B4A' : it.now ? '#0F766E' : empty ? '#CBD5E1' : '#64748B';
+    const body = empty ? '#F1F5F9' : '#FFFFFF';
+    return `<svg width="86" height="97" viewBox="0 0 76 86" aria-hidden="true">
+      <defs>
+        <clipPath id="rc${uid}"><rect x="11" y="${BOT - H}" width="54" height="${H}" rx="10"/></clipPath>
+        <pattern id="rp${uid}" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+          <rect width="7" height="7" fill="#FDE7B0"/><rect width="3.2" height="7" fill="#F59E0B" fill-opacity=".55"/>
+        </pattern>
+      </defs>
+      <rect x="1.5" y="36" width="6" height="16" rx="3" fill="${edge}" opacity=".7"/>
+      <rect x="68.5" y="36" width="6" height="16" rx="3" fill="${edge}" opacity=".7"/>
+      <rect x="7" y="17" width="62" height="67" rx="15" fill="${body}" stroke="${edge}" stroke-width="${it.now || short ? 2.6 : 1.8}"/>
+      <path d="M13 17 Q38 5 63 17 Z" fill="${lid}" opacity="${empty ? .5 : .9}"/>
+      <rect x="33" y="5.5" width="10" height="5" rx="2.5" fill="${lid}" opacity="${empty ? .5 : .9}"/>
+      <g clip-path="url(#rc${uid})">
+        ${fh > 0 ? `<rect x="11" y="${BOT - fh}" width="54" height="${fh}" fill="#14B8A6" fill-opacity=".28"/>
+        <rect x="11" y="${BOT - fh}" width="54" height="2" fill="#0D9488" fill-opacity=".55"/>` : ''}
+        ${rh > 0 ? `<rect x="11" y="${BOT - fh - rh}" width="54" height="${rh}" fill="url(#rp${uid})"/>
+        <rect x="11" y="${BOT - fh - rh}" width="54" height="2" fill="#D97706" fill-opacity=".7"/>` : ''}
+      </g>
+      ${fh > 0 ? `<text x="38" y="${BOT - fh / 2 + 5.5}" text-anchor="middle" font-size="15.5" font-weight="800" fill="#134E4A">${free}</text>` : ''}
+      ${rh > 0 ? `<text x="38" y="${BOT - fh - rh / 2 + 5.5}" text-anchor="middle" font-size="15.5" font-weight="800" fill="#78350F">${res}</text>` : ''}
+      ${short ? `<text x="38" y="${Math.min(BOT - fh - rh - 8, 44)}" text-anchor="middle" font-size="17" font-weight="800" fill="#B91C1C">-${short}</text>` : ''}
+      ${empty && !it.hideZero ? `<text x="38" y="56" text-anchor="middle" font-size="16" font-weight="800" fill="#94A3B8">0</text>` : ''}
+    </svg>`;
+  }
+
   function vesselSvg(item, big = false) {
     const pct = Math.max(0, Math.min(100, Math.round(Number(item.pct) || 0)));
-    const scale = big ? 1.55 : 1;
+    const scale = typeof big === 'number' ? big : big ? 1.55 : 1;
     if (item.type === 'cook') {
       const w = Math.round(66 * scale), h = Math.round(74 * scale);
       return `<svg width="${w}" height="${h}" viewBox="0 0 66 74">
@@ -1630,8 +1648,8 @@ input[type=range]{
         <rect x="8" y="20" width="50" height="44" rx="13" fill="#FFFBEB" stroke="#F59E0B" stroke-width="2.2"/>
         <rect x="10" y="22" width="46" height="9" rx="5" fill="#FEF3C7"/>
         <circle cx="48" cy="26.5" r="2.4" fill="#EF4444"/>
-        <text x="33" y="42" text-anchor="middle" font-size="10.5" font-weight="800" fill="#B45309">취사중</text>
-        <text x="33" y="56" text-anchor="middle" font-size="12.5" font-weight="800" fill="#0F172A">${esc(item.extra || '')}</text>
+        <text x="33" y="40" text-anchor="middle" font-size="9.5" font-weight="800" fill="#B45309">취사중</text>
+        <text x="33" y="57" text-anchor="middle" font-size="16" font-weight="800" fill="#B45309">${esc(item.extra || '')}</text>
         <path d="M18 69 Q25 65 33 69 Q41 73 48 69" stroke="#F59E0B" stroke-width="2.2" fill="none" stroke-linecap="round"/>
       </svg>`;
     }
@@ -1650,7 +1668,7 @@ input[type=range]{
           <rect x="10" y="${fy}" width="42" height="${fh}" fill="${col}" fill-opacity="0.26"/>
           ${fh > 2 ? `<rect x="10" y="${fy}" width="42" height="3" fill="${col}"/>` : ''}
         </g>
-        <text x="31" y="47" text-anchor="middle" font-size="13" font-weight="800" fill="#0F172A">${pct}%</text>
+        <text x="31" y="48" text-anchor="middle" font-size="16" font-weight="800" fill="${(item.bowls ?? 1) <= 0 ? '#94A3B8' : '#0F172A'}">${item.bowls != null ? item.bowls : pct + '%'}</text>
       </svg>`;
     }
     // 국 바트 (1/4 좁음, 1/2 넓음)
@@ -1849,6 +1867,8 @@ input[type=range]{
     const potsNow = Math.round((Number(o.potsNow) || 0) * 10) / 10;
     const usedToday = Math.max(0, Math.round(Number(o.usedToday) || 0));
     const usedPots = Math.max(0, Number(o.usedPots) || 0);
+    const pendingN = Math.max(0, Math.round(Number(o.pendingOrders) || 0));
+    const pendingTxt = (pendingN ? ` · 서빙대기 ${pendingN}공기` : '');
 
     const card = document.createElement('div');
     card.className = 'card' + (low ? ' danger' : !started ? ' warn' : '');
@@ -1859,8 +1879,8 @@ input[type=range]{
     else rightHtml = `<span class="hero-num">약 ${remain}공기</span>`;
 
     const subHtml = low
-      ? `<div class="card-sub danger">약 ${remain}공기 남음 · ${potsNow.toFixed(1)}솥 · 오늘 ${usedPots.toFixed(1)}솥 나감</div>`
-      : (started ? `<div class="card-sub">현재 ${potsNow.toFixed(1)}솥 · 오늘 ${usedPots.toFixed(1)}솥(${usedToday}공기) 나감</div>` : '');
+      ? `<div class="card-sub danger">약 ${remain}공기 남음 · ${potsNow.toFixed(1)}솥 · 오늘 ${usedPots.toFixed(1)}솥 나감${pendingTxt}</div>`
+      : (started ? `<div class="card-sub">현재 ${potsNow.toFixed(1)}솥 · 오늘 ${usedPots.toFixed(1)}솥(${usedToday}공기) 나감${pendingTxt}</div>` : '');
 
     card.innerHTML = `<div class="card-head"><div><h3 class="card-title">공기밥</h3>${subHtml}</div>${rightHtml}</div>`;
 
@@ -1916,20 +1936,22 @@ input[type=range]{
       cookItems.push({
         type: 'cook',
         pct: 0,
-        label: remTxt ? `취사중 · ${remTxt}` : '취사중',
+        label: remainMin >= 0 ? `취사 ${remainMin}분 남음` : '취사중',
         now: false,
         idx: -1,
-        extra: remainMin >= 0 ? `${remainMin}분` : '취사'
+        extra: String(per)
       });
     }
 
     // 다 쓴 빈 솥도 남겨 두고 '빈 솥'으로 표시 (오늘 몇 솥이 나갔는지 보이게). '지금' 솥 = 처음으로 밥이 남은 솥
     const nowIdx = pots.findIndex((p) => Number(p) > 0);
+    const potBowls = Array.isArray(o.potBowls) ? o.potBowls : [];
     const list = started
       ? [
           ...pots.map((pct, i) => ({
             type: 'pot',
             pct,
+            bowls: potBowls[i] != null ? Number(potBowls[i]) : Math.round(per * Number(pct) / 100),
             label: Number(pct) <= 0 ? '빈 솥' : (i === nowIdx ? '지금' : `${i + 1}솥`),
             now: i === nowIdx,
             idx: i
@@ -1937,39 +1959,72 @@ input[type=range]{
           ...cookItems
         ]
       : [
-          { type: 'pot', pct: 100, label: '1솥', now: false, idx: -1 },
-          { type: 'pot', pct: 100, label: '2솥', now: false, idx: -1 },
+          { type: 'pot', pct: 100, bowls: per, label: '1솥', now: false, idx: -1 },
+          { type: 'pot', pct: 100, bowls: per, label: '2솥', now: false, idx: -1 },
           ...cookItems
         ];
     if (!list.length) list.push({ type: 'pot', pct: 0, label: '비었음', now: false, idx: -1 });
 
+    // 주문 받은 밥(서빙대기)을 지금 솥부터 차례로 위쪽에 배정, 모자라면 마지막 솥에 -n
+    const potItems = list.filter((x) => x.type === 'pot');
+    if (started) {
+      let left = pendingN;
+      potItems.forEach((it) => { const b = Math.max(0, it.bowls || 0); const r = Math.min(b, left); it.res = r; left -= r; });
+      if (left > 0 && potItems.length) {
+        const tgt = [...potItems].reverse().find((x) => (x.bowls || 0) > 0) || potItems[potItems.length - 1];
+        tgt.short = left;
+      }
+    }
+    const bindPot = (el, item) => {
+      if (!(started && item.idx >= 0)) return;
+      bindLongPress(el, () => {
+        const total = potItems.reduce((acc, x) => acc + per * x.pct / 100, 0);
+        const rest = total - per * item.pct / 100;
+        openEditPctSheet('rice', `공기밥 · ${item.now ? '지금 솥' : `${item.idx + 1}번째 솥`}`, item, per, rest, '공기');
+      });
+    };
     const vWrap = document.createElement('div');
     vWrap.className = 'vessels';
-    list.forEach((item) => {
+    const empties = potItems.filter((x) => (x.bowls || 0) <= 0 && !x.short);
+    if (empties.length) {
       const el = document.createElement('div');
       el.className = 'vessel-item';
-      const lblCls = item.type === 'cook' ? 'vessel-lbl' : `vessel-lbl ${item.now ? 'now' : ''}`;
-      const lblStyle = item.type === 'cook' ? ' style="color:var(--warn-text)"' : '';
-      el.innerHTML = vesselSvg(item) + `<span class="${lblCls}"${lblStyle}>${esc(item.label)}</span>`;
-      if (started && item.idx >= 0) {
-        bindLongPress(el, () => {
-          const total = list.filter((x) => x.type === 'pot').reduce((a, x) => a + per * x.pct / 100, 0);
-          const rest = total - per * item.pct / 100;
-          openEditPctSheet('rice', `공기밥 · ${item.now ? '지금 솥' : `${item.idx + 1}번째 솥`}`, item, per, rest, '공기');
+      el.innerHTML = `<div class="rv-empties">${empties.map((x, i) => riceVesselSvg(Object.assign({}, x, { hideZero: i < empties.length - 1 }), per)).join('')}</div>`
+        + `<span class="vessel-lbl">빈 솥${empties.length > 1 ? ' ' + empties.length : ''}</span>`;
+      bindPot(el, empties[empties.length - 1]);
+      vWrap.appendChild(el);
+    }
+    potItems.filter((x) => (x.bowls || 0) > 0 || x.short).forEach((item) => {
+      const el = document.createElement('div');
+      el.className = 'vessel-item';
+      const split = (item.res || 0) > 0 && (item.bowls || 0) > (item.res || 0) || (item.short && (item.bowls || 0) > 0);
+      const brace = split ? `<div class="rv-brace"><span class="b">}</span><span class="n"${item.short ? ' style="color:#B91C1C"' : ''}>${item.bowls}</span></div>` : '';
+      const lbl = item.short ? `<span class="vessel-lbl" style="color:#B91C1C">${esc(item.label)}</span>` : `<span class="vessel-lbl ${item.now ? 'now' : ''}">${esc(item.label)}</span>`;
+      el.innerHTML = `<div class="rv-pot">${riceVesselSvg(item, per)}${brace}</div>` + lbl;
+      bindPot(el, item);
+      vWrap.appendChild(el);
+    });
+    list.filter((x) => x.type === 'cook').forEach((item) => {
+      const el = document.createElement('div');
+      el.className = 'vessel-item';
+      el.innerHTML = vesselSvg(item, 1.22) + `<span class="vessel-lbl" style="color:var(--warn-text)">${esc(item.label)}</span>`;
+      el.onclick = () => {
+        openConfirm('취사 완료 (수동)', 'HA 자동 완료가 안 잡혔을 때 수동으로 완료 처리합니다. 짓는 중인 밥 1솥을 즉시 반영할까요?', '네, 완료', () => {
+          postSoup('/api/soup/rice_done?manual=1', 'rice', '공기밥 취사 완료 (+1솥)');
         });
-      } else if (item.type === 'cook') {
-        el.onclick = () => {
-          openConfirm('취사 완료 (수동)', 'HA 자동 완료가 안 잡혔을 때 수동으로 완료 처리합니다. 짓는 중인 밥 1솥을 즉시 반영할까요?', '네, 완료', () => {
-            postSoup('/api/soup/rice_done?manual=1', 'rice', '공기밥 취사 완료 (+1솥)');
-          });
-        };
-      }
+      };
       vWrap.appendChild(el);
     });
     card.appendChild(vWrap);
+    if (started && pendingN > 0) {
+      const lg = document.createElement('div');
+      lg.className = 'rv-legend';
+      lg.innerHTML = '<span><i style="background:repeating-linear-gradient(45deg,#F59E0B99,#F59E0B99 3px,#FDE7B0 3px,#FDE7B0 6px)"></i>주문 받은 밥</span><span><i style="background:#14B8A647"></i>남은 밥</span>';
+      card.appendChild(lg);
+    }
 
     // 3단계 실시간 전력 상태 (취사중: N분 남음 / 보온중: n분 경과 / 대기중: 별도 표기 없음)
-    if (hasCooking || isWarming) {
+    if (isWarming) {
       const pills = document.createElement('div');
       pills.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;margin-top:10px';
       const sp = document.createElement('span');
@@ -2004,17 +2059,33 @@ input[type=range]{
     const statusMsg = o.closed ? '영업 마감 시간'
       : runOut >= 0 ? `약 ${runOut}분 뒤 부족 예상`
       : `마감까지 예상 ${Number(o.toClose) || 0}공기 · 여유 있음`;
-    const stEl = document.createElement('div');
-    stEl.style.cssText = `margin-top:8px;font-size:13px;font-weight:${urgent ? 700 : 500};color:${urgent ? 'var(--danger-text)' : 'var(--text-2)'}`;
-    stEl.textContent = statusMsg;
-    card.appendChild(stEl);
+    if (o.adviceSay) {
+      const lv = String(o.adviceLevel || 'ok');
+      const col = lv === 'danger' ? 'var(--danger-text)' : lv === 'warn' ? 'var(--warn-text)' : 'var(--primary-dark)';
+      if (lv === 'danger') card.classList.add('danger');
+      const sayEl = document.createElement('div');
+      sayEl.style.cssText = `margin-top:10px;font-size:16px;font-weight:800;color:${col};word-break:keep-all`;
+      sayEl.textContent = o.adviceSay;
+      card.appendChild(sayEl);
+      if (o.adviceWhy) {
+        const whyEl = document.createElement('div');
+        whyEl.style.cssText = 'margin-top:3px;font-size:12.5px;color:var(--text-2);white-space:pre-line;line-height:1.5;word-break:keep-all';
+        whyEl.textContent = o.adviceWhy;
+        card.appendChild(whyEl);
+      }
+    } else {
+      const stEl = document.createElement('div');
+      stEl.style.cssText = `margin-top:8px;font-size:13px;font-weight:${urgent ? 700 : 500};color:${urgent ? 'var(--danger-text)' : 'var(--text-2)'}`;
+      stEl.textContent = statusMsg;
+      card.appendChild(stEl);
+    }
 
     const hint = document.createElement('div');
     hint.className = 'vessel-hint';
     hint.style.marginTop = '2px';
     hint.textContent = hasCooking
-      ? '솥을 길게 눌러 % 보정 · 짓는 중 솥을 눌러 수동 완료'
-      : '솥을 길게 눌러 %를 직접 보정할 수 있어요';
+      ? '솥을 길게 눌러 남은 양 보정 · 짓는 중 솥을 눌러 수동 완료'
+      : '솥을 길게 눌러 남은 양을 직접 보정할 수 있어요';
     card.appendChild(hint);
 
     const row = document.createElement('div');
@@ -2334,63 +2405,6 @@ input[type=range]{
       recalc();
     });
   }
-
-  /* =====================================================================
-   * 3. 직접 방송 탭
-   * ===================================================================== */
-  $('sayTargetSeg').addEventListener('click', (e) => {
-    const b = e.target.closest('.seg-btn');
-    if (!b || !b.dataset.to) return;
-    state.sayTarget = b.dataset.to;
-    document.querySelectorAll('#sayTargetSeg .seg-btn').forEach((x) => x.classList.toggle('active', x === b));
-  });
-
-  function getRecentSay() {
-    try { return JSON.parse(localStorage.getItem('chodang_recent_say') || '[]') || []; } catch { return []; }
-  }
-  function pushRecentSay(msg) {
-    const arr = getRecentSay().filter((x) => x !== msg);
-    arr.unshift(msg);
-    if (arr.length > 5) arr.length = 5;
-    try { localStorage.setItem('chodang_recent_say', JSON.stringify(arr)); } catch {}
-    renderRecentSay();
-  }
-  function renderRecentSay() {
-    const arr = getRecentSay();
-    const wrap = $('recentSayWrap');
-    const box = $('recentSayList');
-    if (!arr.length) { wrap.classList.add('hidden'); return; }
-    wrap.classList.remove('hidden');
-    box.innerHTML = '';
-    arr.forEach((msg) => {
-      const row = document.createElement('div');
-      row.className = 'recent-item';
-      row.innerHTML = `
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--primary)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
-        <span class="recent-msg">${esc(msg)}</span>
-        <span style="font-size:12px;font-weight:700;color:var(--primary)">입력</span>`;
-      row.onclick = () => { $('sayInput').value = msg; $('sayInput').focus(); };
-      box.appendChild(row);
-    });
-  }
-
-  $('saySendBtn').onclick = async () => {
-    const t = $('sayInput').value.trim();
-    if (!t) return toast('보낼 문구를 입력해 주세요');
-    if (!apiBase() && !isHttpOrigin) return toast('포스기와 연결된 뒤에 보낼 수 있습니다');
-    const btn = $('saySendBtn');
-    btn.disabled = true;
-    try {
-      await apiFetch(`/api/say?text=${encodeURIComponent(t)}&to=${encodeURIComponent(state.sayTarget)}`, 'POST');
-      toast('보냄: ' + t);
-      $('sayInput').value = '';
-      pushRecentSay(t);
-    } catch {
-      toast('보내기 실패 (포스기 연결 확인)');
-    } finally {
-      btn.disabled = false;
-    }
-  };
 
   /* =====================================================================
    * 4. 발주 탭 (사장님 전용 · balju-agent Built-in)

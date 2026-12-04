@@ -10,13 +10,14 @@ import java.net.URL
 import java.util.concurrent.Executors
 
 /**
- * 주방 방송: 홈어시스턴트 웹훅으로 문장을 보내면, HA 자동화가 매장주방홈미니에서 읽어 줍니다.
+ * 주방 방송: 직원 폰은 문장을 받아 읽고, 사무실 PC 는 음성 서버(/speak)가 F4 목소리로 스피커에 읽어 줍니다.
  * 같은 테이블의 변화가 1.5초 안에 여러 번 오면 한 문장으로 묶습니다.
  */
 class Announcer(context: Context) {
 
     companion object {
-        const val DEFAULT_URL = "http://192.168.0.45/api/webhook/chodang_kds_announce"
+        /** 사무실 PC 음성 서버 (PC 스피커로 읽어 주기) */
+        private val PC_SPEAK_BASES = listOf("http://192.168.0.95:8880", "http://127.0.0.1:8880")
         private val MERGE_MS get() = RemoteConfig.mergeMs
     }
 
@@ -28,9 +29,6 @@ class Announcer(context: Context) {
     var enabled: Boolean
         get() = prefs.getBoolean("on", true)
         set(v) { prefs.edit().putBoolean("on", v).apply() }
-    var url: String
-        get() = prefs.getString("url", DEFAULT_URL) ?: DEFAULT_URL
-        set(v) { prefs.edit().putString("url", v).apply() }
 
     /** 이벤트 문구를 잠깐 모아 한 문장으로 (같은 문구가 겹치면 한 번만): "신규주문, 제육 2개 추가" */
     fun event(part: String, isMenuShort: Boolean = false, kind: String = "order") = main.post {
@@ -110,33 +108,36 @@ class Announcer(context: Context) {
             while (log.size > 50) log.removeFirst()
             lock.notifyAll()
         }
-        if (!mini || !enabled) {
+        // PC 스피커: 주문·공기밥 같은 일반 방송(mini)과 사장님 호출·보고, 새 할 일은 PC 에서도 읽어 준다
+        val toPc = enabled && (mini || target == "owner" || kind == "todo")
+        if (!toPc) {
             val label = when (effectiveTarget) {
                 "owner" -> "사장님만"
                 "server" -> "서버(홀)만"
-                "mini" -> "홈미니만(KDS)"
+                "mini" -> "PC만"
                 "phones" -> "폰만"
-                else -> "전체(KDS·폰)"
+                else -> "전체(PC·폰)"
             }
             Diag.add("주방 방송($label): \"$text\"")
             return
         }
-        val webhookUrl = url
         net.execute {
             var r = ""
-            for (attempt in 1..3) {
-                r = try {
-                    (URL(webhookUrl).openConnection() as HttpURLConnection).run {
-                        requestMethod = "POST"; connectTimeout = 4000; readTimeout = 6000; doOutput = true
-                        setRequestProperty("Content-Type", "application/json; charset=utf-8")
-                        outputStream.use { it.write(JSONObject().put("message", text).toString().toByteArray()) }
-                        val c = responseCode; disconnect(); if (c in 200..299) "응답 $c" else "오류 $c"
-                    }
-                } catch (e: Exception) { "실패 ${e.message}" }
+            val q = java.net.URLEncoder.encode(text, "UTF-8")
+            for (attempt in 1..2) {
+                for (base in PC_SPEAK_BASES) {
+                    r = try {
+                        (URL("$base/speak?text=$q").openConnection() as HttpURLConnection).run {
+                            requestMethod = "GET"; connectTimeout = 2500; readTimeout = 4000
+                            val c = responseCode; disconnect(); if (c in 200..299) "응답 $c" else "오류 $c"
+                        }
+                    } catch (e: Exception) { "실패 ${e.message}" }
+                    if (r.startsWith("응답")) break
+                }
                 if (r.startsWith("응답")) break
-                if (attempt < 3) runCatching { Thread.sleep(1500) }
+                if (attempt < 2) runCatching { Thread.sleep(1500) }
             }
-            Diag.add("주방 방송: \"$text\" ($r)")
+            Diag.add("PC 방송: \"$text\" ($r)")
         }
     }
 

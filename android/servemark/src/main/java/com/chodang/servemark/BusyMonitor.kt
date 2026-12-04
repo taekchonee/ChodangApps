@@ -13,7 +13,7 @@ import java.util.concurrent.Executors
 
 /**
  * 포스 혼잡 알림: 이지포스 화면에서 최근 5분 / 10분 이내 주문의 그릇 수를 세어
- * 기준 이상이 유지되면 Home Assistant 웹훅(거실 홈미니)으로 알립니다.
+ * 기준 이상이 유지되면 사무실 PC 스피커(음성 서버 /speak)로 읽어 알립니다.
  */
 class BusyMonitor {
 
@@ -26,7 +26,7 @@ class BusyMonitor {
         val stableN: Int = 2,
         val clearSec: Int = 300,
         val cooldownSec: Int = 1200,
-        val webhookUrl: String = "http://192.168.0.45/api/webhook/chodang_pos_busy",
+        val webhookUrl: String = "",   // 예전 HA 웹훅 (이제 사용 안 함: 혼잡 알림은 사무실 PC 스피커로 읽음)
         val notDish: List<String> = listOf(
             "공기밥", "면추가", "소주", "맥주", "음료", "지평막걸리", "막걸리",
             "반찬판매", "매실청", "모주", "젓갈", "고추장", "콜라", "사이다"
@@ -145,34 +145,27 @@ class BusyMonitor {
         tables: List<String>,
         now: Long,
     ) {
-        if (url.isBlank()) return
-        val stamp = SimpleDateFormat("HH:mm", Locale.KOREA).format(Date(now))
-        val body = JSONObject()
-            .put("light", light)
-            .put("recent", recent)
-            .put("dishes_5", d5)
-            .put("dishes", d10)
-            .put("tables", JSONArray(tables))
-            .put("time", stamp)
-            .toString()
+        val msg = "지금 주문이 많습니다. 5분 안에 ${d5}그릇, 10분 안에 ${d10}그릇 들어왔어요."
+        val q = java.net.URLEncoder.encode(msg, "UTF-8")
+        val bases = listOf("http://192.168.0.95:8880", "http://127.0.0.1:8880")
 
         net.execute {
             var result = ""
             for (attempt in 1..3) {
-                result = try {
-                    (URL(url).openConnection() as HttpURLConnection).run {
-                        requestMethod = "POST"
-                        connectTimeout = 3000
-                        readTimeout = 5000
-                        doOutput = true
-                        setRequestProperty("Content-Type", "application/json; charset=utf-8")
-                        outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
-                        val c = responseCode
-                        disconnect()
-                        if (c in 200..299) "응답 $c" else "오류 $c"
+                for (base in bases) {
+                    result = try {
+                        (URL("$base/speak?text=$q").openConnection() as HttpURLConnection).run {
+                            requestMethod = "GET"
+                            connectTimeout = 3000
+                            readTimeout = 5000
+                            val c = responseCode
+                            disconnect()
+                            if (c in 200..299) "응답 $c" else "오류 $c"
+                        }
+                    } catch (e: Exception) {
+                        "실패 ${e.message}"
                     }
-                } catch (e: Exception) {
-                    "실패 ${e.message}"
+                    if (result.startsWith("응답")) break
                 }
                 if (result.startsWith("응답")) { lastAlert = now; break }
                 if (attempt < 3) runCatching { Thread.sleep(2000) }
