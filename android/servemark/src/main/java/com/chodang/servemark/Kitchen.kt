@@ -484,6 +484,21 @@ class Kitchen(context: Context) {
             .sumOf { t -> t.items.entries.filter { forKitchen(it.key) }.sumOf { it.value } }
 
     /** 이 테이블에 조리 전인 조리 필요 메뉴가 남아 있는지 */
+    /** 칸의 지금 메뉴: 취소 뺀 주문들을 메뉴 이름별로 합침 (화면 표시용, 세트할인 줄 제외) */
+    @Synchronized fun menuOf(table: String): List<Pair<String, Int>> {
+        val sum = LinkedHashMap<String, Int>()
+        tickets.filter { it.table == table && it.voided == 0L }.forEach { t ->
+            t.items.forEach { (n, q) -> if (q > 0 && !n.startsWith("세트할인")) sum[n] = (sum[n] ?: 0) + q }
+        }
+        return sum.map { it.key to it.value }
+    }
+
+    /** 칸의 가장 오래된 주문이 들어온 뒤 경과 분 (주문 없으면 -1). 포스 화면 색(5·10분) 기준용 */
+    @Synchronized fun orderAgeMin(table: String, now: Long): Int {
+        val first = tickets.filter { it.table == table && it.voided == 0L }.minOfOrNull { it.created } ?: return -1
+        return ((now - first) / 60_000L).toInt().coerceAtLeast(0)
+    }
+
     @Synchronized fun hasUncooked(table: String): Boolean =
         tickets.any { it.table == table && it.cooked == 0L && it.voided == 0L && it.served == 0L && needsCooking(it.items) }
 

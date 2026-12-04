@@ -467,6 +467,15 @@ class Soup(context: Context) {
             Diag.add("공기밥 취사완료 중복 신호 무시")
             return true
         }
+        // 짓는 중인 타이머가 아직 남아 있으면 (보온 전환이 일찍 잡혀도) 반영은 타이머 종료 시점(tick)에 함
+        if (!manual) {
+            val pending = cooking().filter { it > now }.minOrNull()
+            if (pending != null) {
+                val leftMin = kotlin.math.ceil((pending - now) / 60_000.0).toInt()
+                Diag.add("공기밥 보온 전환 신호 → 아직 취사 중(${leftMin}분 남음), 반영은 타이머 끝날 때")
+                return true
+            }
+        }
         snapshot(RICE)
         val wasStarted = started(RICE)
         val t = today(now)
@@ -654,7 +663,8 @@ class Soup(context: Context) {
         }
     }
 
-    @Synchronized fun tick(now: Long) {
+    /** 미역국 120분 타이머가 끝났는지 확인 (밥 시작 여부와 상관없이 매번 확인) */
+    @Synchronized fun tickMiyeok(now: Long) {
         val mEnd = prefs.getLong("miyeok_cook_end", 0L)
         if (mEnd in 1..now) {
             prefs.edit().remove("miyeok_cook_end").apply()
@@ -662,6 +672,10 @@ class Soup(context: Context) {
             Diag.add("미역국 120분 조리 완료 → 바트 채움 + 가스밸브 차단 호출")
             fireMiyeokDoneWebhook()
         }
+    }
+
+    @Synchronized fun tick(now: Long) {
+        tickMiyeok(now)
         if (!started(RICE)) return
         ensureRiceDay(now)
         val c = cooking()
@@ -714,6 +728,7 @@ class Soup(context: Context) {
 
     @Synchronized fun json(): String {
         val now = System.currentTimeMillis()
+        tickMiyeok(now)   // 미역국 타이머 끝났으면 이 응답부터 바로 반영
         val arr = JSONArray()
         pots().forEach { p ->
             val st = started(p.key)

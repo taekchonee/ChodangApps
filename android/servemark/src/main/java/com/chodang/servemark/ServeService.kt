@@ -836,11 +836,14 @@ class ServeService : AccessibilityService() {
         val memoTables = tablet?.memos()?.map { it.table }?.toSet() ?: emptySet()
         val arr = org.json.JSONArray()
         val lay = layoutArray()
+        val now = System.currentTimeMillis()
         for (i in 0 until lay.length()) {
             val label = lay.getJSONObject(i).getString("label")
             val t = byLabel[label]
             val occ = t?.occupied == true
             val qIdx = queue.indexOf(label)
+            val menu = org.json.JSONArray()
+            kitchen.menuOf(label).forEach { (n, q) -> menu.put(org.json.JSONObject().put("name", n).put("qty", q)) }
             arr.put(org.json.JSONObject().put("label", label)
                 .put("occupied", occ)
                 .put("amount", if (occ && t != null) amountOf(t) else 0L)
@@ -848,9 +851,12 @@ class ServeService : AccessibilityService() {
                 .put("prepaid", marks.isPrepaid(label))
                 .put("cooking", kitchen.hasUncooked(label))
                 .put("nextNo", if (qIdx >= 0) qIdx + 1 else 0)
-                .put("memo", label in memoTables))
+                .put("memo", label in memoTables)
+                .put("orderAgeMin", kitchen.orderAgeMin(label, now))
+                .put("items", menu))
         }
-        return org.json.JSONObject().put("live", live).put("at", System.currentTimeMillis()).put("tables", arr).toString()
+        val sales = kitchen.statsJson(now).optLong("totalSales", 0L)
+        return org.json.JSONObject().put("live", live).put("at", now).put("totalSales", sales).put("tables", arr).toString()
     }
 
     private fun hideSaleButton() {
