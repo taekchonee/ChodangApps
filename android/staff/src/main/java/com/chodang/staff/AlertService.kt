@@ -805,17 +805,6 @@ class AlertService : Service() {
 /** 설정 (이 폰 안에만 저장) */
 class Prefs(ctx: Context) {
     private val p = ctx.getSharedPreferences("staff", Context.MODE_PRIVATE)
-    init {
-        if (!p.getBoolean("extPortMigrated3338", false)) {
-            val savedHost = p.getString("extHost", "taekchonee.iptime.org")?.trim().orEmpty()
-            val savedPort = p.getInt("extPort", 3338)
-            val ed = p.edit().putBoolean("extPortMigrated3338", true)
-            if (savedHost == "taekchonee.iptime.org" && savedPort == 8080) {
-                ed.putInt("extPort", 3338).putString("activeBase", "")
-            }
-            ed.apply()
-        }
-    }
     companion object {
         const val ROLE_STAFF = "staff"
         const val ROLE_SERVER = "server"
@@ -824,7 +813,7 @@ class Prefs(ctx: Context) {
     var on: Boolean get() = p.getBoolean("on", true); set(v) = p.edit().putBoolean("on", v).apply()
     var host: String get() = p.getString("host", "") ?: ""; set(v) = p.edit().putString("host", v).apply()
     var extHost: String get() = p.getString("extHost", "taekchonee.iptime.org") ?: "taekchonee.iptime.org"; set(v) = p.edit().putString("extHost", v.trim()).apply()
-    var extPort: Int get() = p.getInt("extPort", 3338); set(v) = p.edit().putInt("extPort", v).apply()
+    var extPort: Int get() = p.getInt("extPort", 0); set(v) = p.edit().putInt("extPort", v).apply()
     /** 3단 사용 모드: staff(직원/주방) · server(서버/홀) · owner(사장님) */
     var role: String
         get() {

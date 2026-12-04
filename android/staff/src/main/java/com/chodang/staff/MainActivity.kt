@@ -72,6 +72,8 @@ class MainActivity : Activity() {
     /** 화면 맨 위 5개 모드 막대 (직원·서버·KDS·테이블오더·사장님) */
     private var modeBar: UiKit.SegmentedControl? = null
     private var roleApply: ((String) -> Unit)? = null
+    /** 고급 설정 안의 LTE 접속 칸 묶음 (사장님 모드에서만 보임) */
+    private var lteBoxView: View? = null
     private lateinit var settingsBarWrap: View
     private lateinit var settingsScroll: ScrollView
 
@@ -867,6 +869,7 @@ class MainActivity : Activity() {
         fun applyRole(nextRole: String) {
             prefs.role = nextRole
             modeBar?.setSelected(modeIndexOf(nextRole))
+            lteBoxView?.visibility = if (prefs.lteEnabled) View.VISIBLE else View.GONE
             renderKindsPanel()
             roleDesc.text = roleDescription(nextRole)
             renderVoicePanel()
@@ -1144,39 +1147,43 @@ class MainActivity : Activity() {
             initiallyExpanded = false
         ) { body ->
 
-            body.addView(UiKit.text(this, "외부(LTE) 접속", 14.5f, UiColors.TEXT_PRIMARY, bold = true))
-            body.addView(
-                UiKit.text(this, "매장 Wi-Fi가 잡히지 않을 때 공유기 외부 주소로 자동 전환합니다.", 12.5f, UiColors.TEXT_SECONDARY).apply {
-                    setPadding(0, dp(3), 0, dp(10))
-                }
-            )
-            val extHostEd = UiKit.inputField(this, hintStr = "예: taekchonee.iptime.org", initial = prefs.extHost)
-            val extPortEd = UiKit.inputField(
-                this,
-                hintStr = "포트",
-                initial = if (prefs.extPort > 0) prefs.extPort.toString() else "",
-                inputTypeFlags = InputType.TYPE_CLASS_NUMBER
-            )
-            val extRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            extRow.addView(extHostEd, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 2.1f))
-            extRow.addView(extPortEd, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(8) })
-            body.addView(extRow)
-            if (!prefs.lteEnabled) {
-                extHostEd.isEnabled = false; extPortEd.isEnabled = false
-                body.addView(UiKit.text(this, "LTE 접속은 사장님 모드에서만 사용할 수 있어요. 이 기기는 매장 Wi-Fi에서만 연결됩니다.", 12f, UiColors.TEXT_MUTED).apply { setPadding(0, dp(6), 0, 0) })
+            // LTE 설정은 사장님 모드에서만 보임 (직원 기기에는 아예 표시하지 않음, 모드 전환 시 applyRole 에서 다시 맞춤)
+            val lteBox = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                visibility = if (prefs.lteEnabled) View.VISIBLE else View.GONE
             }
-            body.addView(
-                UiKit.button(this, "LTE 접속 주소 저장", UiKit.ButtonStyle.SECONDARY, minHeightDp = 48) {
-                    if (!prefs.lteEnabled) toast("사장님 모드에서만 바꿀 수 있어요")
-                    else requirePin({ saveLte(extHostEd.text.toString(), extPortEd.text.toString()) })
-                }.apply {
-                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                        topMargin = dp(10)
+            lteBoxView = lteBox
+            body.addView(lteBox)
+            run {
+                lteBox.addView(UiKit.text(this, "외부(LTE) 접속", 14.5f, UiColors.TEXT_PRIMARY, bold = true))
+                lteBox.addView(
+                    UiKit.text(this, "매장 Wi-Fi가 잡히지 않을 때 공유기 외부 주소로 자동 전환합니다.", 12.5f, UiColors.TEXT_SECONDARY).apply {
+                        setPadding(0, dp(3), 0, dp(10))
                     }
-                }
-            )
+                )
+                val extHostEd = UiKit.inputField(this, hintStr = "예: taekchonee.iptime.org", initial = prefs.extHost)
+                val extPortEd = UiKit.inputField(
+                    this,
+                    hintStr = "포트 (예: 8080)",
+                    initial = if (prefs.extPort > 0) prefs.extPort.toString() else "",
+                    inputTypeFlags = InputType.TYPE_CLASS_NUMBER
+                )
+                val extRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                extRow.addView(extHostEd, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 2.1f))
+                extRow.addView(extPortEd, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(8) })
+                lteBox.addView(extRow)
+                lteBox.addView(
+                    UiKit.button(this, "LTE 접속 주소 · 포트 저장", UiKit.ButtonStyle.SECONDARY, minHeightDp = 48) {
+                        requirePin({ saveLte(extHostEd.text.toString(), extPortEd.text.toString()) })
+                    }.apply {
+                        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                            topMargin = dp(10)
+                        }
+                    }
+                )
 
-            body.addView(UiKit.divider(this, marginV = 16))
+                lteBox.addView(UiKit.divider(this, marginV = 16))
+            }
 
             body.addView(UiKit.text(this, "기기 권한 · 절전 설정", 14.5f, UiColors.TEXT_PRIMARY, bold = true))
             val permRow = LinearLayout(this).apply {
@@ -1588,8 +1595,12 @@ class MainActivity : Activity() {
     private var pinUnlockedUntil = 0L
 
     private fun saveLte(host: String, port: String) {
-        prefs.extHost = host.trim()
-        prefs.extPort = port.trim().toIntOrNull() ?: 0
+        if (!prefs.lteEnabled) { toast("사장님 모드에서만 바꿀 수 있어요"); return }
+        val h = host.trim()
+        val p = port.trim().toIntOrNull()
+        if (h.isNotEmpty() && (p == null || p !in 1..65535)) { toast("포트는 1~65535 사이 숫자로 입력해 주세요"); return }
+        prefs.extHost = h
+        prefs.extPort = if (h.isEmpty()) 0 else p ?: 0
         prefs.activeBase = ""
         AlertService.instance?.wake()
         toast(if (prefs.extHost.isNotEmpty() && prefs.extPort > 0) "저장됨 (${prefs.extHost}:${prefs.extPort})" else "LTE 접속 사용 안 함")
