@@ -1737,6 +1737,8 @@ input[type=range]{
     const low = started && !!o.low;
     const remain = Number(o.remain) || 0;
     const potsNow = Math.round((Number(o.potsNow) || 0) * 10) / 10;
+    const usedToday = Math.max(0, Math.round(Number(o.usedToday) || 0));
+    const usedPots = Math.max(0, Number(o.usedPots) || 0);
 
     const card = document.createElement('div');
     card.className = 'card' + (low ? ' danger' : !started ? ' warn' : '');
@@ -1747,8 +1749,8 @@ input[type=range]{
     else rightHtml = `<span class="hero-num">약 ${remain}공기</span>`;
 
     const subHtml = low
-      ? `<div class="card-sub danger">약 ${remain}공기 남음 · ${potsNow.toFixed(1)}솥</div>`
-      : (started ? `<div class="card-sub">현재 ${potsNow.toFixed(1)}솥 기준</div>` : '');
+      ? `<div class="card-sub danger">약 ${remain}공기 남음 · ${potsNow.toFixed(1)}솥 · 오늘 ${usedPots.toFixed(1)}솥 나감</div>`
+      : (started ? `<div class="card-sub">현재 ${potsNow.toFixed(1)}솥 · 오늘 ${usedPots.toFixed(1)}솥(${usedToday}공기) 나감</div>` : '');
 
     card.innerHTML = `<div class="card-head"><div><h3 class="card-title">공기밥</h3>${subHtml}</div>${rightHtml}</div>`;
 
@@ -1811,13 +1813,15 @@ input[type=range]{
       });
     }
 
+    // 다 쓴 빈 솥도 남겨 두고 '빈 솥'으로 표시 (오늘 몇 솥이 나갔는지 보이게). '지금' 솥 = 처음으로 밥이 남은 솥
+    const nowIdx = pots.findIndex((p) => Number(p) > 0);
     const list = started
       ? [
           ...pots.map((pct, i) => ({
             type: 'pot',
             pct,
-            label: i === 0 ? '지금' : `${i + 1}솥`,
-            now: i === 0,
+            label: Number(pct) <= 0 ? '빈 솥' : (i === nowIdx ? '지금' : `${i + 1}솥`),
+            now: i === nowIdx,
             idx: i
           })),
           ...cookItems
@@ -1841,7 +1845,7 @@ input[type=range]{
         bindLongPress(el, () => {
           const total = list.filter((x) => x.type === 'pot').reduce((a, x) => a + per * x.pct / 100, 0);
           const rest = total - per * item.pct / 100;
-          openEditPctSheet('rice', `공기밥 · ${item.idx === 0 ? '지금 솥' : `${item.idx + 1}번째 솥`}`, item, per, rest, '공기');
+          openEditPctSheet('rice', `공기밥 · ${item.now ? '지금 솥' : `${item.idx + 1}번째 솥`}`, item, per, rest, '공기');
         });
       } else if (item.type === 'cook') {
         el.onclick = () => {

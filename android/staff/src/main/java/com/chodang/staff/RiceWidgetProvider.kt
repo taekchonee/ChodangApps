@@ -179,9 +179,12 @@ class RiceWidgetProvider : AppWidgetProvider() {
         val potsArr = rice.optJSONArray("pots")
         val pots = mutableListOf<PotDraw>()
         if (potsArr != null) {
+            // 서버는 다 쓴 빈 솥도 목록에 남겨 주지만, 위젯은 자리가 좁아 밥이 남은 솥만 그림 (하나도 없으면 빈 솥 하나)
             for (i in 0 until potsArr.length()) {
-                pots += PotDraw(pct = potsArr.optInt(i, 0))
+                val pct = potsArr.optInt(i, 0)
+                if (pct > 0) pots += PotDraw(pct = pct)
             }
+            if (pots.isEmpty() && potsArr.length() > 0) pots += PotDraw(pct = 0)
         }
         if (cookerPhase == "cooking") {
             pots += PotDraw(pct = 0, cookingMin = remainMin)

@@ -137,10 +137,15 @@ class Soup(context: Context) {
             } else {
                 emptyList()
             }
-            prefs.edit().putString("rice_day", t).putFloat("rice_used", 0f).putLong("rice_start", now)
+            // 날이 바뀌면 어제 다 쓴 빈 솥은 정리 (남은 밥이 있는 솥만 이월)
+            val ed = prefs.edit().putString("rice_day", t).putFloat("rice_used", 0f).putLong("rice_start", now)
                 .putString("rice_cook", JSONArray(keepCook).toString())
                 .putBoolean("alerted_rice", false)
-                .putLong("rice_done_at", 0L).putBoolean("rice_stir_reminded", false).apply()
+                .putLong("rice_done_at", 0L).putBoolean("rice_stir_reminded", false)
+            if (prefs.contains("rice_pots")) {
+                ed.putString("rice_pots", JSONArray(riceAmts().filter { it > 0.001 }.ifEmpty { listOf(0.0) }).toString())
+            }
+            ed.apply()
         }
     }
 
@@ -281,9 +286,19 @@ class Soup(context: Context) {
         val a = JSONArray(prefs.getString("rice_pots", "[]")); (0 until a.length()).map { a.getDouble(it) }.toMutableList()
     }.getOrDefault(mutableListOf())
 
+    /** 오늘 지은 솥을 순서대로 저장. 다 쓴 빈 솥(0)도 지우지 않고 남겨 둠 → 오늘 몇 솥이 나갔는지 보임 (날이 바뀌면 초기화) */
     private fun saveRice(list: List<Double>) {
-        val keep = list.filter { it > 0.001 }.ifEmpty { listOf(0.0) }
+        val keep = list.map { if (it > 0.001) it else 0.0 }.ifEmpty { listOf(0.0) }
         prefs.edit().putString("rice_pots", JSONArray(keep).toString()).apply()
+    }
+
+    /**
+     * 새 솥을 더하기 위한 목록. 빈 솥은 그대로 두되, 하루 시작할 때 만든 자리표시용 빈 솥([0.0], 아직 한 공기도 안 나감)은 지움.
+     */
+    private fun riceAmtsForAdd(): MutableList<Double> {
+        val a = riceAmts()
+        if (a.size == 1 && a[0] <= 0.001 && prefs.getFloat("rice_used", 0f) <= 0.001f) a.clear()
+        return a
     }
 
     private fun cooking(): MutableList<Long> = runCatching {
@@ -499,7 +514,7 @@ class Soup(context: Context) {
         val c = cooking()
         val hadCooking = c.isNotEmpty()
         if (hadCooking) c.removeAt(0)
-        val a = riceAmts().filter { it > 0.001 }.toMutableList()
+        val a = riceAmtsForAdd()
         a += rice().perPot.toDouble()
         val prevPhase = rawCookerPhase(now)
         val ed = prefs.edit().putString("rice_cook", JSONArray(c).toString())
@@ -685,7 +700,7 @@ class Soup(context: Context) {
         val done = c.filter { it <= now }
         if (done.isNotEmpty()) {
             c.removeAll(done)
-            val a = riceAmts().filter { it > 0.001 }.toMutableList()
+            val a = riceAmtsForAdd()
             repeat(done.size) { a += rice().perPot.toDouble() }
             prefs.edit().putString("rice_cook", JSONArray(c).toString())
                 .putLong("rice_done_at", now)
@@ -776,6 +791,9 @@ class Soup(context: Context) {
             val pl = plan(now)
             val doneAt = if (cs.phase == PHASE_WARMING) cs.sinceAt else 0L
             val doneMin = if (cs.phase == PHASE_WARMING) cs.warmMin else -1
+            val usedToday = prefs.getFloat("rice_used", 0f).toDouble().coerceAtLeast(0.0)
+            o.put("usedToday", usedToday.roundToInt())
+                .put("usedPots", if (rc.perPot > 0) (usedToday / rc.perPot * 10).roundToInt() / 10.0 else 0.0)
             o.put("remain", a.sum().roundToInt()).put("potsNow", (a.sum() / rc.perPot * 10).roundToInt() / 10.0)
                 .put("pots", JSONArray(a.map { (it / rc.perPot * 100).roundToInt().coerceIn(0, 100) }))
                 .put("cooking", JSONArray(cooking().map { kotlin.math.ceil(((it - now) / 60_000.0).coerceAtLeast(0.0)).toInt() }))
