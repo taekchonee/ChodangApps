@@ -380,6 +380,18 @@ input[type=range]{
   opacity:0;pointer-events:none;transition:opacity .18s;
 }
 .toast.show{opacity:1}
+/* 자가진단 신호등 (사장님 모드 전용) */
+.health-bar{padding:6px 14px 8px;background:var(--surface);border-bottom:1px solid var(--border)}
+.health-chips{display:flex;flex-wrap:wrap;gap:6px}
+.hchip{display:inline-flex;align-items:center;gap:5px;font-size:12.5px;font-weight:600;padding:5px 10px;border-radius:999px;border:1px solid transparent}
+.hchip i{width:8px;height:8px;border-radius:50%;display:inline-block}
+.hchip.ok{background:#ECFDF5;color:#047857;border-color:#A7F3D0}.hchip.ok i{background:#10B981}
+.hchip.warn{background:var(--warn-soft);color:var(--warn-text);border-color:var(--warn-border)}.hchip.warn i{background:var(--warn)}
+.hchip.bad{background:var(--danger-soft);color:var(--danger-text);border-color:var(--danger-border)}.hchip.bad i{background:var(--danger)}
+.hchip.idle{background:var(--subtle);color:var(--text-2);border-color:var(--border)}.hchip.idle i{background:var(--text-3)}
+.health-msgs{margin-top:6px;font-size:12.5px;line-height:1.5}
+.health-msgs .bad{color:var(--danger-text)}
+.health-msgs .warn{color:var(--warn-text)}
 </style>
 </head>
 <body>
@@ -394,6 +406,9 @@ input[type=range]{
     <button class="seg-btn hidden" data-tab="tablet" id="tabTabletBtn" role="tab">태블릿</button>
   </div>
 </div>
+
+<!-- 자가진단 신호등 (사장님 모드에서만 보임) -->
+<div class="health-bar hidden" id="healthBar"></div>
 
 <!-- 1. 주방 현황 탭 -->
 <section id="sec-kitchen" class="page">
@@ -657,6 +672,29 @@ input[type=range]{
     }
   }
 
+  /* ---------------- 자가진단 신호등 (사장님 모드 전용, 포스기 /api/health) ---------------- */
+  const HEALTH_NAMES = { pos: '포스 화면', phones: '직원 폰', tablets: '태블릿', signals: '밥솥·온도' };
+  function renderHealth(d) {
+    const bar = $('healthBar');
+    if (!d || !Array.isArray(d.chips)) { bar.classList.add('hidden'); bar.innerHTML = ''; return; }
+    const chips = d.chips.map((c) => `<span class="hchip ${esc(c.level)}"><i></i>${esc(c.label)}</span>`).join('');
+    const msgs = d.chips
+      .filter((c) => c.text && (c.level === 'bad' || c.level === 'warn'))
+      .map((c) => `<div class="${esc(c.level)}">${esc(HEALTH_NAMES[c.key] || '')}: ${esc(c.text)}</div>`).join('');
+    bar.innerHTML = `<div class="health-chips">${chips}</div>` + (msgs ? `<div class="health-msgs">${msgs}</div>` : '');
+    bar.classList.remove('hidden');
+  }
+  async function loadHealth() {
+    const bar = $('healthBar');
+    if (!state.ownerMode) { bar.classList.add('hidden'); return; }
+    try {
+      renderHealth(await apiFetch('/api/health'));
+    } catch (e) {
+      bar.innerHTML = '<div class="health-msgs"><div class="bad">포스기에 연결되지 않았어요</div></div>';
+      bar.classList.remove('hidden');
+    }
+  }
+
   /* ---------------- 네이티브 브리지 비동기 콜백 ---------------- */
   let cbSeq = 1;
   const pendingCbs = new Map();
@@ -746,6 +784,7 @@ input[type=range]{
     if (!s) return;
     const prevConn = state.connected;
     const prevBase = state.activeBase;
+    const wasOwner = state.ownerMode;
     state.role = s.role || (s.ownerMode ? 'owner' : 'staff');
     state.ownerMode = state.role === 'owner' || !!s.ownerMode;
     state.alertOn = s.alertOn !== false;
@@ -755,6 +794,8 @@ input[type=range]{
 
     $('tabBaljuBtn').classList.toggle('hidden', !state.ownerMode);
     $('tabTabletBtn').classList.toggle('hidden', !state.ownerMode);
+    if (!state.ownerMode) $('healthBar').classList.add('hidden');
+    else if (!wasOwner) loadHealth();
     if (!state.ownerMode && (state.tab === 'balju' || state.tab === 'tablet')) {
       switchTab('kitchen');
     }
@@ -3368,9 +3409,13 @@ input[type=range]{
 
   pollKitchen(true);
   fetchRecipes();
+  loadHealth();
   setInterval(() => {
     if (document.visibilityState !== 'hidden') pollKitchen(false);
   }, 5000);
+  setInterval(() => {
+    if (document.visibilityState !== 'hidden') loadHealth();
+  }, 10000);
   setInterval(() => {
     const b = $('miyeokTimerBadge');
     if (!b) return;

@@ -414,6 +414,21 @@ class TabletHub(
         return JSONArray(sum.entries.sortedByDescending { it.value }.take(12).map { it.key })
     }
 
+    /** 자가진단용: 등록된 태블릿 수, 지금 연결 중인 수, 끊긴 칸(번호·끊긴 초) */
+    @Synchronized fun healthJson(now: Long = System.currentTimeMillis()): JSONObject {
+        var taken = 0
+        var online = 0
+        val off = JSONArray()
+        slots.forEach { s ->
+            if (s.device.isNotEmpty()) {
+                taken++
+                if (now - s.lastSeen < 90_000L) online++
+                else off.put(JSONObject().put("no", s.no).put("sec", ((now - s.lastSeen) / 1000L).toInt()))
+            }
+        }
+        return JSONObject().put("taken", taken).put("online", online).put("offline", off)
+    }
+
     @Synchronized fun adminJson(): JSONObject {
         val now = System.currentTimeMillis()
         val sl = JSONArray()

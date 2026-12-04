@@ -206,6 +206,9 @@ class Soup(context: Context) {
         }
     }
 
+    /** 밥솥 플러그 신호를 마지막으로 받은 시각 (없으면 0) */
+    @Synchronized fun cookerStatusAt(): Long = prefs.getLong("cooker_status_at", 0L)
+
     @Synchronized fun cookerStatus(now: Long = System.currentTimeMillis()): String =
         resolveCookerState(now).label
 

@@ -693,6 +693,8 @@ class AlertService : Service() {
                             if (!shouldPlay) continue
                             val baseTxt = item.optString("text", "")
                             val audioId = item.optString("audioId", "").trim()
+                            // KDS 모드 기기(주방 화면)에서는 워키토키 생음성은 재생하지 않음 (그 밖의 방송은 직원과 똑같이 받음)
+                            if (audioId.isNotEmpty() && prefs.deviceMode == "kds") continue
                             if (audioId.isNotEmpty()) {
                                 if (audioId == lastSelfAudioId &&
                                     System.currentTimeMillis() - lastSelfAudioAt < 30_000L

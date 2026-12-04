@@ -211,6 +211,72 @@ class KdsServer(
         return obj.toString()
     }
 
+    /**
+     * 자가진단 신호등 (사장님 앱 상단 칩): 포스 화면·직원 폰·태블릿·밥솥/온도 신호.
+     * level: ok(초록) / warn(노랑) / bad(빨강) / idle(회색, 영업시간 밖이거나 해당 없음)
+     */
+    private fun healthJson(): String {
+        val now = System.currentTimeMillis()
+        val cal = java.util.Calendar.getInstance().apply { timeInMillis = now }
+        val minute = cal.get(java.util.Calendar.HOUR_OF_DAY) * 60 + cal.get(java.util.Calendar.MINUTE)
+        val business = cal.get(java.util.Calendar.DAY_OF_WEEK) != java.util.Calendar.MONDAY && minute in (8 * 60 + 30)..(15 * 60)
+        // 영업시간 밖에는 경고를 내지 않음 (회색)
+        fun lv(level: String) = if (!business && (level == "warn" || level == "bad")) "idle" else level
+        fun chip(key: String, label: String, level: String, text: String) =
+            org.json.JSONObject().put("key", key).put("label", label).put("level", lv(level)).put("text", text)
+        val chips = org.json.JSONArray()
+
+        // 1) 포스 화면: 테이블 화면을 마지막으로 읽은 뒤 몇 분 지났는지 (잠깐 다른 화면은 정상)
+        val sc = ServeService.instance?.healthScanJson()
+        if (sc == null) {
+            chips.put(chip("pos", "포스 화면", "bad", "서빙매니저가 포스 화면을 읽지 못하고 있어요"))
+        } else if (sc.optBoolean("live")) {
+            chips.put(chip("pos", "포스 화면", "ok", ""))
+        } else {
+            val min = ((now - sc.optLong("lastLiveAt", now)) / 60_000L).toInt().coerceAtLeast(0)
+            val why = when {
+                !sc.optBoolean("targetVisible") -> "포스기가 이지포스 화면이 아니에요"
+                sc.optBoolean("stale") -> "화면 읽기가 멈췄어요"
+                else -> "포스기가 테이블 화면이 아니에요"
+            }
+            val level = if (min >= 10) "bad" else if (min >= 3) "warn" else "ok"
+            chips.put(chip("pos", "포스 화면", level, if (level == "ok") "" else "$why (${min}분째)"))
+        }
+
+        // 2) 방송을 받는 폰(직원·KDS·사장님 폰)
+        val phones = announcer.phonesOnline()
+        chips.put(chip("phones", "직원 폰 ${phones}대", if (phones == 0) "bad" else "ok",
+            if (phones == 0) "방송을 받고 있는 폰이 없어요" else ""))
+
+        // 3) 손님 태블릿
+        val th = tablet?.healthJson(now)
+        val taken = th?.optInt("taken") ?: 0
+        val online = th?.optInt("online") ?: 0
+        if (th == null || taken == 0) {
+            chips.put(chip("tablets", "태블릿", "idle", ""))
+        } else {
+            val off = th.optJSONArray("offline") ?: org.json.JSONArray()
+            val lines = (0 until off.length()).take(3).map { i ->
+                val o = off.getJSONObject(i)
+                val m = (o.optInt("sec") / 60).coerceAtLeast(1)
+                "${o.optInt("no")}호가 ${m}분째 응답 없음"
+            }
+            val level = if (online == taken) "ok" else if (online == 0) "bad" else "warn"
+            chips.put(chip("tablets", "태블릿 $online/$taken", level, lines.joinToString(", ")))
+        }
+
+        // 4) 밥솥·두부 온도 신호(HA): 가장 최근 신호가 얼마나 오래됐는지
+        val ages = listOf(dashTofuAt, soup.cookerStatusAt()).filter { it > 0L }.map { now - it }
+        if (ages.isEmpty()) {
+            chips.put(chip("signals", "밥솥·온도", "idle", ""))
+        } else {
+            val min = ((ages.minOrNull() ?: 0L) / 60_000L).toInt()
+            val level = if (min >= 180) "bad" else if (min >= 60) "warn" else "ok"
+            chips.put(chip("signals", "밥솥·온도", level, if (level == "ok") "" else "온도·밥솥 신호가 ${min}분째 없어요"))
+        }
+        return org.json.JSONObject().put("at", now).put("business", business).put("chips", chips).toString()
+    }
+
     private fun createHttpPool(): ThreadPoolExecutor {
         val seq = AtomicInteger(1)
         val factory = ThreadFactory { r ->
@@ -304,6 +370,8 @@ class KdsServer(
                 send(sock, 200, "application/json; charset=utf-8", (ServeService.instance?.floorLayoutJson() ?: "{\"tables\":[]}").toByteArray())
             method == "GET" && path == "/api/floor/state" ->
                 send(sock, 200, "application/json; charset=utf-8", (ServeService.instance?.floorStateJson() ?: "{\"live\":false,\"tables\":[]}").toByteArray())
+            method == "GET" && path == "/api/health" ->
+                send(sock, 200, "application/json; charset=utf-8", healthJson().toByteArray())
             method == "GET" && path == "/api/state" ->
                 send(sock, 200, "application/json; charset=utf-8", stateJson().toByteArray())
             method == "GET" && path == "/api/recipes" ->

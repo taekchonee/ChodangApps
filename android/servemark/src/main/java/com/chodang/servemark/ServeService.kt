@@ -80,8 +80,10 @@ class ServeService : AccessibilityService() {
     private var memoShownLayout = ""
     private lateinit var wm: WindowManager
     private var overlay: OverlayView? = null
-    private var visibleTables: List<Table> = emptyList()
-    private var targetVisible = false
+    @Volatile private var visibleTables: List<Table> = emptyList()
+    @Volatile private var targetVisible = false
+    /** 테이블 화면을 마지막으로 제대로 읽은 시각 (자가진단용, 시작 시각으로 초기화) */
+    @Volatile private var lastLiveAt = System.currentTimeMillis()
     /** 창이 바뀐 직후 ~ 다음 화면 읽기 전까지: 이전 화면의 표시(서빙완료·대기 순번 등)를 그리지 않음 (잔상 방지) */
     @Volatile private var overlayStale = false
     @Volatile private var lastUserTouchAt = 0L
@@ -366,6 +368,7 @@ class ServeService : AccessibilityService() {
             (normal.ifEmpty { occ }).maxByOrNull { it.bounds.width().toLong() * it.bounds.height() }!!
         }
         Diag.lastScan = "테이블 ${visibleTables.size}개: " + visibleTables.joinToString(" ") { it.label + if (it.occupied) "(주문)" else "" }
+        if (visibleTables.size >= 5) lastLiveAt = System.currentTimeMillis()
 
         // 테이블 화면이 확실할 때만(5개 이상 보일 때) 결제 완료·새 주문·추가 주문을 판단합니다.
         if (visibleTables.size >= 5) {
@@ -828,6 +831,17 @@ class ServeService : AccessibilityService() {
 
     /** 배치 한 번 (칸 이름과 상대 위치) */
     fun floorLayoutJson(): String = org.json.JSONObject().put("tables", layoutArray()).toString()
+
+    /** 자가진단용: 포스 테이블 화면을 지금 읽고 있는지, 마지막으로 읽은 시각 */
+    fun healthScanJson(): org.json.JSONObject {
+        val tables = visibleTables.size
+        return org.json.JSONObject()
+            .put("live", targetVisible && !overlayStale && tables >= 5)
+            .put("targetVisible", targetVisible)
+            .put("stale", overlayStale)
+            .put("tables", tables)
+            .put("lastLiveAt", lastLiveAt)
+    }
 
     /** 칸마다 지금 상태: 손님·금액·서빙완료·선결제·조리 대기·서빙 순번·요청사항 */
     fun floorStateJson(): String {
