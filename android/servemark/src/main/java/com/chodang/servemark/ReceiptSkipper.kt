@@ -72,11 +72,17 @@ class ReceiptSkipper(
         }
     }
 
-    /** '미출력' 글자가 있는 누를 수 있는 버튼 ('출력' 만 있는 버튼은 해당 없음) */
-    private fun findNoPrintButton(root: AccessibilityNodeInfo): AccessibilityNodeInfo? =
-        root.findAccessibilityNodeInfosByText("미출력").firstOrNull { n ->
+    /** '미출력' 글자가 있는 누를 수 있는 버튼 ('영수증'·'출력' 창일 때만 인식) */
+    private fun findNoPrintButton(root: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        val isReceiptWindow = root.findAccessibilityNodeInfosByText("영수증").any { it.isVisibleToUser } ||
+            root.findAccessibilityNodeInfosByText("출력").any {
+                it.isVisibleToUser && it.text?.toString()?.replace(Regex("\\s+"), "") == "출력"
+            }
+        if (!isReceiptWindow) return null
+        return root.findAccessibilityNodeInfosByText("미출력").firstOrNull { n ->
             val t = n.text?.toString()?.replace(Regex("\\s+"), "").orEmpty()
             n.isVisibleToUser && t.length <= 8 && t.contains("미출력") &&
                 (n.isClickable || n.parent?.isClickable == true)
         }
+    }
 }

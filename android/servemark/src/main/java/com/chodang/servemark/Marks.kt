@@ -5,8 +5,28 @@ import android.content.Context
 /** 서빙완료로 표시된 테이블 이름들 (앱을 다시 켜도 유지). */
 class Marks(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("marks", Context.MODE_PRIVATE)
+    @Volatile private var workDay = ""
 
-    fun all(): Set<String> = prefs.getStringSet("tables", emptySet())!!.toSet()
+    private fun todayStr(now: Long) = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date(now))
+
+    /** 날짜가 바뀌거나 12시간 넘은 어제 잔류 테이블 표시·선결제·주문 기록을 정리합니다. */
+    @Synchronized fun ensureDay(now: Long = System.currentTimeMillis()) {
+        val today = todayStr(now)
+        if (workDay == today) return
+        val saved = prefs.getString("work_day", "").orEmpty()
+        if (saved == today) { workDay = today; return }
+        val e = prefs.edit().putString("work_day", today)
+        if (saved.isNotEmpty() || prefs.all.keys.any { k ->
+                k.startsWith("seen:") && (now - prefs.getLong(k, 0L) > 12 * 3600_000L || todayStr(prefs.getLong(k, 0L)) != today)
+            }) {
+            e.putStringSet("tables", emptySet()).putStringSet("prepaid", emptySet())
+            prefs.all.keys.filter { it.startsWith("seen:") || it.startsWith("amt:") || it.startsWith("prio:") }.forEach { e.remove(it) }
+        }
+        e.apply()
+        workDay = today
+    }
+
+    fun all(): Set<String> { ensureDay(); return prefs.getStringSet("tables", emptySet())!!.toSet() }
 
     fun has(table: String) = table in all()
 
@@ -20,7 +40,7 @@ class Marks(context: Context) {
     fun clear() = save(emptySet())
 
     // ---- 선결제 (결제가 서빙완료·조리완료보다 먼저 끝난 테이블): 오버레이에 '선결제' 테두리 표시, 길게 눌러 해제 ----
-    fun prepaidAll(): Set<String> = prefs.getStringSet("prepaid", emptySet())!!.toSet()
+    fun prepaidAll(): Set<String> { ensureDay(); return prefs.getStringSet("prepaid", emptySet())!!.toSet() }
     fun isPrepaid(table: String) = table in prepaidAll()
     fun addPrepaid(table: String) { prefs.edit().putStringSet("prepaid", prepaidAll() + table).apply() }
     fun removePrepaid(table: String) { if (isPrepaid(table)) prefs.edit().putStringSet("prepaid", prepaidAll() - table).apply() }
@@ -28,7 +48,7 @@ class Marks(context: Context) {
     private fun save(s: Set<String>) { prefs.edit().putStringSet("tables", s).apply() }
 
     // ---- 서빙 순서 (테이블별 주문 시작 시각·금액·우선 시각) ----
-    fun orderSince(t: String) = prefs.getLong("seen:$t", 0L)
+    fun orderSince(t: String): Long { ensureDay(); return prefs.getLong("seen:$t", 0L) }
     fun lastAmount(t: String) = prefs.getLong("amt:$t", 0L)
     fun priority(t: String) = prefs.getLong("prio:$t", 0L)
     fun startOrder(t: String, at: Long, amount: Long) {

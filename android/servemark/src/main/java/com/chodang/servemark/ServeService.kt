@@ -88,6 +88,7 @@ class ServeService : AccessibilityService() {
     @Volatile private var overlayStale = false
     @Volatile private var lastUserTouchAt = 0L
     private val scanRunnable = Runnable { scan() }
+    private val goneCheckRunnable = Runnable { scan() }
     private var soupTicks = 0
     private val ticker = object : Runnable {
         override fun run() {
@@ -289,6 +290,7 @@ class ServeService : AccessibilityService() {
             Diag.add("길게 누름: $label 선결제 해제")
             overlay?.invalidate()
             handler.post(scanRunnable)
+            closeTargetTable = label
             closeDeadline = System.currentTimeMillis() + 4000
             return
         }
@@ -304,6 +306,7 @@ class ServeService : AccessibilityService() {
         overlay?.invalidate()
         handler.post(scanRunnable)
         // 손을 떼면 이지포스가 일반 터치로도 받아 주문 화면(매출등록)을 엽니다 → 4초 안에 열리면 X 를 한 번 눌러 닫습니다.
+        closeTargetTable = label
         closeDeadline = System.currentTimeMillis() + 4000
     }
 
@@ -312,6 +315,7 @@ class ServeService : AccessibilityService() {
     // ------------------------------------------------------------------
 
     @Volatile private var closeDeadline = 0L
+    @Volatile private var closeTargetTable: String? = null
     @Volatile private var lastWindowClass = ""
 
     private val closeOrderScreen = object : Runnable {
@@ -321,10 +325,13 @@ class ServeService : AccessibilityService() {
             if (!lastWindowClass.endsWith("EasySale")) return
             val root = rootInActiveWindow ?: return run { handler.postDelayed(this, 200) }
             if (root.packageName?.toString() != marks.targetPackage) return
+            val openedTable = currentEasySaleTable(root)
+            if (closeTargetTable != null && openedTable != null && openedTable != closeTargetTable) return
             val btn = root.findAccessibilityNodeInfosByViewId("${marks.targetPackage}:id/btnClose")
                 .firstOrNull { it.isVisibleToUser && (it.isClickable || it.parent?.isClickable == true) }
             if (btn == null) { handler.postDelayed(this, 200); return }
             closeDeadline = 0L  // 한 번만
+            closeTargetTable = null
             val target = if (btn.isClickable) btn else btn.parent
             val ok = target.performAction(AccessibilityNodeInfo.ACTION_CLICK)
             Diag.add("주문 화면 자동 닫기: ${if (ok) "성공" else "실패"}")
@@ -401,7 +408,7 @@ class ServeService : AccessibilityService() {
         (memoViews.keys - want.keys).forEach { t -> memoViews.remove(t)?.let { v -> runCatching { wm.removeView(v) } } }
         want.forEach { (table, memo) ->
             val cell = byLabel[table]!!.bounds
-            val size = (34 * d).toInt()
+            val size = (48 * d).toInt()
             val v = memoViews[table] ?: TextView(this).apply {
                 text = "📝"
                 textSize = 17f
@@ -437,8 +444,8 @@ class ServeService : AccessibilityService() {
         (prepaidViews.keys - want.keys).toList().forEach { t -> prepaidViews.remove(t)?.let { v -> runCatching { wm.removeView(v) } } }
         val d = resources.displayMetrics.density
         want.forEach { (table, t) ->
-            val w = minOf(t.bounds.width() - (8 * d).toInt(), (96 * d).toInt()).coerceAtLeast((48 * d).toInt())
-            val h = (36 * d).toInt()
+            val w = minOf(t.bounds.width() - (8 * d).toInt(), (104 * d).toInt()).coerceAtLeast((56 * d).toInt())
+            val h = minOf(t.bounds.height() - (4 * d).toInt(), (48 * d).toInt()).coerceAtLeast((36 * d).toInt())
             val v = prepaidViews[table] ?: TextView(this).apply {
                 text = "선결제 해제"
                 textSize = 13f
@@ -454,6 +461,7 @@ class ServeService : AccessibilityService() {
                 setOnClickListener {
                     marks.removePrepaid(table)
                     Diag.add("선결제 해제 버튼: $table")
+                    android.widget.Toast.makeText(this@ServeService, "${table}번 선결제 해제됨", android.widget.Toast.LENGTH_SHORT).show()
                     updatePrepaidViews()
                     this@ServeService.overlay?.invalidate()
                     handler.post(scanRunnable)
@@ -465,7 +473,7 @@ class ServeService : AccessibilityService() {
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                     WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
                 PixelFormat.TRANSLUCENT,
-            ).apply { gravity = Gravity.TOP or Gravity.START; x = t.bounds.centerX() - w / 2; y = t.bounds.centerY() - h / 2 }
+            ).apply { gravity = Gravity.TOP or Gravity.START; x = t.bounds.centerX() - w / 2; y = t.bounds.bottom - h - (2 * d).toInt() }
             runCatching { if (v.parent == null) wm.addView(v, lp) else wm.updateViewLayout(v, lp) }
         }
     }
@@ -512,6 +520,7 @@ class ServeService : AccessibilityService() {
             }
             fun btn(label: String, fill: String, onTap: () -> Unit) = TextView(this@ServeService).apply {
                 text = label; setTextColor(Color.WHITE); textSize = 17f; typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
+                minimumHeight = (48 * d).toInt()
                 setPadding((18 * d).toInt(), (10 * d).toInt(), (18 * d).toInt(), (10 * d).toInt())
                 background = GradientDrawable().apply { setColor(Color.parseColor(fill)); cornerRadius = 10 * d }
                 setOnClickListener { onTap() }
@@ -601,6 +610,13 @@ class ServeService : AccessibilityService() {
         val now = System.currentTimeMillis()
         val cancelled = isCancel(now)
         if (cancelled) cancelPromptAt = 0L
+        if (table.startsWith("포장")) {
+            Diag.add("$table 비워짐 → ${if (cancelled) "취소로 봄" else "결제로 봄"} (취소신호 ${ago(now, cancelPromptAt)}, 결제신호 ${ago(now, payAt)})")
+            if (soup.knows(table)) soup.release(table, cancelled)
+            val prevAmt = takeoutAmounts.remove(table) ?: 0L
+            if (!cancelled && prevAmt > 0L) kitchen.recordSale(prevAmt, now)
+            return
+        }
         Diag.add("$table 비워짐 → ${if (cancelled) "취소로 봄" else "결제로 봄"} (취소신호 ${ago(now, cancelPromptAt)}, 결제신호 ${ago(now, payAt)})")
         soup.release(table, cancelled)
         if (cancelled) {
@@ -609,8 +625,8 @@ class ServeService : AccessibilityService() {
         } else {
             val paidAmt = marks.lastAmount(table)
             if (paidAmt > 0L) kitchen.recordSale(paidAmt, now)
-            // 서빙완료 표시가 없는데 결제가 끝났으면 선결제: 주방 주문표는 남기고, 오버레이에 '선결제' 표시
-            val prepaid = !marks.has(table)
+            // 서빙완료 전이면서 아직 조리완료도 안 된 조리 메뉴가 남아 있을 때만 선결제
+            val prepaid = !marks.has(table) && kitchen.hasUncooked(table)
             kitchen.clearTable(table, forget = true, keepPending = prepaid)
             if (prepaid) { marks.addPrepaid(table); Diag.add("$table 선결제 (서빙·조리 전 결제) → 주방 주문표 유지, 오버레이 선결제 표시") }
             else Diag.add("$table 결제 완료 → 서빙완료 표시 삭제")
@@ -625,28 +641,31 @@ class ServeService : AccessibilityService() {
     private fun updateQueue() {
         val now = System.currentTimeMillis()
         val byLabel = visibleTables.associateBy { it.label }
-        // 1) 비워진 테이블 기록 (이전에 주문이 있었던 곳)
+        // 1) 비워진 테이블 기록 (이전에 주문이 있었던 곳, 포장 포함)
         var addedGone = false
         visibleTables.forEach { t ->
-            if (t.label.startsWith("포장") || t.occupied || t.label in gone) return@forEach
-            if (kitchen.knownTable(t.label) || marks.orderSince(t.label) != 0L) {
+            if (t.occupied || t.label in gone) return@forEach
+            if (t.label.startsWith("포장")) {
+                if (soup.knows(t.label) || t.label in takeoutAmounts) {
+                    gone[t.label] = Gone(emptyMap(), takeoutAmounts[t.label] ?: 0L, now)
+                    addedGone = true
+                }
+            } else if (kitchen.knownTable(t.label) || marks.orderSince(t.label) != 0L) {
                 gone[t.label] = Gone(kitchen.itemsOf(t.label), marks.lastAmount(t.label), now)
                 addedGone = true
             }
         }
-        if (addedGone) handler.postDelayed(scanRunnable, 1_600L)
+        if (addedGone) {
+            handler.removeCallbacks(goneCheckRunnable)
+            handler.postDelayed(goneCheckRunnable, 1_600L)
+        }
         // 포장: 서빙 순서·주방 카드와 별개로 국 남은 양과 매출을 셉니다.
         visibleTables.filter { it.label.startsWith("포장") }.forEach { t ->
             if (t.occupied) {
+                gone[t.label]?.let { finishGone(t.label, it) }
                 val amt = amountOf(t)
                 if (amt > 0L) takeoutAmounts[t.label] = amt
                 soup.observe(t.label, itemsOf(t), served = false)
-            } else if (soup.knows(t.label) || t.label in takeoutAmounts) {
-                val cancelled = isCancel(now)
-                Diag.add("${t.label} 비워짐 → ${if (cancelled) "취소로 봄" else "결제로 봄"} (취소신호 ${ago(now, cancelPromptAt)}, 결제신호 ${ago(now, payAt)})")
-                if (soup.knows(t.label)) soup.release(t.label, cancelled)
-                val prevAmt = takeoutAmounts.remove(t.label) ?: 0L
-                if (!cancelled && prevAmt > 0L) kitchen.recordSale(prevAmt, now)
             }
         }
         visibleTables.forEach { t ->
@@ -672,7 +691,7 @@ class ServeService : AccessibilityService() {
                     soup.move(movedFrom, t.label)
                     tablet?.moveMemo(movedFrom, t.label)
                     Diag.add("$movedFrom → ${t.label} 테이블 이동 감지 (서빙·주방·잔량 유지)")
-                } else {
+                } else if (items.isNotEmpty()) {
                     if (seen == 0L) {
                         marks.startOrder(t.label, now, amount)
                         Diag.add("${t.label} 새 주문 → 서빙 순서에 추가")
@@ -685,6 +704,7 @@ class ServeService : AccessibilityService() {
                 // (주방 화면의 '추가 주문' 카드와 방송은 그대로 나감)
                 if (marks.has(t.label)) Diag.add("${t.label} 추가 주문 (서빙완료 유지)")
             } else if (amount < marks.lastAmount(t.label)) {
+                cancelPromptAt = 0L
                 marks.setAmount(t.label, amount)  // 일부 취소
             }
         }
@@ -694,12 +714,17 @@ class ServeService : AccessibilityService() {
         }
         // 조리완료 후 3분이 지나도 서빙완료가 안 되면 자동으로 서빙완료 처리 (순서 줄이 막히지 않게)
         visibleTables.forEach { t ->
-            if (!t.occupied || marks.has(t.label)) return@forEach
+            if (!t.occupied) return@forEach
             val c = kitchen.cookedWaiting(t.label)
             if (c > 0L && now - c > AUTO_SERVE_MS) {
-                marks.add(t.label); kitchen.serve(t.label, now)
-                soup.setRiceServed(t.label, true)
-                Diag.add("${t.label} 조리완료 후 ${AUTO_SERVE_MS / 60_000}분 → 자동 서빙완료")
+                if (!marks.has(t.label)) {
+                    marks.add(t.label)
+                    soup.setRiceServed(t.label, true)
+                    Diag.add("${t.label} 조리완료 후 ${AUTO_SERVE_MS / 60_000}분 → 자동 서빙완료")
+                } else {
+                    Diag.add("${t.label} 추가주문 조리완료 후 ${AUTO_SERVE_MS / 60_000}분 → KDS 정리")
+                }
+                kitchen.serve(t.label, now)
             }
         }
         val marked = marks.all()
@@ -781,7 +806,7 @@ class ServeService : AccessibilityService() {
                 append("\n")
                 val s = length
                 append("길게 누르면 6초 숨김")
-                setSpan(AbsoluteSizeSpan(11, true), s, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                setSpan(AbsoluteSizeSpan(12, true), s, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 setSpan(ForegroundColorSpan(subColor), s, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             }
         } else {
@@ -899,6 +924,7 @@ class ServeService : AccessibilityService() {
             marks.removePrepaid(table)
             Diag.add("주문 화면 버튼: $table 선결제 해제")
             hideSaleButton()
+            closeTargetTable = table
             closeDeadline = System.currentTimeMillis() + 4000
             handler.post(closeOrderScreen)
             return
@@ -909,6 +935,7 @@ class ServeService : AccessibilityService() {
         Diag.add("주문 화면 버튼: $table 서빙완료 ${if (on) "표시" else "해제"}")
         hideSaleButton()
         // 표시 후 주문 화면을 닫습니다(그 화면의 X 하나만).
+        closeTargetTable = table
         closeDeadline = System.currentTimeMillis() + 4000
         handler.post(closeOrderScreen)
     }

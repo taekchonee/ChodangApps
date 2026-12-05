@@ -25,7 +25,7 @@ class Kitchen(context: Context) {
         val LOW: List<String> get() = RemoteConfig.low
         /** 여러 주문을 묶어 한 번에 조리하는 메뉴 → 주방 화면 위에 합계 */
         val BATCH: List<String> get() = RemoteConfig.batch
-        private const val PREPAID_DONE_KEEP = 15_000L
+        private const val PREPAID_DONE_KEEP = 3 * 60_000L
         /** 취소 표시를 남겨 두는 시간 */
         const val CANCEL_SHOW = 90_000L
 
@@ -385,10 +385,11 @@ class Kitchen(context: Context) {
         save()
     }
 
-    /** 서빙완료 해제(잘못 누름): 숨겼던 주문표를 원래 자리로 되살립니다. */
+    /** 서빙완료 해제(잘못 누름): 가장 최근 숨긴 주문표만 되살립니다. */
     @Synchronized fun unserve(table: String) {
         unserved += table
-        tickets.filter { it.table == table && it.served > 0L }.forEach { it.served = 0L }
+        tickets.filter { it.table == table && it.served > 0L && it.voided == 0L }
+            .maxByOrNull { it.served }?.let { it.served = 0L }
         save()
     }
 
@@ -403,9 +404,11 @@ class Kitchen(context: Context) {
         save()
     }
 
-    /** 오래된 취소 표시 정리 (주기적으로 호출) */
+    /** 오래된 취소·전날 잔류 티켓 정리 (주기적으로 호출) */
     @Synchronized fun expire(now: Long) {
+        val today = todayStr(now)
         var changed = tickets.removeAll { it.voided > 0L && now - it.voided > CANCEL_SHOW }
+        if (tickets.removeAll { (now - it.created > 12 * 3600_000L) || todayStr(it.created) != today }) changed = true
         // 선결제 주문표는 조리완료되면 (홀에는 이미 빈 테이블이라) 잠시 뒤 정리
         if (tickets.removeAll { it.prepaid && it.cooked > 0L && now - it.cooked > PREPAID_DONE_KEEP }) changed = true
         tickets.forEach { t ->
@@ -413,6 +416,11 @@ class Kitchen(context: Context) {
         }
         // 취소 표시가 끝났는데 조리할 메뉴가 하나도 안 남은 주문표(조리완료 포함)는 지웁니다.
         if (tickets.removeAll { it.voided == 0L && it.cancelled.isEmpty() && !needsCooking(it.items) }) changed = true
+        val staleTables = start.entries.filter { (_, v) -> now - v > 12 * 3600_000L || todayStr(v) != today }.map { it.key }
+        if (staleTables.isNotEmpty()) {
+            staleTables.forEach { t -> start.remove(t); lastItems.remove(t); unserved.remove(t) }
+            changed = true
+        }
         if (changed) save()
     }
 
@@ -588,14 +596,17 @@ class Kitchen(context: Context) {
             if (countJjamppong > 0) menuCounts["짬뽕순두부"] = countJjamppong
             if (countJeyuk > 0) menuCounts["제육불고기"] = countJeyuk
         }
-        ensureStatsDay(System.currentTimeMillis())
+        val now = System.currentTimeMillis()
+        ensureStatsDay(now)
         runCatching {
             val arr = JSONArray(prefs.getString("tickets", "[]"))
             for (i in 0 until arr.length()) {
                 val o = arr.getJSONObject(i)
+                val created = o.getLong("created")
+                if (now - created > 12 * 3600_000L || todayStr(created) != statsDay) continue
                 val kind = o.optString("kind", if (o.optBoolean("add")) "add" else "new")
                 tickets += Ticket(o.getLong("id"), o.getString("table"), unpairs(o.getJSONArray("items")), kind,
-                    o.getLong("created"), o.optLong("cooked"), unpairs(o.optJSONArray("cancelled")),
+                    created, o.optLong("cooked"), unpairs(o.optJSONArray("cancelled")),
                     o.optLong("cancelAt"), o.optLong("voided"), o.optString("movedFrom", "")).also { t ->
                     t.served = o.optLong("served")
                     t.prepaid = o.optBoolean("prepaid", false)
@@ -603,11 +614,16 @@ class Kitchen(context: Context) {
                 }
             }
             val st = JSONObject(prefs.getString("start", "{}"))
-            st.keys().forEach { start[it] = st.getLong(it) }
+            st.keys().forEach { k ->
+                val v = st.getLong(k)
+                if (now - v <= 12 * 3600_000L && todayStr(v) == statsDay) start[k] = v
+            }
             val last = JSONObject(prefs.getString("last", "{}"))
             last.keys().forEach { t ->
-                val m = last.getJSONObject(t)
-                lastItems[t] = m.keys().asSequence().associateWith { m.getInt(it) }
+                if (t in start || tickets.any { it.table == t }) {
+                    val m = last.getJSONObject(t)
+                    lastItems[t] = m.keys().asSequence().associateWith { m.getInt(it) }
+                }
             }
         }
         save()
