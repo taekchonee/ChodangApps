@@ -551,6 +551,16 @@ class KdsServer(
                 send(sock, 200, "application/json; charset=utf-8", soupJsonWithStats().toByteArray())
             method == "GET" && path == "/api/busy" ->
                 send(sock, 200, "application/json; charset=utf-8", busy.json().toByteArray())
+            method == "GET" && path == "/api/backup/export" -> {
+                val json = BackupManager.exportJson(app).toString()
+                send(sock, 200, "application/json; charset=utf-8", json.toByteArray())
+            }
+            method == "POST" && path == "/api/backup/import" -> {
+                val bodyStr = if (contentLength in 2..512_000) readExactBytes(bis, contentLength)?.toString(Charsets.UTF_8).orEmpty() else ""
+                val (ok, msg) = BackupManager.importJson(app, bodyStr)
+                val out = org.json.JSONObject().put("ok", ok).put("message", msg).toString()
+                send(sock, 200, "application/json; charset=utf-8", out.toByteArray())
+            }
             method == "POST" && path == "/api/soup/open" -> {
                 val manual = q("manual") == "1" || q("manual") == "true"
                 val ok = q("key")?.let { soup.open(it, manual) } ?: false

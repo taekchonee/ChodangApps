@@ -253,9 +253,12 @@ class MainActivity : Activity() {
 
         // KPI 1: 직원 폰 연결
         val c1 = UiKit.card(this, radiusDp = 18, padH = 14, padV = 14, elevationDp = 2f) {
+            background = UiKit.ripple(this@MainActivity, UiKit.C.bgSurface, 18, UiKit.C.borderSubtle, 1f)
+            isClickable = true
+            isFocusable = true
             addView(TextView(this@MainActivity).apply {
                 text = "직원 폰 연결"
-                textSize = 12f
+                textSize = 12.5f
                 typeface = Typeface.DEFAULT_BOLD
                 setTextColor(UiKit.C.textSecondary)
                 maxLines = 1
@@ -269,13 +272,21 @@ class MainActivity : Activity() {
                 maxLines = 1
             }
             addView(kpiPhonesVal)
+            addView(TextView(this@MainActivity).apply {
+                text = "눌러서 보기"
+                textSize = 12.5f
+                setTextColor(UiKit.C.primary)
+                setPadding(0, dp(2), 0, 0)
+                maxLines = 1
+            })
+            setOnClickListener { showPhoneList() }
         }
 
         // KPI 2: 서빙 대기
         val c2 = UiKit.card(this, radiusDp = 18, padH = 14, padV = 14, elevationDp = 2f) {
             addView(TextView(this@MainActivity).apply {
                 text = "서빙 대기"
-                textSize = 12f
+                textSize = 12.5f
                 typeface = Typeface.DEFAULT_BOLD
                 setTextColor(UiKit.C.textSecondary)
                 maxLines = 1
@@ -302,7 +313,7 @@ class MainActivity : Activity() {
             }
             headerRow.addView(TextView(this@MainActivity).apply {
                 text = "주방 화면"
-                textSize = 12f
+                textSize = 12.5f
                 typeface = Typeface.DEFAULT_BOLD
                 setTextColor(UiKit.C.textSecondary)
                 maxLines = 1
@@ -323,7 +334,7 @@ class MainActivity : Activity() {
 
             kpiKdsHint = TextView(this@MainActivity).apply {
                 text = "눌러서 복사"
-                textSize = 11f
+                textSize = 12.5f
                 setTextColor(UiKit.C.primary)
                 setPadding(0, dp(2), 0, 0)
                 maxLines = 1
@@ -389,7 +400,7 @@ class MainActivity : Activity() {
                 if (syncingSwitches) return@setOnCheckedChangeListener
                 val s = ServeService.instance
                 if (s == null) {
-                    toast("먼저 접근성에서 '서빙 표시'를 켜 주세요")
+                    toast("먼저 접근성에서 '서빙매니저(서빙 표시)'를 켜 주세요")
                     syncingSwitches = true
                     this.isChecked = !isChecked
                     syncingSwitches = false
@@ -425,7 +436,7 @@ class MainActivity : Activity() {
         val shortsRow = LinearLayout(this@MainActivity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            minimumHeight = dp(44)
+            minimumHeight = dp(48)
             isClickable = true
             isFocusable = true
             val texts = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
@@ -437,7 +448,7 @@ class MainActivity : Activity() {
             })
             texts.addView(TextView(this@MainActivity).apply {
                 text = "메뉴명=축약어 (예: 한우미역국=한미)"
-                textSize = 12f
+                textSize = 12.5f
                 setTextColor(UiKit.C.textSecondary)
                 setPadding(0, dp(2), 0, 0)
             })
@@ -505,7 +516,7 @@ class MainActivity : Activity() {
         })
         texts.addView(TextView(this@MainActivity).apply {
             text = sub
-            textSize = 12f
+            textSize = 12.5f
             setTextColor(UiKit.C.textSecondary)
             setPadding(0, dp(2), 0, 0)
         })
@@ -530,14 +541,14 @@ class MainActivity : Activity() {
             heightDp = 48,
             textSp = 14f,
         ) {
-            val s = ServeService.instance ?: return@actionButton toast("먼저 접근성에서 '서빙 표시'를 켜 주세요")
+            val s = ServeService.instance ?: return@actionButton toast("먼저 접근성에서 '서빙매니저(서빙 표시)'를 켜 주세요")
             s.announcer.say("주방 방송 시험입니다")
             toast("주방 스피커에서 안내 음성이 나오는지 확인해 주세요")
         }
 
         val clearBtn = UiKit.actionButton(
             this,
-            label = "서빙 표시 초기화",
+            label = "서빙완료 초기화",
             iconRes = R.drawable.ic_trash,
             fill = UiKit.C.dangerSoftBg,
             textColor = UiKit.C.dangerText,
@@ -547,7 +558,7 @@ class MainActivity : Activity() {
             textSp = 14f,
         ) {
             AlertDialog.Builder(this)
-                .setTitle("서빙 표시 초기화")
+                .setTitle("서빙완료 초기화")
                 .setMessage("모든 테이블의 '서빙완료' 표시를 지울까요?")
                 .setPositiveButton("지우기") { _, _ ->
                     marks.clear()
@@ -608,10 +619,10 @@ class MainActivity : Activity() {
             fill = UiKit.C.bgSubtle,
             textColor = UiKit.C.textPrimary,
             radiusDp = 12,
-            heightDp = 44,
+            heightDp = 48,
             textSp = 13f,
         ) {
-            val s = ServeService.instance ?: return@actionButton toast("먼저 접근성에서 '서빙 표시'를 켜 주세요")
+            val s = ServeService.instance ?: return@actionButton toast("먼저 접근성에서 '서빙매니저(서빙 표시)'를 켜 주세요")
             toast("5초 안에 이지포스 화면으로 가 주세요")
             handler.postDelayed({ s.dumpTree() }, 5000)
         }
@@ -626,7 +637,7 @@ class MainActivity : Activity() {
         diagOverlayBtn = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            minimumHeight = dp(44)
+            minimumHeight = dp(48)
             setPadding(dp(12), dp(10), dp(12), dp(10))
             background = UiKit.ripple(this@MainActivity, UiKit.C.bgSubtle, 12)
             isClickable = true
@@ -650,7 +661,7 @@ class MainActivity : Activity() {
             fill = UiKit.C.bgSubtle,
             textColor = UiKit.C.textPrimary,
             radiusDp = 12,
-            heightDp = 44,
+            heightDp = 48,
             textSp = 13f,
         ) { runUpdate() }
         val accBtn = UiKit.actionButton(
@@ -660,16 +671,39 @@ class MainActivity : Activity() {
             fill = UiKit.C.bgSubtle,
             textColor = UiKit.C.textPrimary,
             radiusDp = 12,
-            heightDp = 44,
+            heightDp = 48,
             textSp = 13f,
         ) { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
         toolRow2.addView(updBtn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(5) })
         toolRow2.addView(accBtn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(5) })
         diagBody.addView(toolRow2, UiKit.matchWrap().apply { topMargin = dp(8) })
 
+        val pinResetBtn = UiKit.actionButton(
+            this,
+            label = "사장님 PIN 초기화",
+            fill = UiKit.C.dangerSoftBg,
+            textColor = UiKit.C.dangerText,
+            strokeColor = UiKit.C.dangerBorder,
+            radiusDp = 12,
+            heightDp = 48,
+            textSp = 13f,
+        ) {
+            AlertDialog.Builder(this)
+                .setTitle("사장님 PIN 초기화")
+                .setMessage("저장된 사장님 비밀번호(4자리)를 지울까요?\n지운 뒤 사장님 폰에서 새 PIN을 다시 정할 수 있어요.")
+                .setPositiveButton("초기화") { _, _ ->
+                    PinStore(this).clear()
+                    Diag.add("사장님 PIN 초기화")
+                    toast("사장님 PIN을 초기화했어요")
+                }
+                .setNegativeButton("취소", null)
+                .show()
+        }
+        diagBody.addView(pinResetBtn, UiKit.matchWrap().apply { topMargin = dp(8) })
+
         // 시스템 메타 정보 박스
         diagInfo = TextView(this).apply {
-            textSize = 12f
+            textSize = 12.5f
             setTextColor(UiKit.C.textSecondary)
             setLineSpacing(dp(3).toFloat(), 1f)
             setPadding(dp(12), dp(10), dp(12), dp(10))
@@ -679,7 +713,7 @@ class MainActivity : Activity() {
 
         // 다크 모노스페이스 로그 박스
         diagLog = TextView(this).apply {
-            textSize = 11f
+            textSize = 12.5f
             typeface = Typeface.MONOSPACE
             setTextColor(UiKit.C.darkText)
             setLineSpacing(dp(2).toFloat(), 1f)
@@ -716,7 +750,7 @@ class MainActivity : Activity() {
             val d = getDrawable(R.drawable.ic_check_circle)?.mutate()
             d?.setTint(UiKit.C.primary)
             heroIcon.setImageDrawable(d)
-            heroTitle.text = "서빙 표시 작동 중"
+            heroTitle.text = "서빙매니저 작동 중"
             heroTitle.setTextColor(UiKit.C.textPrimary)
             heroSub.text = "이지포스 테이블 화면에 서빙 순서와 완료 표시가 자동 표시됩니다."
             heroSub.setTextColor(UiKit.C.textSecondary)
@@ -729,7 +763,7 @@ class MainActivity : Activity() {
             heroIcon.setImageDrawable(d)
             heroTitle.text = "접근성 서비스가 꺼져 있어요"
             heroTitle.setTextColor(UiKit.C.dangerTitle)
-            heroSub.text = "이지포스 화면 위 서빙 표시를 켜려면 접근성에서 '서빙 표시'를 허용해 주세요."
+            heroSub.text = "이지포스 화면 위 서빙 표시를 켜려면 접근성에서 '서빙매니저(서빙 표시)'를 허용해 주세요."
             heroSub.setTextColor(UiKit.C.dangerText)
             heroCta.visibility = View.VISIBLE
         }
@@ -737,7 +771,6 @@ class MainActivity : Activity() {
         // 3-Column KPI
         val phones = svc?.announcer?.phonesOnline() ?: 0
         kpiPhonesVal.text = "${phones}대"
-        kpiPhonesCard?.setOnClickListener { showPhoneList() }
         kpiPhonesVal.setTextColor(if (phones > 0) UiKit.C.primary else UiKit.C.textMuted)
 
         val queue = svc?.queue ?: emptyList()

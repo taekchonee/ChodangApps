@@ -40,4 +40,8 @@ class PinStore(context: Context) {
         sp.edit().putString("salt", salt).putString("hash", hash(newPin, salt)).putInt("fails", 0).putLong("lockUntil", 0L).apply()
         return null
     }
+
+    @Synchronized fun clear() {
+        sp.edit().clear().apply()
+    }
 }
