@@ -99,6 +99,20 @@ class KdsActivity : Activity() {
                 pushBtStatusToWeb(btGuard.currentStatus())
             }
         }
+
+        @JavascriptInterface
+        fun exitToStaff() {
+            handler.post { confirmExitToStaff() }
+        }
+    }
+
+    private fun confirmExitToStaff() {
+        android.app.AlertDialog.Builder(this@KdsActivity)
+            .setTitle("주방 모드로 바꿀까요?")
+            .setMessage("이 기기가 주방 모드 화면으로 돌아갑니다.")
+            .setPositiveButton("바꾸기") { _, _ -> ModeSwitch.toStaff(this@KdsActivity) }
+            .setNegativeButton("취소", null)
+            .show()
     }
 
     private fun pushBtStatusToWeb(st: BluetoothAudioGuard.BtStatus) {
@@ -293,6 +307,17 @@ class KdsActivity : Activity() {
             addView(msgTitle, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(18) })
             addView(msgSub, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
             addView(msgHint, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(20) })
+            addView(TextView(this@KdsActivity).apply {
+                text = "주방 모드로 돌아가기"
+                setTextColor(textSecondary)
+                textSize = 14f
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+                minHeight = dp(48)
+                setPadding(dp(20), dp(12), dp(20), dp(12))
+                background = roundRect(Color.parseColor("#1C2433"), 999, cardBorder, 1)
+                setOnClickListener { confirmExitToStaff() }
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(16) })
         }
 
         loadingOverlay = FrameLayout(this).apply {
@@ -383,23 +408,6 @@ class KdsActivity : Activity() {
                 Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(12) })
             addView(btBanner, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
                 Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(58) })
-            addView(TextView(this@KdsActivity).apply {
-                text = "주방 모드로"
-                setTextColor(textSecondary)
-                textSize = 13f
-                gravity = Gravity.CENTER
-                setPadding(dp(14), dp(8), dp(14), dp(8))
-                background = roundRect(Color.parseColor("#CC151B26"), 18, cardBorder, 1)
-                setOnClickListener {
-                    android.app.AlertDialog.Builder(this@KdsActivity)
-                        .setTitle("주방 모드로 바꿀까요?")
-                        .setMessage("이 기기가 주방 모드 화면으로 돌아갑니다.")
-                        .setPositiveButton("바꾸기") { _, _ -> ModeSwitch.toStaff(this@KdsActivity) }
-                        .setNegativeButton("취소", null)
-                        .show()
-                }
-            }, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
-                Gravity.BOTTOM or Gravity.START).apply { setMargins(dp(14), 0, 0, dp(14)) })
             addView(upd, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
                 Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, dp(20), dp(86)) })
         })

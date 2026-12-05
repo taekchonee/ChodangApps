@@ -648,6 +648,51 @@ footer{
   .rank-qty{font-size:32px}
   .tofu-hero-temp{font-size:44px}
 }
+.gear-btn{
+  display:inline-flex;align-items:center;gap:6px;
+  min-height:48px;height:48px;padding:0 13px;border-radius:10px;
+  border:1px solid var(--border);background:var(--elev);color:var(--text);
+  font-size:14px;font-weight:700;cursor:pointer;white-space:nowrap;flex-shrink:0;
+}
+body.lg-font .tno{font-size:84px}
+body.lg-font .it{font-size:42px}
+body.lg-font .qty{font-size:40px;min-width:62px;height:56px}
+.kds-mbg{
+  position:fixed;inset:0;background:rgba(2,6,23,.72);
+  display:none;align-items:center;justify-content:center;padding:18px;z-index:60;
+}
+.kds-mbg.open{display:flex}
+.kds-modal{
+  width:min(100%,380px);background:#151B26;border:1px solid #334155;
+  border-radius:18px;padding:18px;box-shadow:0 18px 40px rgba(0,0,0,.55);
+  display:flex;flex-direction:column;gap:10px;
+}
+.kds-modal h3{margin:0 0 4px;font-size:18px;font-weight:800;color:var(--text)}
+.kds-mbtn{
+  min-height:50px;width:100%;padding:0 14px;border-radius:12px;
+  border:1px solid #334155;background:#1E293B;color:var(--text);
+  font-size:15px;font-weight:700;cursor:pointer;text-align:center;
+}
+.kds-mbtn.on{border-color:#10B981;background:rgba(16,185,129,.16);color:#6EE7B7}
+.kds-mbtn.danger{border-color:rgba(239,68,68,.55);background:rgba(239,68,68,.16);color:#FCA5A5;min-height:52px}
+.kds-mbtn.close{background:#0F172A;color:var(--sub)}
+@media (max-width:720px){
+  header{height:auto;flex-wrap:wrap;padding:8px 12px;gap:6px 8px}
+  .brand{width:100%;gap:6px;flex-wrap:wrap}
+  .title{font-size:16px}
+  .live{height:28px;padding:0 9px;font-size:12.5px}
+  .bt-pill{min-height:48px;height:48px;padding:0 10px;font-size:12.5px}
+  .hdr-right{width:100%;margin-left:0;justify-content:flex-start;gap:6px;flex-wrap:wrap}
+  .hdr-div{display:none}
+  .kpi{height:36px;padding:0 9px;font-size:13px;gap:5px;flex-shrink:0}
+  .kpi b{font-size:16px}
+  .clock{font-size:19px;min-width:auto;flex-shrink:0;white-space:nowrap;margin-left:auto}
+  .gear-btn,.sound{min-height:48px;height:48px;padding:0 11px;font-size:13px;flex-shrink:0}
+  footer{height:auto;padding:8px 12px;gap:6px 8px;flex-wrap:wrap;align-items:center}
+  footer .sep{order:1;font-size:13.5px}
+  footer .call-owner{order:2;margin-left:auto;min-height:44px;height:44px;padding:0 12px;font-size:13.5px}
+  footer #serve{order:3;flex:1 1 100%;width:100%;padding:2px 0}
+}
 </style>
 </head>
 <body>
@@ -671,6 +716,7 @@ footer{
     <span class="kpi kpi-serve">서빙 대기 <b id="cs">0</b></span>
     <span class="hdr-div"></span>
     <span id="clk" class="clock">--:--</span>
+    <button id="kdsGear" class="gear-btn" type="button" aria-label="KDS 설정">⚙ 설정</button>
   </div>
 </header>
 <div id="tabletAlerts" class="talerts"></div>
@@ -681,6 +727,16 @@ footer{
   <div id="serve"></div>
   <button id="callOwner" class="call-owner" type="button">사장님 호출</button>
 </footer>
+<div id="kdsSetBg" class="kds-mbg">
+  <div id="kdsSetModal" class="kds-modal" role="dialog" aria-modal="true" aria-label="KDS 설정">
+    <h3>⚙ 주방 화면 설정</h3>
+    <button id="kdsFontBtn" class="kds-mbtn" type="button">글씨 크게 / 보통</button>
+    <button id="kdsBtRecBtn" class="kds-mbtn" type="button">🔊 블루투스 스피커 다시 연결</button>
+    <button id="kdsSndBtn" class="kds-mbtn" type="button">🔔 알림음 켜기 / 테스트</button>
+    <button id="kdsExitBtn" class="kds-mbtn danger" type="button">주방 모드로 나가기</button>
+    <button id="kdsSetClose" class="kds-mbtn close" type="button">닫기</button>
+  </div>
+</div>
 <script>
 let lastCancel=0,state={tickets:[],low:[],batch:[],extra:[]},offset=0,lastOk=0,seen=null,audio=null,knownIds=new Set();
 const DONE_STORE='kds_done_items';
@@ -1117,6 +1173,33 @@ function tick(){
   document.querySelectorAll('.ago[data-cooked]').forEach(el=>{el.textContent=Math.floor((now()-(+el.dataset.cooked))/60000)+'분 전'});
   document.querySelectorAll('.at[data-at]').forEach(el=>{el.textContent='추가 +'+fmt((now()-(+el.dataset.at))/1000)});
 }
+(()=>{
+  const bg=$('kdsSetBg'),gear=$('kdsGear'),fBtn=$('kdsFontBtn'),btBtn=$('kdsBtRecBtn'),sndBtn=$('kdsSndBtn'),exBtn=$('kdsExitBtn'),cls=$('kdsSetClose');
+  const applyLg=()=>{
+    const on=localStorage.getItem('kds_font_lg')==='1';
+    document.body.classList.toggle('lg-font',on);
+    if(fBtn){fBtn.classList.toggle('on',on);fBtn.textContent=on?'글씨 크게: 켜짐 (보통으로 바꾸기)':'글씨 크게: 꺼짐 (크게 바꾸기)';}
+  };
+  applyLg();
+  const close=()=>{if(bg)bg.classList.remove('open')};
+  if(gear)gear.addEventListener('click',()=>{
+    applyLg();
+    if(btBtn)btBtn.style.display=window.KdsBt?'':'none';
+    if(sndBtn)sndBtn.style.display=isKdsApp?'none':'';
+    if(exBtn)exBtn.style.display=(window.KdsBt&&typeof window.KdsBt.exitToStaff==='function')?'':'none';
+    if(bg)bg.classList.add('open');
+  });
+  if(cls)cls.addEventListener('click',close);
+  if(bg)bg.addEventListener('click',e=>{if(e.target===bg)close()});
+  if(fBtn)fBtn.addEventListener('click',()=>{
+    const next=localStorage.getItem('kds_font_lg')==='1'?'0':'1';
+    try{localStorage.setItem('kds_font_lg',next)}catch(_){}
+    applyLg();
+  });
+  if(btBtn)btBtn.addEventListener('click',()=>{close();try{window.KdsBt&&window.KdsBt.reconnect&&window.KdsBt.reconnect()}catch(_){}});
+  if(sndBtn)sndBtn.addEventListener('click',()=>{soundOn(false);close()});
+  if(exBtn)exBtn.addEventListener('click',()=>{close();try{window.KdsBt&&window.KdsBt.exitToStaff&&window.KdsBt.exitToStaff()}catch(_){}});
+})();
 setInterval(load,1500);load();
 </script>
 </body>
