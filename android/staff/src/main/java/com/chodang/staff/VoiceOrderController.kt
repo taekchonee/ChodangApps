@@ -52,7 +52,7 @@ class VoiceOrderController(
     private val onStateChanged: (StateInfo) -> Unit = {}
 ) {
     companion object {
-        private const val AUTO_SEND_DELAY_MS = 5_000L
+        private const val AUTO_SEND_DELAY_MS = 1_500L
         private const val WALKIE_SAMPLE_RATE = 16_000
         private const val WALKIE_CHUNK_SAMPLES = 640 // 40ms @ 16kHz
         private const val WALKIE_MAX_MS = 10_000L
@@ -473,14 +473,17 @@ class VoiceOrderController(
                         scored[key] = (prev?.first ?: action) to ((prev?.second ?: 0) + (4 - idx))
                     }
                 }
-                val parsedAction: PendingAction? = scored.values.maxByOrNull { it.second }?.first
+                val ranked: List<PendingAction> = scored.values.sortedByDescending { it.second }.map { it.first }
+                val parsedAction: PendingAction? = ranked.firstOrNull()
                 if (scored.size > 1) logFn("음성 해석 후보 ${scored.size}종 → 다수결: " + scored.keys.joinToString(" / "))
                 if (parsedAction == null) {
                     // 규칙 파서가 못 읽었으면 PC 의 AI 해석(백업)에 한 번 물어본다. 결과는 반드시 복창·5초 확인을 거친다.
                     askAiBackup(list, firstErr)
                     return
                 }
-                startConfirm(parsedAction)
+                // 계산·조리완료 후보가 여러 개면 '지금 포스기에서 실제로 가능한 테이블'을 우선 고른다 (되묻지 않음)
+                if (ranked.size > 1 && ranked.any { it !is PendingAction.Order }) refineByFloor(ranked)
+                else startConfirm(parsedAction)
             }
             override fun onPartialResults(partialResults: Bundle?) {}
             override fun onEvent(eventType: Int, params: Bundle?) {}
@@ -491,8 +494,12 @@ class VoiceOrderController(
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ko-KR")
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "ko-KR")
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 4)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1600L)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1200L)
+            // 안드로이드 13 이상: 우리 가게 메뉴 이름·테이블 번호를 미리 알려 줘서 "초당"이 "초등"으로 들리는 일을 줄임
+            if (Build.VERSION.SDK_INT >= 33) {
+                putStringArrayListExtra("android.speech.extra.BIASING_STRINGS", ArrayList(VoiceOrderParser.biasPhrases()))
+            }
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1000L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 800L)
         }
         runCatching { sr.startListening(intent) }.onFailure { e ->
             cleanupRecognition()
@@ -810,16 +817,69 @@ class VoiceOrderController(
         main.removeCallbacks(autoConfirmRunnable)
         val isCheckout = parsedAction is PendingAction.Checkout
         // 계산 명령은 복창이 느려도 최대 4초 안에 보냄 (복창이 끝나면 2초 뒤)
-        if (isCheckout) main.postDelayed(autoConfirmRunnable, 4_000L)
-        setState(State.CONFIRMING, "복창 중 · 끝나고 ${if (isCheckout) 2 else 5}초 뒤 자동 발송 (취소는 다시 누르기)", short)
+        // 복창 소리가 늦거나 끝 신호가 안 와도 일정 시간 안에는 발송 (계산 3초, 주문 6초)
+        main.postDelayed(autoConfirmRunnable, if (isCheckout) 3_000L else 6_000L)
+        setState(State.CONFIRMING, "복창 중 · 곧 자동 발송 (취소는 다시 누르기)", short)
         say(spoken) {
             main.post {
                 if (state == State.CONFIRMING && sessionToken == confirmTok && pendingAction != null) {
-                    val wait = if (isCheckout) 2_000L else AUTO_SEND_DELAY_MS
-                    setState(State.CONFIRMING, "${wait / 1000}초 뒤 자동 발송 · 취소하려면 버튼 다시 누르기", short)
+                    val wait = if (isCheckout) 800L else AUTO_SEND_DELAY_MS
+                    setState(State.CONFIRMING, "곧 자동 발송 · 취소하려면 버튼 다시 누르기", short)
                     main.removeCallbacks(autoConfirmRunnable)
                     main.postDelayed(autoConfirmRunnable, wait)
                 }
+            }
+        }
+    }
+
+    private data class FloorT(val occupied: Boolean, val amount: Long, val prepaid: Boolean)
+
+    /** 포스기의 현재 테이블 상태 (실패하면 null → 기존 다수결 그대로) */
+    private fun fetchFloorTables(): Map<String, FloorT>? = runCatching {
+        val base = AlertService.baseUrl(prefs).trimEnd('/')
+        if (base.isEmpty()) return@runCatching null
+        val conn = (URL("$base/api/floor/state").openConnection() as HttpURLConnection).apply {
+            connectTimeout = 800
+            readTimeout = 800
+        }
+        try {
+            if (conn.responseCode !in 200..299) return@runCatching null
+            val j = JSONObject(conn.inputStream.bufferedReader(Charsets.UTF_8).readText())
+            if (!j.optBoolean("live", false)) return@runCatching null
+            val arr = j.optJSONArray("tables") ?: return@runCatching null
+            val m = HashMap<String, FloorT>()
+            for (i in 0 until arr.length()) {
+                val t = arr.optJSONObject(i) ?: continue
+                m[t.optString("label")] = FloorT(t.optBoolean("occupied"), t.optLong("amount"), t.optBoolean("prepaid"))
+            }
+            m
+        } finally {
+            conn.disconnect()
+        }
+    }.getOrNull()
+
+    /** 계산 = 손님이 있고 금액이 있으며 선결제가 아닌 테이블 / 조리완료 = 주문이 있는 테이블 */
+    private fun plausible(a: PendingAction, floor: Map<String, FloorT>): Boolean {
+        fun ok(table: String, need: (FloorT) -> Boolean) = table.startsWith("포장") || (floor[table]?.let(need) ?: false)
+        return when (a) {
+            is PendingAction.Order -> true
+            is PendingAction.Cook -> ok(a.cook.table) { it.occupied }
+            is PendingAction.Checkout -> ok(a.checkout.table) { it.occupied && it.amount > 0 && !it.prepaid }
+        }
+    }
+
+    /** 후보가 여러 개일 때 포스기 현재 상태로 가장 그럴듯한 후보를 고른 뒤 바로 복창으로 넘어간다 */
+    private fun refineByFloor(ranked: List<PendingAction>) {
+        val token = ++sessionToken
+        setState(State.SENDING, "후보 확인 중…", "")
+        thread(name = "voice-floor", isDaemon = true) {
+            val floor = fetchFloorTables()
+            main.post {
+                if (sessionToken != token || state != State.SENDING) return@post
+                val first = ranked.first()
+                val pick = if (floor == null) first else (ranked.firstOrNull { plausible(it, floor) } ?: first)
+                if (pick !== first) logFn("후보 보정: ${actionKey(first)} → ${actionKey(pick)} (지금 포스기 상태 기준)")
+                startConfirm(pick)
             }
         }
     }

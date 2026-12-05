@@ -100,7 +100,7 @@ class AlertService : Service() {
         voiceOrder = VoiceOrderController(
             ctx = this,
             prefs = prefs,
-            speakFn = { msg, onDone -> speak(msg, playChime = false, onDone = onDone) },
+            speakFn = { msg, onDone -> speak(msg, playChime = false, onDone = onDone, local = true) },
             stopSpeakFn = { stopSpeaking() },
             logFn = { msg -> sendLog(msg) },
             onSelfBroadcastSent = { sentText -> markSelfBroadcast(sentText) },
@@ -192,7 +192,8 @@ class AlertService : Service() {
         val text: String,
         val chime: Boolean = true,
         val onDone: (() -> Unit)? = null,
-        val audioClipId: String? = null
+        val audioClipId: String? = null,
+        val local: Boolean = false   // true 면 PC 음성 대신 폰 내장 음성으로 즉시 읽음 (음성명령 복창용)
     )
     private val main = Handler(Looper.getMainLooper())
     private val speakQueue = ArrayDeque<SpeakItem>()
@@ -232,13 +233,13 @@ class AlertService : Service() {
      * → Tier 1 고급 AI 여성 음성(캐시/포스기 `/api/tts`) 또는 0ms Tier 2 내장 TTS 읽기
      * → 끝나면 다른 소리 원래대로 복귀. 여러 문장이 와도 하나씩 순서대로 재생.
      */
-    fun speak(text: String, playChime: Boolean = true, onDone: (() -> Unit)? = null) {
+    fun speak(text: String, playChime: Boolean = true, onDone: (() -> Unit)? = null, local: Boolean = false) {
         main.post {
             if (!isTtsReady()) {
                 onDone?.invoke()
                 return@post
             }
-            speakQueue.addLast(SpeakItem(text, playChime, onDone))
+            speakQueue.addLast(SpeakItem(text, playChime, onDone, local = local))
             if (!speaking) drainSpeak()
         }
     }
@@ -309,7 +310,9 @@ class AlertService : Service() {
             return
         }
 
-        val useAi = prefs.ttsMode == "auto" && base.isNotEmpty()
+        // 음성명령 복창은 PC 음성 합성을 기다리지 않고 폰 내장 음성으로 바로 읽는다 (내장 음성이 준비된 경우만)
+        val useLocal = item.local && tts != null && ttsReady
+        val useAi = !useLocal && prefs.ttsMode == "auto" && base.isNotEmpty()
         if (useAi) {
             val preset = prefs.ttsVoicePreset
             val cached = findCachedTts(preset, next)

@@ -145,14 +145,14 @@ object VoiceOrderParser {
             "초당순두부", "초당",
             listOf(
                 "초당순두부", "초당두부", "초당순", "초순두부", "초순",
-                "초당", "초단", "초땅", "조당", "흰순두부", "백순두부", "하얀순두부", "순두부"
+                "초당", "초단", "초땅", "조당", "초등", "초동", "초덩", "쵸당", "흰순두부", "백순두부", "하얀순두부", "순두부"
             )
         ),
         MenuAlias(
             "짬뽕순두부", "짬뽕",
             listOf(
                 "짬뽕순두부", "짬뽕두부", "짬뽕순", "짬순두부", "짬순",
-                "짬뽕", "짬봉", "잠뽕", "잠봉", "짬뿅", "빨간순두부", "매운순두부"
+                "짬뽕", "짬봉", "잠뽕", "잠봉", "짬뿅", "짬뽀", "짬보", "빨간순두부", "매운순두부"
             )
         ),
         MenuAlias(
@@ -161,7 +161,7 @@ object VoiceOrderParser {
         ),
         MenuAlias(
             "제육불고기", "제육",
-            listOf("제육불고기", "제육볶음", "제육복음", "제육고기", "불고기", "제불", "제육", "제욱", "제역", "제유")
+            listOf("제육불고기", "제육볶음", "제육복음", "제육고기", "불고기", "제불", "제육", "제욱", "제역", "제유", "재육", "제욕")
         ),
         MenuAlias(
             "세트할인", "세트할인",
@@ -185,7 +185,7 @@ object VoiceOrderParser {
         ),
         MenuAlias(
             "공기밥", "공기밥",
-            listOf("공기밥", "공깃밥", "공기방", "밥추가", "공기", "공깃")
+            listOf("공기밥", "공깃밥", "공기방", "공기반", "공기발", "밥추가", "공기", "공깃")
         ),
         MenuAlias(
             "면추가", "면추가",
@@ -353,6 +353,19 @@ object VoiceOrderParser {
 
     /** 메뉴 정식 이름 목록 (AI 해석 요청·검증용) */
     fun menuNames(): List<String> = MENU_CATALOG.map { it.canonical }
+
+    /** 음성인식 엔진에 미리 알려 주는 말 (메뉴 이름·줄임말·테이블 번호 명령). 안드로이드 13 이상에서 인식률을 높임 */
+    fun biasPhrases(): List<String> {
+        val out = LinkedHashSet<String>()
+        MENU_CATALOG.forEach { out.add(it.canonical); out.add(it.shortLabel) }
+        out.addAll(listOf("초당순두부 하나", "짬뽕순두부 하나", "제육불고기 하나", "열무비빔국수 하나", "공기밥 하나", "면추가 하나", "세트 하나", "1번 세트", "2번 세트"))
+        for (n in 1..20) {
+            out.add("${n}번 테이블 계산")
+            out.add("${n}번 테이블 나왔어")
+        }
+        out.addAll(listOf("포장 계산", "다 나갔어", "다 나왔어"))
+        return out.toList()
+    }
 
     private val TABLE_OK = Regex("^(\\d{1,2}|포장\\d{0,2})$")
 

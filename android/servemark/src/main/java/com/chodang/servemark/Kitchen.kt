@@ -191,6 +191,38 @@ class Kitchen(context: Context) {
         1 -> "하나"; 2 -> "두 개"; 3 -> "세 개"; 4 -> "네 개"; 5 -> "다섯 개"; 6 -> "여섯 개"
         7 -> "일곱 개"; 8 -> "여덟 개"; 9 -> "아홉 개"; 10 -> "열 개"; else -> "${n}개"
     }
+    private fun setCountWord(n: Int): String = when (n) {
+        1 -> "하나"; 2 -> "둘"; 3 -> "셋"; 4 -> "넷"; 5 -> "다섯"; 6 -> "여섯"
+        7 -> "일곱"; 8 -> "여덟"; 9 -> "아홉"; 10 -> "열"; else -> "${n}개"
+    }
+
+    /**
+     * 세트 묶음 읽기. 1번 세트 = 초당순두부+짬뽕순두부+제육불고기+세트할인, 2번 세트 = 열무비빔국수+짬뽕순두부+제육불고기+세트할인.
+     * 세트할인 수량만큼만 묶고(1번 세트 먼저), 묶고 남은 메뉴는 그대로 돌려준다. 세트할인이 없으면 아무것도 묶지 않는다.
+     * 예) 초당2 짬뽕1 제육1 세트할인1 → ["일번 세트 하나"], 남은 메뉴 = 초당1
+     */
+    private fun bundleSets(items: Map<String, Int>): Pair<List<String>, Map<String, Int>> {
+        val n = items["세트할인"] ?: 0
+        if (n <= 0) return emptyList<String>() to items
+        val c = items["초당순두부"] ?: 0
+        val y = items["열무비빔국수"] ?: 0
+        var j = items["짬뽕순두부"] ?: 0
+        var z = items["제육불고기"] ?: 0
+        val s1 = minOf(n, c, j, z)
+        j -= s1; z -= s1
+        val s2 = minOf(n - s1, y, j, z)
+        j -= s2; z -= s2
+        if (s1 + s2 == 0) return emptyList<String>() to items
+        val rest = LinkedHashMap(items)
+        rest["초당순두부"] = c - s1
+        rest["열무비빔국수"] = y - s2
+        rest["짬뽕순두부"] = j
+        rest["제육불고기"] = z
+        val parts = mutableListOf<String>()
+        if (s1 > 0) parts += "일번 세트 ${setCountWord(s1)}"
+        if (s2 > 0) parts += "이번 세트 ${setCountWord(s2)}"
+        return parts to rest
+    }
     private fun spoken(m: Map<String, Int>) = m.filterKeys { forKitchen(it) }.entries.joinToString(", ") { "${it.key} ${it.value}개" }
 
     init { load() }
@@ -226,7 +258,9 @@ class Kitchen(context: Context) {
             ev("new")
             // "초당 두 개, 짬뽕 두 개, 제육 두 개 …" 다 읽은 뒤, 묶음 메뉴는 마지막에 "제육 총 n개 입니다"(기존 대기분 포함 합계)
             val batch = batchPhrases(table, items)
-            val chars = items.filterKeys { forKitchen(it) }.entries.mapNotNull { (name, q) ->
+            // 세트할인이 있으면 "일번 세트 하나, 이번 세트 둘"처럼 세트로 묶어 읽고, 남는 메뉴만 따로 읽는다
+            val (setParts, rest) = bundleSets(items)
+            val chars = setParts + rest.filterKeys { forKitchen(it) }.entries.mapNotNull { (name, q) ->
                 val ch = menuShort(name)
                 if (ch.isEmpty() || q <= 0) null else "$ch ${countWord(q)}"
             }

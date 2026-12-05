@@ -351,7 +351,7 @@ function deviceId() {
 
 const S = {
   device: deviceId(), menu: null, boot: null, slot: LS.get('slot', 0), table: null, party: 2,
-  cart: [], large: false, cat: null, screen: 's1', connected: false, soldOut: new Set(), rank: [],
+  cart: [], large: true, cat: null, screen: 's1', connected: false, soldOut: new Set(), rank: [],
   wait: { bowls: 0, waitMin: 0, delay: false, slowMenus: {} }, settings: {},
   req: { rice: '', etc: new Set() }, order: null, submitting: false, storyIdx: 0, storyPaused: false,
 };
@@ -514,7 +514,12 @@ function settingsHtml() {
 }
 $('gearBtn').addEventListener('click', () => openModal(settingsHtml(), true));
 $('s1').addEventListener('click', e => {
-  const b = e.target.closest('button'); if (!b) return;
+  const b = e.target.closest('button');
+  if (!b) {
+    // 테이블·인원·버튼이 아닌 빈 곳을 누르면 지금 골라 둔 테이블·인원을 지운다
+    if (S.table && !e.target.closest('.stepper')) { S.table = null; S.party = 2; renderStaff(); }
+    return;
+  }
   if (b.dataset.t) {
     const t = +b.dataset.t;
     if (S.table === t) S.party = S.party >= 12 ? 1 : S.party + 1;   // 같은 테이블을 또 누르면 인원 +1
@@ -525,8 +530,12 @@ $('s1').addEventListener('click', e => {
   if (b.id === 'handBtn' && !b.disabled) startOrder();
 });
 
+function setLarge(v) {
+  S.large = v; document.body.classList.toggle('large', v); $('largeBtn').classList.toggle('on', v);
+  $('largeBtn').textContent = v ? '보통 글씨' : '글씨 크게';
+}
 function startOrder() {
-  S.large = false; document.body.classList.remove('large'); $('largeBtn').classList.remove('on');
+  setLarge(true);   // 당분간 큰 글씨가 기본 (손님이 '보통 글씨'로 바꿀 수 있음)
   // 인원수 맞춤 첫 탭: 1명 → 식사 / 2명 이상 → (2人)추천세트
   const ft = (S.menu.firstTab || {});
   S.cat = S.party <= 1 ? (ft.single || 'meal') : (ft.group || 'set');
@@ -582,6 +591,7 @@ const myBowls = () => S.cart.reduce((a, l) => a + ((S.menuById[l.itemId] || {}).
 const mealBowls = () => S.cart.reduce((a, l) => a + ((S.menuById[l.itemId] || {}).meals || 0) * l.qty, 0);
 
 function addToCart(itemId, opt = {}) {
+  S.noodleAsked = -1;
   const it = S.menuById[itemId]; if (!it || S.soldOut.has(it.name)) return;
   const l = { itemId, variant: opt.variant || (it.variants ? it.variants[0].id : ''), opts: (opt.opts || []).slice().sort(), qty: opt.qty || 1,
     rice: riceApplies(it) ? (opt.rice != null ? opt.rice : true) : false };
@@ -717,16 +727,61 @@ function renderLarge() {
 $('menu').addEventListener('click', e => {
   const o = e.target.closest('[data-open]'); if (o) { openItem(o.dataset.open); return; }
   const p = e.target.closest('[data-lgp]');
-  if (p) { const it = S.menuById[p.dataset.lgp]; if (it.variants || (it.options && it.options.length)) openItem(it.id); else addToCart(it.id); renderLarge(); return; }
+  if (p) { const it = S.menuById[p.dataset.lgp]; if (it.variants) openItem(it.id); else addToCart(it.id); renderLarge(); return; }
   const m = e.target.closest('[data-lgm]');
   if (m) { const ls = S.cart.filter(l => l.itemId === m.dataset.lgm); const l = ls[ls.length - 1]; if (l) { l.qty--; if (l.qty <= 0) S.cart.splice(S.cart.indexOf(l), 1); } renderLarge(); }
 });
 $('largeBtn').addEventListener('click', () => {
-  S.large = !S.large; document.body.classList.toggle('large', S.large); $('largeBtn').classList.toggle('on', S.large);
-  $('largeBtn').textContent = S.large ? '보통 글씨' : '글씨 크게';
+  setLarge(!S.large);
   renderMenu(); renderCartBar(); $('menuScroll').scrollTop = 0;
 });
-$('lgOrderBtn').addEventListener('click', () => { if (S.cart.length) openCart(); });
+$('lgOrderBtn').addEventListener('click', () => { if (S.cart.length) askNoodleThen(openCart); });
+
+/* ---------------- 면추가: 큰 글씨 모드에서는 수량만 찍고, 주문하기를 누를 때 한 번만 묻는다 ---------------- */
+const hasNoodleOpt = it => !!(it && (it.options || []).some(o => o.id === 'noodle'));
+function noodleUnits() { return S.cart.reduce((a, l) => a + (hasNoodleOpt(S.menuById[l.itemId]) ? l.qty : 0), 0); }
+function noodleHave() { return S.cart.reduce((a, l) => a + (hasNoodleOpt(S.menuById[l.itemId]) && (l.opts || []).includes('noodle') ? l.qty : 0), 0); }
+function noodleOpt() { for (const it of S.menu.items) { const o = (it.options || []).find(o => o.id === 'noodle'); if (o) return o; } return null; }
+/* 면추가 k개를 짬뽕 그릇(세트 안 짬뽕 포함)에 나눠 붙인다 */
+function applyNoodle(k) {
+  const out = []; let left = k;
+  S.cart.forEach(l => {
+    const it = S.menuById[l.itemId];
+    if (!hasNoodleOpt(it)) { out.push(l); return; }
+    const base = (l.opts || []).filter(o => o !== 'noodle');
+    const withN = Math.min(left, l.qty); left -= withN;
+    const mk = (q, opts) => {
+      if (q <= 0) return;
+      const n = Object.assign({}, l, { qty: q, opts: opts.slice().sort() }); rekey(n);
+      const same = out.find(x => x.key === n.key); if (same) same.qty = Math.min(20, same.qty + q); else out.push(n);
+    };
+    mk(withN, base.concat('noodle'));
+    mk(l.qty - withN, base);
+  });
+  S.cart = out; S.noodleAsked = noodleUnits();
+}
+/* 짬뽕이 하나라도 있으면 면추가를 묻고 나서 다음 단계로. 이미 답한 같은 주문이면 다시 묻지 않음 */
+function askNoodleThen(next) {
+  const n = noodleUnits();
+  if (!n || S.noodleAsked === n) { next(); return; }
+  let k = Math.min(noodleHave(), n);
+  const o = noodleOpt(), price = o ? o.price : 2000;
+  const draw = () => {
+    openSheet(`<div class="sh-title" style="font-size:max(28px,1.5rem)">짬뽕 면추가 하시겠어요?</div>
+      <div class="sh-sub" style="font-size:max(22px,1.1rem)">짬뽕 ${n}그릇 중 면을 추가할 그릇 수를 골라 주세요 (1그릇 +${won(price)})</div>
+      <div style="display:flex;align-items:center;justify-content:center;gap:1.2rem;margin:1.4rem 0 .6rem">
+        <span class="lg-step"><button class="tap" data-nk="-1" aria-label="빼기">−</button><span style="font-size:max(40px,2.2rem)">${k}</span><button class="tap" data-nk="1" aria-label="더하기">+</button></span></div>
+      <div style="text-align:center;font-size:max(22px,1.1rem);font-weight:800">${k ? '면추가 ' + k + '그릇 (+' + won(price * k) + ')' : '면추가 없이'}</div>`,
+      `<button class="ghost tap" id="nkNone" style="flex:0 0 auto;font-size:max(24px,1.2rem);min-height:max(70px,3.8rem)">추가 안 해요</button><button class="cta tap" id="nkOk" style="font-size:max(26px,1.4rem);min-height:max(70px,3.8rem)">${k ? '면추가 ' + k + '그릇으로 주문' : '이대로 주문'}</button>`);
+  };
+  S.nkHandler = b => {
+    if (b.dataset.nk) { k = Math.max(0, Math.min(n, k + +b.dataset.nk)); draw(); return true; }
+    if (b.id === 'nkNone') { applyNoodle(0); closeSheet(); renderCartBar(); setTimeout(next, 180); return true; }
+    if (b.id === 'nkOk') { applyNoodle(k); closeSheet(); renderCartBar(); setTimeout(next, 180); return true; }
+    return false;
+  };
+  draw();
+}
 
 /* 상단 로고 빠르게 3번 누르기 → 직원 화면 (손님 화면에서 나가는 숨은 동작) */
 function multiTap(el, n, ms, fn) {
@@ -819,6 +874,7 @@ function renderItemSheet() {
 }
 $('sheet').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
+  if (S.nkHandler && ($('shFoot').querySelector('#nkOk')) && S.nkHandler(b)) return;
   if (draft && $('shFoot').querySelector('#addBtn')) {
     if (b.dataset.var) { draft.variant = b.dataset.var; return renderItemSheet(); }
     if (b.dataset.optid) { const i = draft.opts.indexOf(b.dataset.optid); i < 0 ? draft.opts.push(b.dataset.optid) : draft.opts.splice(i, 1); return renderItemSheet(); }
@@ -1121,7 +1177,7 @@ function spinRoulette() {
 /* ---------------- 다음 손님 준비 (화면 꺼짐 · 로고 길게) ---------------- */
 function resetForNext() {
   S.table = null; S.party = 2; S.cart = []; S.order = null; S.pending = null; S.submitting = false;
-  S.req = { rice: '', etc: new Set() }; S.large = false; document.body.classList.remove('large');
+  S.req = { rice: '', etc: new Set() }; setLarge(true); S.noodleAsked = -1;
   closeAll(); go('s1', true); boot();
 }
 // 껍데기 앱이 화면 꺼짐(전원 버튼)을 알려 줌 → 즉시 초기화, 다시 켜면 직원 화면
