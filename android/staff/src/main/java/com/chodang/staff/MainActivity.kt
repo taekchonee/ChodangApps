@@ -76,10 +76,21 @@ class MainActivity : Activity() {
     private var roleApply: ((String) -> Unit)? = null
     private var modeWrap: View? = null
     private var statusTopInset = 0
-    /** 고급 설정 안의 LTE 접속·직원 폰 관리 칸 묶음 (사장님 모드에서만 보임) */
+    /** 사장님 설정 상단 '연결된 직원 폰' 카드·고급 LTE 묶음 (사장님 모드에서만 보임) */
     private var lteBoxView: View? = null
     private var phoneBoxView: View? = null
     private var phoneListView: LinearLayout? = null
+    private var phoneCountBadge: TextView? = null
+    private lateinit var voiceBannerView: LinearLayout
+    private lateinit var voiceBannerTitle: TextView
+    private lateinit var voiceBannerSub: TextView
+    private lateinit var voiceDockView: LinearLayout
+    private lateinit var dockOrderBtn: LinearLayout
+    private lateinit var dockOrderLabel: TextView
+    private lateinit var dockWalkieBtn: LinearLayout
+    private lateinit var dockWalkieLabel: TextView
+    private var navBottomInset = 0
+    private var imeVisible = false
     private var pendingBackupExportJson: String? = null
     private lateinit var settingsBarWrap: View
     private lateinit var settingsScroll: ScrollView
@@ -168,6 +179,8 @@ class MainActivity : Activity() {
         mainAppBar = buildMainAppBar()
         root.addView(mainAppBar)
         root.addView(buildModeBar())
+        voiceBannerView = buildVoiceBanner()
+        root.addView(voiceBannerView)
 
         // ---- 본문 컨테이너 (WebView + Native 설정) ----
         val body = FrameLayout(this)
@@ -176,6 +189,8 @@ class MainActivity : Activity() {
         body.addView(webView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         body.addView(settingsView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         root.addView(body, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        voiceDockView = buildVoiceDock()
+        root.addView(voiceDockView)
 
         setContentView(root)
         runCatching {
@@ -185,8 +200,13 @@ class MainActivity : Activity() {
             UiKit.applyEdgeToEdgeInsets(
                 root = root,
                 topViews = listOf(mainAppBar),
-                bottomViews = listOf(webView, settingsScroll),
-                onTop = { top -> statusTopInset = top; applyModeBarInset() }
+                bottomViews = listOf(voiceDockView, settingsScroll),
+                onTop = { top -> statusTopInset = top; applyModeBarInset() },
+                onBottom = { bot, ime ->
+                    navBottomInset = bot
+                    imeVisible = ime
+                    updateVoiceChrome(AlertService.voiceState)
+                }
             )
         }
 
@@ -369,6 +389,10 @@ class MainActivity : Activity() {
     override fun onResume() {
         if (!autoUpdateChecked) { autoUpdateChecked = true; handler.postDelayed({ if (!isFinishing) autoUpdateCheck() }, 4000L) }
         super.onResume()
+        AlertService.onVoiceStateListener = { info ->
+            runOnUiThread { if (!isFinishing) updateVoiceChrome(info) }
+        }
+        updateVoiceChrome(AlertService.voiceState)
         handler.post(tick)
         if (pageReady) {
             bridge.pushNativeState()
@@ -378,6 +402,7 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         super.onPause()
+        AlertService.onVoiceStateListener = null
         handler.removeCallbacks(tick)
     }
 
@@ -559,6 +584,7 @@ class MainActivity : Activity() {
         mainAppBar.visibility = if (on) View.GONE else View.VISIBLE
         webView.visibility = if (on) View.GONE else View.VISIBLE
         applyModeBarInset()
+        updateVoiceChrome(AlertService.voiceState)
         refreshSetupCard()
         if (on && prefs.lteEnabled) {
             phoneListView?.let { loadPhoneList(it) }
@@ -710,6 +736,17 @@ class MainActivity : Activity() {
         )
         col.addView(setupCard)
 
+        // ---- 연결된 직원 폰 (사장님 모드 전용, 고급 밖 최상단 노출) ----
+        val phoneCard = UiKit.card(this, fill = UiColors.BG_SURFACE, stroke = UiColors.PRIMARY_LIGHT, strokeDp = 1.5f).apply {
+            visibility = if (prefs.lteEnabled) View.VISIBLE else View.GONE
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(14)
+            }
+        }
+        phoneBoxView = phoneCard
+        buildPhoneNamesSection(phoneCard)
+        col.addView(phoneCard)
+
         // ---- 앱 사용 모드 (3단: 직원 · 서버 · 사장님) ----
         col.addView(sectionLabel("앱 사용 모드"))
         val roleCard = UiKit.card(this).apply {
@@ -766,34 +803,10 @@ class MainActivity : Activity() {
             setLineSpacing(0f, 1.3f)
         }
         val voiceTestBtn = UiKit.button(this, "주문·완료 바로 실행", UiKit.ButtonStyle.TONAL_PRIMARY, minHeightDp = 48, textSizeSp = 13f) {
-            if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-                requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 202)
-                toast("먼저 마이크 권한을 허용해 주세요")
-                return@button
-            }
-            val svc = AlertService.instance
-            if (svc == null) {
-                toast("먼저 상단 알림을 켜 주세요")
-            } else {
-                svc.ensureMicFgsIfNeeded()
-                svc.syncRoleAndVoice()
-                svc.voiceOrder.onOrderAction()
-            }
+            runVoiceAction(isWalkie = false)
         }
         val walkieTestBtn = UiKit.button(this, "워키토키 바로 실행", UiKit.ButtonStyle.SECONDARY, minHeightDp = 48, textSizeSp = 13f) {
-            if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-                requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 202)
-                toast("먼저 마이크 권한을 허용해 주세요")
-                return@button
-            }
-            val svc = AlertService.instance
-            if (svc == null) {
-                toast("먼저 상단 알림을 켜 주세요")
-            } else {
-                svc.ensureMicFgsIfNeeded()
-                svc.syncRoleAndVoice()
-                svc.voiceOrder.onWalkieAction()
-            }
+            runVoiceAction(isWalkie = true)
         }
         val serverVoiceBtnRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         serverVoiceBtnRow.addView(
@@ -930,6 +943,7 @@ class MainActivity : Activity() {
             renderVoicePanel()
             syncOwnerFeatures()
             AlertService.instance?.syncRoleAndVoice()
+            updateVoiceChrome(AlertService.voiceState)
             refresh()
             val label = when (nextRole) {
                 Prefs.ROLE_SERVER -> "홀 모드 (조리완료 알림 · 이어폰 음성 주문)"
@@ -1094,15 +1108,6 @@ class MainActivity : Activity() {
             iconRes = R.drawable.ic_settings,
             initiallyExpanded = false
         ) { body ->
-
-            // 직원 폰 이름·온라인 상태 (시작 모드와 무관하게 항상 만들어 applyRole 시 표시/숨김 전환)
-            val phoneBox = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                visibility = if (prefs.lteEnabled) View.VISIBLE else View.GONE
-            }
-            phoneBoxView = phoneBox
-            body.addView(phoneBox)
-            buildPhoneNamesSection(phoneBox)
 
             // LTE·PIN·백업 설정은 사장님 모드에서만 보임 (직원 기기에는 표시하지 않음)
             val lteBox = LinearLayout(this).apply {
@@ -1497,6 +1502,122 @@ class MainActivity : Activity() {
             lastPushedSig = sig
             bridge.pushNativeState()
         }
+        updateVoiceChrome(AlertService.voiceState)
+    }
+
+    private fun buildVoiceBanner(): LinearLayout {
+        val wrap = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(UiColors.WARNING_SOFT_BG)
+            visibility = View.GONE
+        }
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), dp(8), dp(14), dp(8))
+        }
+        val txtCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        voiceBannerTitle = UiKit.text(this, "", 14f, UiColors.WARNING_TEXT, bold = true).apply {
+            maxLines = 2
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        }
+        voiceBannerSub = UiKit.text(this, "", 12.5f, UiColors.TEXT_SECONDARY).apply {
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setPadding(0, dp(2), 0, 0)
+        }
+        txtCol.addView(voiceBannerTitle)
+        txtCol.addView(voiceBannerSub)
+        row.addView(txtCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(10) })
+        row.addView(
+            UiKit.button(this, "취소", UiKit.ButtonStyle.DANGER, minHeightDp = 48, textSizeSp = 14f) {
+                AlertService.instance?.voiceOrder?.cancelCurrent()
+            }
+        )
+        wrap.addView(row)
+        wrap.addView(View(this).apply {
+            setBackgroundColor(UiColors.WARNING_BORDER)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(2))
+        })
+        return wrap
+    }
+
+    private fun buildVoiceDock(): LinearLayout {
+        val wrap = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(UiColors.BG_SURFACE)
+        }
+        wrap.addView(View(this).apply {
+            setBackgroundColor(UiColors.BORDER_SUBTLE)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1).coerceAtLeast(1))
+        })
+        val inner = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+        }
+        dockOrderBtn = UiKit.button(this, "🎧 음성 주문 · 조리완료", UiKit.ButtonStyle.TONAL_PRIMARY, minHeightDp = 48, textSizeSp = 14f) {
+            runVoiceAction(isWalkie = false)
+        }
+        dockOrderLabel = dockOrderBtn.getChildAt(dockOrderBtn.childCount - 1) as TextView
+        inner.addView(dockOrderBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        dockWalkieBtn = UiKit.button(this, "🎙 전체 워키토키 (눌러서 말하기)", UiKit.ButtonStyle.PRIMARY, minHeightDp = 58, textSizeSp = 16f) {
+            runVoiceAction(isWalkie = true)
+        }
+        dockWalkieLabel = dockWalkieBtn.getChildAt(dockWalkieBtn.childCount - 1) as TextView
+        inner.addView(
+            dockWalkieBtn,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) }
+        )
+        wrap.addView(inner)
+        return wrap
+    }
+
+    private fun runVoiceAction(isWalkie: Boolean) {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 202)
+            toast("먼저 마이크 권한을 허용해 주세요")
+            return
+        }
+        val svc = AlertService.instance
+        if (svc == null) {
+            toast("먼저 상단 알림을 켜 주세요")
+            return
+        }
+        svc.ensureMicFgsIfNeeded()
+        svc.syncRoleAndVoice()
+        if (isWalkie) svc.voiceOrder.onWalkieAction() else svc.voiceOrder.onOrderAction()
+    }
+
+    private fun updateVoiceChrome(info: VoiceOrderController.StateInfo) {
+        if (!::voiceBannerView.isInitialized || !::voiceDockView.isInitialized) return
+        val active = info.state != VoiceOrderController.State.IDLE
+        voiceBannerView.visibility = if (!showingSettings && active) View.VISIBLE else View.GONE
+        if (active) {
+            voiceBannerTitle.text = info.pendingSummary.ifEmpty { info.statusText }
+            voiceBannerSub.text = if (info.pendingSummary.isNotEmpty()) info.statusText else "진행 중 · 오른쪽 취소 버튼을 누르면 즉시 중단됩니다"
+        }
+        val showDock = !showingSettings && !imeVisible && (prefs.isVoiceCmdActive || prefs.role == Prefs.ROLE_OWNER)
+        voiceDockView.visibility = if (showDock) View.VISIBLE else View.GONE
+        dockOrderBtn.visibility = if (prefs.isVoiceCmdActive) View.VISIBLE else View.GONE
+        dockOrderLabel.text = when {
+            active -> "✕ 진행 중인 음성 명령 취소"
+            prefs.isServerMode -> "🎧 음성 주문 · 계산"
+            else -> "🎧 음성 주문 · 조리완료"
+        }
+        dockWalkieLabel.text = if (active) {
+            "⏹ 워키토키 중지 · 취소"
+        } else when (prefs.role) {
+            Prefs.ROLE_OWNER -> "🎙 전체 워키토키 (눌러서 말하기)"
+            Prefs.ROLE_SERVER -> "🎙 주방 워키토키 (눌러서 말하기)"
+            else -> "🎙 홀 워키토키 (눌러서 말하기)"
+        }
+        dockWalkieBtn.background = UiKit.rippleBg(
+            fill = if (active) UiColors.DANGER else UiColors.PRIMARY,
+            radiusPx = dpF(14f),
+            rippleColor = UiColors.RIPPLE_DARK
+        )
+        webView.setPadding(0, 0, 0, if (showDock) 0 else navBottomInset)
     }
 
     private fun showPickerSheet(title: String, subtitle: String, items: List<String>, selectedIndex: Int, onPick: (Int) -> Unit) {
@@ -1595,12 +1716,23 @@ class MainActivity : Activity() {
     }
 
     /** 사장님 PIN 확인. PIN 은 포스기에 한 개만 저장(없으면 새로 정하기). 한 번 맞히면 5분 동안은 다시 묻지 않음 */
-    /** 사장님 폰 전용: 직원 폰 목록(온라인·이름)을 보여 주고, 눌러서 이름을 정한다 */
+    /** 사장님 폰 전용: 연결된 직원 폰 목록(온라인·이름·찾기)을 설정 최상단 카드로 보여 준다 */
     private fun buildPhoneNamesSection(box: LinearLayout) {
-        box.addView(UiKit.text(this, "직원 폰 이름 · 온라인 상태", 14.5f, UiColors.TEXT_PRIMARY, bold = true))
+        val headerRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        headerRow.addView(
+            UiKit.text(this, "📱 연결된 직원 폰", 16f, UiColors.TEXT_PRIMARY, bold = true),
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        )
+        val countBadge = UiKit.badge(this, "확인 중", UiColors.PRIMARY_SOFT_BG, UiColors.PRIMARY_PRESSED)
+        phoneCountBadge = countBadge
+        headerRow.addView(countBadge)
+        box.addView(headerRow)
         box.addView(
             UiKit.text(this, "이름은 이 사장님 폰에서만 정합니다. 오프라인 폰은 워키토키가 닿지 않아요.", 12.5f, UiColors.TEXT_SECONDARY).apply {
-                setPadding(0, dp(3), 0, dp(8))
+                setPadding(0, dp(4), 0, dp(10))
             }
         )
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -1611,7 +1743,6 @@ class MainActivity : Activity() {
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) }
             }
         )
-        box.addView(UiKit.divider(this, marginV = 16))
         if (prefs.lteEnabled) loadPhoneList(list)
     }
 
@@ -1619,6 +1750,7 @@ class MainActivity : Activity() {
         val base = AlertService.baseUrl(prefs).trimEnd('/')
         list.removeAllViews()
         if (base.isEmpty()) {
+            phoneCountBadge?.text = "연결 없음"
             list.addView(UiKit.text(this, "포스기 연결이 없어요", 13f, UiColors.TEXT_SECONDARY))
             return
         }
@@ -1630,9 +1762,15 @@ class MainActivity : Activity() {
             runOnUiThread {
                 list.removeAllViews()
                 if (arr == null) {
+                    phoneCountBadge?.text = "조회 실패"
                     list.addView(UiKit.text(this, "목록을 못 가져왔어요. 포스기 연결을 확인해 주세요.", 13f, UiColors.TEXT_SECONDARY))
                     return@runOnUiThread
                 }
+                var onlineCount = 0
+                for (k in 0 until arr.length()) {
+                    if (arr.getJSONObject(k).optBoolean("online")) onlineCount++
+                }
+                phoneCountBadge?.text = "온라인 ${onlineCount}대 / 총 ${arr.length()}대"
                 if (arr.length() == 0) list.addView(UiKit.text(this, "아직 연결된 직원 폰이 없어요", 13f, UiColors.TEXT_SECONDARY))
                 for (i in 0 until arr.length()) {
                     val o = arr.getJSONObject(i)

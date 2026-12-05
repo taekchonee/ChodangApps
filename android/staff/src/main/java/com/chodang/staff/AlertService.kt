@@ -50,6 +50,11 @@ class AlertService : Service() {
         private const val MAX_TTS_CACHE_FILES = 50
         @Volatile var status = "꺼짐"; private set
         @Volatile var instance: AlertService? = null; private set
+        @Volatile var voiceState: VoiceOrderController.StateInfo = VoiceOrderController.StateInfo(
+            VoiceOrderController.State.IDLE,
+            "대기 중"
+        ); private set
+        @Volatile var onVoiceStateListener: ((VoiceOrderController.StateInfo) -> Unit)? = null
 
         fun start(ctx: Context) {
             if (Prefs(ctx).deviceMode == "menu") return   // 손님 메뉴판 기기에서는 직원용 알림 서비스를 켜지 않음 (KDS·직원 기기는 켬)
@@ -110,6 +115,10 @@ class AlertService : Service() {
             logFn = { msg -> sendLog(msg) },
             onSelfBroadcastSent = { sentText -> markSelfBroadcast(sentText) },
             onSelfAudioIdSent = { clipId -> markSelfAudioId(clipId) },
+            onStateChanged = { info ->
+                voiceState = info
+                onVoiceStateListener?.invoke(info)
+            },
             setVoiceBusyFn = { busy -> setVoiceCmdBusy(busy) },
             setMicFocusHeldFn = { held -> setMicFocusHeld(held) },
             ensureMicFgsFn = { ensureMicFgsIfNeeded() }

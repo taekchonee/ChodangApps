@@ -191,6 +191,13 @@ class VoiceOrderController(
         }
     }
 
+    /** UI 상단 배너 '취소' 버튼에서 현재 진행 중인 음성 명령/워키토키를 즉시 취소 */
+    fun cancelCurrent() {
+        main.post {
+            if (state != State.IDLE) cancelInternal(silent = false)
+        }
+    }
+
     /** 기존 호출부 호환 별칭 */
     fun onSingleAction() = onOrderAction()
     fun onNextAction() = onOrderAction()

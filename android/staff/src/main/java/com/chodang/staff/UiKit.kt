@@ -115,15 +115,24 @@ object UiKit {
     }
 
     /** Android 15+ Edge-to-Edge 인셋을 상단 앱바(배경 확장)와 본문 하단(제스처 바·키보드)에 안전 반영 */
-    fun applyEdgeToEdgeInsets(root: View, topViews: List<View>, bottomViews: List<View>, onTop: ((Int) -> Unit)? = null) {
+    fun applyEdgeToEdgeInsets(
+        root: View,
+        topViews: List<View>,
+        bottomViews: List<View>,
+        onTop: ((Int) -> Unit)? = null,
+        onBottom: ((Int, Boolean) -> Unit)? = null
+    ) {
         if (Build.VERSION.SDK_INT < 30) return
         val topBases = topViews.map { intArrayOf(it.paddingLeft, it.paddingTop, it.paddingRight, it.paddingBottom) }
         val botBases = bottomViews.map { intArrayOf(it.paddingLeft, it.paddingTop, it.paddingRight, it.paddingBottom) }
+        val imeThreshold = dp(root.context, 80)
         root.setOnApplyWindowInsetsListener { _, insets ->
             val sys = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
             val ime = insets.getInsets(WindowInsets.Type.ime())
             val bottom = maxOf(sys.bottom, ime.bottom)
+            val imeVisible = ime.bottom > sys.bottom + imeThreshold
             onTop?.invoke(sys.top)
+            onBottom?.invoke(bottom, imeVisible)
             topViews.forEachIndexed { i, v ->
                 val b = topBases[i]
                 v.setPadding(b[0] + sys.left, b[1] + sys.top, b[2] + sys.right, b[3])
