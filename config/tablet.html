@@ -28,9 +28,10 @@ button{font:inherit;color:inherit;border:0;background:none;padding:0;cursor:poin
 @keyframes bounce{0%{transform:scale(1)}35%{transform:scale(1.35)}70%{transform:scale(.92)}100%{transform:scale(1)}}
 @keyframes blink{0%,100%{box-shadow:0 0 0 0 rgba(122,75,42,0)}50%{box-shadow:0 0 0 .35rem rgba(122,75,42,.28)}}
 .logo{font-family:"Noto Serif KR","Nanum Myeongjo",serif;font-weight:800;color:var(--wood);font-size:1.45rem;letter-spacing:.02em;display:flex;align-items:baseline;gap:.4rem}
-.logo small{font-size:.62rem;color:var(--muted);font-weight:600;letter-spacing:.12em}
-.top{display:flex;align-items:center;justify-content:space-between;gap:.6rem;padding:.9rem 1.1rem .6rem}
-.pill{display:inline-flex;align-items:center;gap:.35rem;border:1px solid var(--line);background:var(--card);border-radius:999px;padding:.35rem .8rem;font-size:.8rem;white-space:nowrap}
+.logo small{font-size:max(13px,.68rem);color:var(--muted);font-weight:600;letter-spacing:.12em}
+.top{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.5rem .6rem;padding:.9rem 1.1rem .6rem}
+.pill{display:inline-flex;align-items:center;gap:.35rem;border:1px solid var(--line);background:var(--card);border-radius:999px;padding:.35rem .8rem;font-size:max(13px,.82rem);white-space:nowrap}
+button.pill{min-height:48px}
 .dot{width:.55rem;height:.55rem;border-radius:50%;background:var(--amber)}
 .dot.ok{background:var(--green)}
 .cta{display:flex;align-items:center;justify-content:center;gap:.5rem;width:100%;min-height:3.4rem;border-radius:1rem;background:var(--wood);color:#fff;font-weight:700;font-size:1.12rem}
@@ -45,10 +46,10 @@ button{font:inherit;color:inherit;border:0;background:none;padding:0;cursor:poin
 /* ---------- 화면 1: 직원 ---------- */
 #s1 .body{flex:1;display:flex;flex-direction:column;gap:1rem;padding:.4rem 1.1rem 1.1rem;overflow:hidden}
 .slots{display:flex;gap:.4rem;flex-wrap:wrap}
-.slot{min-width:3.3rem;padding:.45rem .7rem;border-radius:.8rem;border:1px solid var(--line);background:var(--card);font-weight:700;font-size:.9rem}
+.slot{min-width:3.4rem;min-height:48px;padding:.5rem .75rem;border-radius:.8rem;border:1px solid var(--line);background:var(--card);font-weight:700;font-size:.9rem}
 .slot.mine{background:var(--wood);border-color:var(--wood);color:#fff}
 .slot.taken{color:#B9AFA4;background:#F1ECE5}
-.slot small{display:block;font-size:.62rem;font-weight:600}
+.slot small{display:block;font-size:max(13px,.68rem);font-weight:600}
 /* 테이블 선택: 실제 매장 배치도 (가로 화면은 그대로, 세로 화면은 시계 방향 90도 회전) */
 .planbox{flex:1;min-height:0;min-width:0;display:flex;align-items:center;justify-content:center}
 .plan{position:relative;flex:none}
@@ -63,8 +64,8 @@ button{font:inherit;color:inherit;border:0;background:none;padding:0;cursor:poin
 .b-bar .cta{flex:1;min-height:3rem;font-size:1.05rem}
 .selinfo{display:flex;flex-direction:column;min-width:7.5rem;font-weight:800;font-size:1rem}
 .selinfo .hint{margin:0;min-height:0;text-align:left;font-weight:500}
-.stepper.mini button{width:2.2rem;height:2.2rem;font-size:1.05rem}
-.stepper.mini span{min-width:2.8rem;font-size:.9rem}
+.stepper.mini button{min-width:48px;min-height:48px;width:2.6rem;height:2.6rem;font-size:1.1rem}
+.stepper.mini span{min-width:2.8rem;font-size:.95rem}
 .ptile .pin small{display:block;font-size:calc(var(--u,1px) * 20);font-weight:700;opacity:.95;margin-top:calc(var(--u,1px) * -4)}
 .ptile .pin{flex-direction:column}
 .sgrp{margin-bottom:1rem}
@@ -93,17 +94,17 @@ body.on-s1{background:#000}
 .chip{padding:.55rem .9rem;border-radius:999px;border:1px solid var(--line);background:var(--card);font-weight:700}
 .chip.sel{background:var(--wood);border-color:var(--wood);color:#fff}
 .stepper{display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:999px;background:var(--card);overflow:hidden}
-.stepper button{width:2.8rem;height:2.6rem;font-size:1.3rem;font-weight:700}
+.stepper button{min-width:48px;min-height:48px;width:2.8rem;height:2.8rem;font-size:1.3rem;font-weight:700}
 .stepper span{min-width:2.6rem;text-align:center;font-weight:800}
 .hint{font-size:.8rem;color:var(--red);text-align:center;margin-top:.4rem;min-height:1rem}
 .shellrow{display:flex;justify-content:space-between;align-items:center;font-size:.75rem;color:var(--muted)}
 .shellrow button{text-decoration:underline;color:var(--muted)}
 
 /* ---------- 화면 2: 주문 ---------- */
-#s2 .badges{display:flex;gap:.35rem;align-items:center}
-.tabs{display:flex;gap:.3rem;padding:0 1.1rem .5rem;overflow-x:auto;scrollbar-width:none;border-bottom:1px solid var(--line)}
+#s2 .badges{display:flex;gap:.35rem;align-items:center;flex-wrap:wrap;justify-content:flex-end}
+.tabs{display:flex;gap:.35rem;padding:0 1.1rem .5rem;overflow-x:auto;scrollbar-width:none;border-bottom:1px solid var(--line)}
 .tabs::-webkit-scrollbar{display:none}
-.tab{padding:.55rem .85rem;border-radius:999px;font-weight:700;color:var(--muted);white-space:nowrap}
+.tab{min-height:48px;display:inline-flex;align-items:center;padding:.55rem .9rem;border-radius:999px;font-weight:700;color:var(--muted);white-space:nowrap}
 .tab.sel{background:var(--ink);color:#fff}
 .menu{padding:.8rem 1.1rem 7rem}
 /* 메뉴 전체가 한 줄로 이어짐 (탭은 위에 고정, 스크롤 위치에 따라 불이 들어옴) */
@@ -119,9 +120,9 @@ body.on-s1{background:#000}
 .drow .dimg img{width:100%;height:100%;object-fit:cover}
 .drow .dn{flex:1;min-width:0}
 .drow .dn b{display:block;font-size:1rem;font-weight:800;line-height:1.25}
-.drow .dn small{display:block;font-size:.72rem;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.drow .dn small{display:block;font-size:max(13px,.76rem);color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .drow .dp{font-weight:800;white-space:nowrap}
-.drow .dplus{width:2rem;height:2rem;border-radius:999px;background:var(--ink);color:#fff;display:flex;align-items:center;justify-content:center;font-size:1.2rem;font-weight:700;flex:none}
+.drow .dplus{min-width:40px;min-height:40px;width:2.2rem;height:2.2rem;border-radius:999px;background:var(--ink);color:#fff;display:flex;align-items:center;justify-content:center;font-size:1.2rem;font-weight:700;flex:none}
 .drow.soldout{opacity:.4}
 .drow.soldout .dplus{display:none}
 .mcard{background:var(--card);border:1px solid var(--line);border-radius:1.1rem;overflow:hidden;text-align:left;display:flex;flex-direction:column;position:relative}
@@ -130,7 +131,7 @@ body.on-s1{background:#000}
 .mimg .ph{font-family:"Noto Serif KR",serif;font-size:3.2rem;font-weight:800;color:#D9C9B6}
 .mimg .ph small{display:block;font-size:.7rem;color:#C2B09B;text-align:center;font-family:inherit;font-weight:600;margin-top:.2rem}
 .mbadges{position:absolute;left:.5rem;top:.5rem;display:flex;flex-wrap:wrap;gap:.25rem;max-width:90%}
-.bdg{font-size:.66rem;font-weight:800;padding:.18rem .5rem;border-radius:.45rem;background:var(--ink);color:#fff}
+.bdg{font-size:max(13px,.72rem);font-weight:800;padding:.2rem .55rem;border-radius:.45rem;background:var(--ink);color:#fff}
 .bdg.best{background:var(--red)}
 .bdg.hot{background:#E2531E}
 .bdg.leaf{background:var(--green)}
@@ -138,7 +139,7 @@ body.on-s1{background:#000}
 .bdg.slow{background:var(--amber-bg);color:var(--amber);border:1px solid #F0D29A}
 .minfo{padding:.65rem .75rem .8rem}
 .mname{font-weight:800;font-size:1.02rem;line-height:1.3}
-.msub{font-size:.72rem;color:var(--muted);margin-top:.2rem;line-height:1.35}
+.msub{font-size:max(13px,.78rem);color:var(--muted);margin-top:.2rem;line-height:1.38}
 .mprice{margin-top:.35rem;font-weight:800;font-size:1rem}
 .mprice s{color:#B4A99C;font-weight:600;font-size:.8rem;margin-left:.3rem}
 .mprice .won{color:var(--red)}
@@ -157,18 +158,32 @@ body.on-s1{background:#000}
 /* 저시력 */
 body.large #s2{background:#fff}
 body.large .tabs{display:none}
-.lg-list{padding:.6rem 1rem 9rem}
+.lg-list{padding:.6rem 1rem 9.5rem}
+.lg-sec{scroll-margin-top:.4rem}
 .lg-cat{font-size:max(24px,1.3rem);font-weight:900;margin:1.4rem 0 .4rem;color:#000;border-left:6px solid #000;padding-left:.6rem}
 .lg-row{display:flex;align-items:center;justify-content:space-between;gap:.8rem;padding:1rem .2rem;border-bottom:2px solid #E5E5E5}
+.lg-row .lg-info{flex:1;min-width:0}
 .lg-row .nm{font-size:max(26px,1.45rem);font-weight:900;line-height:1.25}
-.lg-row .pr{font-size:max(22px,1.1rem);font-weight:800;color:#000;margin-top:.2rem}
-.lg-row .so{font-size:max(20px,1rem);color:var(--red);font-weight:800}
-.lg-step{display:flex;align-items:center;gap:.4rem}
+.lg-row .lg-sub{font-size:max(16px,.86rem);color:#4A443E;margin-top:.25rem;line-height:1.4}
+.lg-row .lg-badges{display:flex;flex-wrap:wrap;gap:.3rem;margin-top:.35rem}
+.lg-row .pr{font-size:max(22px,1.15rem);font-weight:800;color:#000;margin-top:.3rem}
+.lg-row .pr s{color:#8E857B;font-size:max(17px,.85rem);margin-left:.35rem;font-weight:600}
+.lg-row .so{font-size:max(20px,1rem);color:var(--red);font-weight:800;margin-top:.25rem}
+.lg-row.soldout .lg-info{opacity:.55}
+.lg-step{display:flex;align-items:center;gap:.4rem;flex:none}
 .lg-step button{width:max(58px,3.3rem);height:max(58px,3.3rem);border-radius:.9rem;border:3px solid #000;font-size:max(32px,1.7rem);font-weight:900;background:#fff;color:#000}
 .lg-step span{min-width:2.4rem;text-align:center;font-size:max(30px,1.6rem);font-weight:900}
 .lg-order{position:absolute;left:1rem;right:1rem;bottom:1rem;z-index:20}
 .lg-order .cta{min-height:max(84px,4.6rem);font-size:max(30px,1.6rem);background:#000}
 .lg-toggle.on{background:#000;color:#fff;border-color:#000}
+body.large .sheet .sh-title{font-size:max(26px,1.45rem)}
+body.large .sheet .sh-sub,body.large .sheet .note{font-size:max(18px,.95rem)}
+body.large .sheet .opt{font-size:max(20px,1.08rem);min-height:3.6rem}
+body.large .sheet .ricetoggle,body.large .sheet .req{font-size:max(17px,.92rem);min-height:48px}
+body.large .sheet .cta,body.large .sheet .ghost{min-height:max(64px,3.6rem);font-size:max(22px,1.15rem)}
+body.large .delay b{font-size:max(22px,1.15rem)}
+body.large .delay p{font-size:max(18px,.95rem)}
+body.large .delay .fast button{min-height:48px;font-size:max(17px,.9rem);padding:.45rem .9rem}
 
 /* 바텀시트 · 팝업 */
 .backdrop{position:fixed;inset:0;background:rgba(31,29,26,.42);opacity:0;pointer-events:none;transition:opacity .3s var(--ease);z-index:40}
@@ -189,12 +204,12 @@ body.large .tabs{display:none}
 .note.warn{background:var(--amber-bg);color:#6B4300}
 .cline{display:flex;align-items:flex-start;justify-content:space-between;gap:.6rem;padding:.85rem 0;border-bottom:1px solid var(--line)}
 .cline .nm{font-weight:800}
-.cline .ex{font-size:.76rem;color:var(--muted);margin-top:.15rem;line-height:1.4}
+.cline .ex{font-size:max(13px,.8rem);color:var(--muted);margin-top:.15rem;line-height:1.4}
 .cline .pr{font-weight:800;white-space:nowrap}
 .mini-step{display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:.8rem;overflow:hidden;margin-top:.4rem;background:#fff}
-.mini-step button{width:2.4rem;height:2.2rem;font-size:1.15rem;font-weight:800}
-.mini-step span{min-width:2rem;text-align:center;font-weight:800}
-.ricetoggle{margin-top:.45rem;display:inline-flex;align-items:center;gap:.35rem;font-size:.78rem;font-weight:700;padding:.35rem .7rem;border-radius:999px;border:1px solid var(--line);background:#fff}
+.mini-step button{min-width:48px;min-height:48px;width:2.6rem;height:2.6rem;font-size:1.2rem;font-weight:800}
+.mini-step span{min-width:2.1rem;text-align:center;font-weight:800}
+.ricetoggle{margin-top:.45rem;min-height:44px;display:inline-flex;align-items:center;gap:.35rem;font-size:max(13.5px,.82rem);font-weight:700;padding:.45rem .8rem;border-radius:999px;border:1px solid var(--line);background:#fff}
 .ricetoggle.off{background:var(--green-bg);border-color:#BFDDB8;color:var(--green)}
 .upsell{margin-top:1rem;padding:.9rem 1rem;border-radius:1rem;border:1px dashed #D6B89B;background:#FFFBF6}
 .upsell b{display:block;margin-bottom:.25rem}
@@ -229,6 +244,9 @@ body.large .tabs{display:none}
 .tipnum i{font-style:normal;flex:0 0 2rem;height:2rem;border-radius:50%;background:var(--wood);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:800}
 .media{margin-top:1rem;aspect-ratio:16/10;border-radius:1rem;background:var(--soft);display:flex;align-items:center;justify-content:center;color:#B2A08C;font-weight:700;overflow:hidden}
 .media img{width:100%;height:100%;object-fit:cover}
+.maesil-card{padding:1.2rem;text-align:center;display:flex;flex-direction:column;align-items:center;gap:.55rem;color:var(--ink)}
+.maesil-card b{font-size:1.05rem;color:var(--wood)}
+.maesil-card small{font-size:.88rem;line-height:1.55;color:#5A4A3D;font-weight:500}
 .orig{width:100%;border-collapse:collapse;font-size:.8rem;margin:.6rem 0}
 .orig td{border-bottom:1px solid var(--line);padding:.42rem .3rem;vertical-align:top;line-height:1.4}
 .orig td:first-child{font-weight:800;white-space:nowrap;padding-right:.7rem}
@@ -286,8 +304,8 @@ body.large .tabs{display:none}
   <div class="top">
     <div class="logo" id="logo2">초당예반<small>草堂禮盤</small></div>
     <div class="badges">
-      <button class="pill tap" id="tblBadge"></button>
-      <button class="pill tap" id="partyBadge"></button>
+      <span class="pill" id="tblBadge"></span>
+      <span class="pill" id="partyBadge"></span>
       <button class="pill tap lg-toggle" id="largeBtn">글씨 크게</button>
     </div>
   </div>
@@ -306,7 +324,7 @@ body.large .tabs{display:none}
   <div class="body">
     <div style="display:flex;align-items:center;justify-content:space-between;gap:.6rem">
       <span style="font-size:.86rem;color:var(--muted);line-height:1.45" id="doneNotice"></span>
-      <button class="ghost tap" id="myOrderBtn" style="min-height:2.6rem;font-size:.85rem;white-space:nowrap">🧾 방금 시킨 메뉴 보기</button>
+      <button class="ghost tap" id="myOrderBtn" style="min-height:48px;font-size:.88rem;white-space:nowrap">🧾 방금 시킨 메뉴 보기</button>
     </div>
     <div class="waitcard" id="waitCard"><div><div class="lbl">내 앞에 남은 그릇</div><div class="big" id="aheadTxt">-</div></div><div style="text-align:right"><div class="lbl">예상 대기</div><div class="big" id="waitTxt">-</div></div></div>
     <div class="soon hidden" id="soonCard"></div>
@@ -328,7 +346,7 @@ body.large .tabs{display:none}
 'use strict';
 /* =====================================================================
    초당예반 태블릿주문 (초당메뉴판)
-   - 포스기 '서빙 표시' 앱(8080)이 이 화면과 /api/tablet/* 를 줍니다.
+   - 포스기 '서빙매니저' 앱(8080)이 이 화면과 /api/tablet/* 를 줍니다.
    - 태블릿 껍데기 앱(TabletShell)이 있으면 기기 번호·화면 꺼짐 리셋·화면 고정을 씁니다.
    ===================================================================== */
 const $ = id => document.getElementById(id);
@@ -354,6 +372,7 @@ const S = {
   cart: [], large: true, cat: null, screen: 's1', connected: false, soldOut: new Set(), rank: [],
   wait: { bowls: 0, waitMin: 0, delay: false, slowMenus: {} }, settings: {},
   req: { rice: '', etc: new Set() }, order: null, submitting: false, storyIdx: 0, storyPaused: false,
+  gen: 0, noodleAsked: '', confirmBack: null,
 };
 
 /* ---------------- 통신 ---------------- */
@@ -495,7 +514,7 @@ function renderStaff() {
   const can = S.table && S.slot && S.connected;
   $('handBtn').disabled = !can;
   $('handHint').textContent = !S.connected ? '포스기 연결 대기 중' : !S.slot ? '설정에서 태블릿 번호를 골라 주세요' : '';
-  if ($('settingsBox')) $('modal').innerHTML = settingsHtml();
+  if ($('settingsBox') && !$('confirmBox')) $('modal').innerHTML = settingsHtml();
 }
 function settingsHtml() {
   const slots = (S.boot && S.boot.slots) || Array.from({ length: 8 }, (_, i) => ({ no: i + 1, taken: false }));
@@ -507,7 +526,7 @@ function settingsHtml() {
   }).join('');
   const pin = (Shell && Shell.togglePin) ? `<button class="ghost tap" id="pinBtn" style="margin-top:.6rem">${(() => { try { return Shell.isPinned && Shell.isPinned() ? '화면 고정 풀기' : '화면 고정'; } catch (_) { return '화면 고정'; } })()}</button>` : '';
   const exitMode = (Shell && Shell.exitMode) ? `<button class="ghost tap" id="exitModeBtn" style="margin-top:.6rem">주방 모드로 전환</button>` : '';
-  const cart = S.cart.length ? `<p style="font-size:.8rem;color:var(--muted)">담긴 메뉴 ${cartCount()}개가 남아 있어요 <button id="clearCart" style="text-decoration:underline;color:var(--red)">비우기</button></p>` : '';
+  const cart = S.cart.length ? `<p style="font-size:.85rem;color:var(--muted);display:flex;align-items:center;justify-content:space-between;gap:.5rem;margin-top:.8rem"><span>담긴 메뉴 ${cartCount()}개가 남아 있어요</span><button class="ghost tap" id="clearCart" style="min-height:48px;color:var(--red)">비우기</button></p>` : '';
   return `<div id="settingsBox"><h3>설정</h3><div class="sgrp"><p class="sec-title">이 태블릿 번호</p><div class="slots">${sl}</div></div>
     <button class="ghost tap" id="refreshBtn">메뉴판 업데이트</button>${pin}${exitMode}${cart}
     <div class="btnrow" style="margin-top:1rem"><button class="cta tap" id="mClose">닫기</button></div></div>`;
@@ -516,14 +535,14 @@ $('gearBtn').addEventListener('click', () => openModal(settingsHtml(), true));
 $('s1').addEventListener('click', e => {
   const b = e.target.closest('button');
   if (!b) {
-    // 테이블·인원·버튼이 아닌 빈 곳을 누르면 지금 골라 둔 테이블·인원을 지운다
-    if (S.table && !e.target.closest('.stepper')) { S.table = null; S.party = 2; renderStaff(); }
+    // 테이블·인원·상단바·하단바 밖 빈 곳을 누르면 선택 해제
+    if (S.table && !e.target.closest('.b-bar') && !e.target.closest('.topr') && !e.target.closest('.stepper')) { S.table = null; S.party = 2; renderStaff(); }
     return;
   }
   if (b.dataset.t) {
     const t = +b.dataset.t;
     if (S.table === t) S.party = S.party >= 12 ? 1 : S.party + 1;   // 같은 테이블을 또 누르면 인원 +1
-    else { S.table = t; S.party = 1; }
+    else { if (S.table != null) S.party = 2; S.table = t; }
     renderStaff(); return;
   }
   if (b.dataset.pd) { S.party = Math.max(1, Math.min(30, S.party + +b.dataset.pd)); renderStaff(); return; }
@@ -535,9 +554,11 @@ function setLarge(v) {
   $('largeBtn').textContent = v ? '보통 글씨' : '글씨 크게';
 }
 function startOrder() {
+  S.gen++;
+  S.cart = []; S.pending = null; S.submitting = false; S.noodleAsked = '';
   setLarge(true);   // 당분간 큰 글씨가 기본 (손님이 '보통 글씨'로 바꿀 수 있음)
   // 인원수 맞춤 첫 탭: 1명 → 식사 / 2명 이상 → (2人)추천세트
-  const ft = (S.menu.firstTab || {});
+  const ft = (S.menu && S.menu.firstTab) || {};
   S.cat = S.party <= 1 ? (ft.single || 'meal') : (ft.group || 'set');
   S.req = { rice: '', etc: new Set() };
   updateBadges();
@@ -552,6 +573,15 @@ function startOrder() {
 // 세트는 인원과 상관없이 항상 할인가 + 포스 '세트할인' (사장님 결정 2026-12-03), 세트에는 공기밥 없음
 function isSetGroup(it) { return false; }
 function riceApplies(it) { return !!it.autoRice && it.type !== 'set'; }
+function isSoldOut(it) {
+  if (!it) return true;
+  if (S.soldOut.has(it.name)) return true;
+  if (it.type === 'set') {
+    const parts = (it.posSolo || it.pos || []).map(p => p[0]);
+    if (parts.some(n => S.soldOut.has(n))) return true;
+  }
+  return false;
+}
 function unitPrice(l) {
   const it = S.menuById[l.itemId]; if (!it) return 0;
   let p = it.price;
@@ -591,8 +621,8 @@ const myBowls = () => S.cart.reduce((a, l) => a + ((S.menuById[l.itemId] || {}).
 const mealBowls = () => S.cart.reduce((a, l) => a + ((S.menuById[l.itemId] || {}).meals || 0) * l.qty, 0);
 
 function addToCart(itemId, opt = {}) {
-  S.noodleAsked = -1;
-  const it = S.menuById[itemId]; if (!it || S.soldOut.has(it.name)) return;
+  S.noodleAsked = '';
+  const it = S.menuById[itemId]; if (!it || isSoldOut(it)) return;
   const l = { itemId, variant: opt.variant || (it.variants ? it.variants[0].id : ''), opts: (opt.opts || []).slice().sort(), qty: opt.qty || 1,
     rice: riceApplies(it) ? (opt.rice != null ? opt.rice : true) : false };
   l.key = [l.itemId, l.variant, l.opts.join('+'), l.rice ? 'r' : ''].join('|');
@@ -655,7 +685,7 @@ function renderMenu() {
   const top = topItemId();
   let html = '';
   if (S.wait.delay) {
-    const fast = S.menu.items.filter(i => i.fast && !S.soldOut.has(i.name) && i.type !== 'set');
+    const fast = S.menu.items.filter(i => i.fast && !isSoldOut(i) && i.type !== 'set');
     html += `<div class="delay fu"><b>${esc(S.menu.texts.delayTitle)}</b><p>${esc(S.menu.texts.delayBody.replace('{W}', S.wait.waitMin))}</p>
       <div class="fast"><span style="font-size:.78rem;color:var(--amber);font-weight:800;align-self:center">${esc(S.menu.texts.delayFast)}</span>${fast.map(i => `<button class="tap" data-open="${i.id}">${esc(i.name)}</button>`).join('')}</div></div>`;
   }
@@ -672,7 +702,7 @@ function renderMenu() {
 /* 주류·음료: 작은 한 줄 카드 */
 function drinkList(items) {
   return '<div class="dlist">' + items.map(it => {
-    const so = S.soldOut.has(it.name);
+    const so = isSoldOut(it);
     const price = it.variants ? `${won(it.variants[0].price)}~` : won(it.price);
     const sub = it.variants ? it.variants.map(v => v.label).join('·') : (it.desc || '');
     const img = it.img ? `<img src="${esc(it.img)}" alt="" loading="lazy" onerror="this.remove()">` : esc(it.name.slice(0, 1));
@@ -684,7 +714,7 @@ function drinkList(items) {
 
 function cardGrid(items, top) {
   return '<div class="grid">' + items.map((it, idx) => {
-    const so = S.soldOut.has(it.name);
+    const so = isSoldOut(it);
     const b = [];
     if (it.id === top) b.push('<span class="bdg hot">🔥 이번 주 인기 1위</span>');
     (it.badges || []).forEach(x => b.push(`<span class="bdg ${x === 'BEST' ? 'best' : x.includes('국내산') ? 'leaf' : x.includes('한정') ? 'ltd' : ''}">${esc(x)}</span>`));
@@ -701,23 +731,41 @@ function cardGrid(items, top) {
   }).join('') + '</div>';
 }
 
-/* 저시력 모드: 사진 없이 큰 글씨 1열 */
+/* 저시력 모드: 사진 없이 큰 글씨 1열 (설명·배지·지연·공기밥 포함) */
 function renderLarge() {
   $('lgOrder').classList.remove('hidden');
   $('cartbar').classList.remove('on');
   const cats = S.menu.categories;
+  const top = topItemId();
   let html = '<div class="lg-list">';
+  if (S.wait.delay) {
+    const fast = S.menu.items.filter(i => i.fast && !isSoldOut(i) && i.type !== 'set');
+    html += `<div class="delay fu"><b>${esc(S.menu.texts.delayTitle)}</b><p>${esc(S.menu.texts.delayBody.replace('{W}', S.wait.waitMin))}</p>
+      <div class="fast"><span style="font-size:max(17px,.9rem);color:var(--amber);font-weight:800;align-self:center">${esc(S.menu.texts.delayFast)}</span>${fast.map(i => `<button class="tap" data-open="${i.id}">${esc(i.name)}</button>`).join('')}</div></div>`;
+  }
   cats.forEach(c => {
     const items = S.menu.items.filter(i => i.cat === c.id);
     if (!items.length) return;
-    html += `<div class="lg-cat">${esc(c.name)}</div>`;
+    html += `<section class="msec lg-sec" id="msec-${c.id}" data-cat="${c.id}"><div class="lg-cat">${esc(c.name)}</div>`;
     items.forEach(it => {
-      const so = S.soldOut.has(it.name);
+      const so = isSoldOut(it);
       const q = S.cart.filter(l => l.itemId === it.id).reduce((a, l) => a + l.qty, 0);
       const price = it.type === 'set' ? (isSetGroup(it) ? it.listPrice : it.price) : it.price;
-      html += `<div class="lg-row"><div><div class="nm">${esc(it.name)}</div>${so ? `<div class="so">${esc(S.menu.texts.soldOut)}</div>` : `<div class="pr">${it.variants ? '잔 ' + won(it.variants[0].price) : won(price)}</div>`}</div>
+      const b = [];
+      if (it.id === top) b.push('<span class="bdg hot">🔥 인기 1위</span>');
+      (it.badges || []).forEach(x => b.push(`<span class="bdg ${x === 'BEST' ? 'best' : x.includes('국내산') ? 'leaf' : x.includes('한정') ? 'ltd' : ''}">${esc(x)}</span>`));
+      if (it.tag) b.push(`<span class="bdg">${esc(it.tag)}</span>`);
+      if (S.wait.delay && slowExtra(it)) b.push(`<span class="bdg slow">지금은 약 ${S.wait.waitMin + slowExtra(it)}분</span>`);
+      const priceTxt = it.type === 'set' && !isSetGroup(it) && it.listPrice
+        ? `${won(price)} <s>${won(it.listPrice)}</s>`
+        : (it.variants ? '잔 ' + won(it.variants[0].price) + (it.variants[1] ? ' · 병 ' + won(it.variants[1].price) : '') : won(price));
+      html += `<div class="lg-row ${so ? 'soldout' : ''}"><div class="lg-info" ${so ? '' : `data-open="${it.id}"`}><div class="nm">${esc(it.name)}</div>
+        ${b.length ? `<div class="lg-badges">${b.join('')}</div>` : ''}
+        ${it.sub || it.desc ? `<div class="lg-sub">${esc(it.sub || it.desc)}</div>` : ''}
+        ${so ? `<div class="so">${esc(S.menu.texts.soldOut)}</div>` : `<div class="pr">${priceTxt}</div>`}</div>
         ${so ? '' : `<div class="lg-step"><button class="tap" data-lgm="${it.id}" aria-label="빼기">−</button><span>${q}</span><button class="tap" data-lgp="${it.id}" aria-label="더하기">+</button></div>`}</div>`;
     });
+    html += '</section>';
   });
   html += '</div>';
   $('menu').innerHTML = html;
@@ -725,11 +773,21 @@ function renderLarge() {
 }
 
 $('menu').addEventListener('click', e => {
-  const o = e.target.closest('[data-open]'); if (o) { openItem(o.dataset.open); return; }
   const p = e.target.closest('[data-lgp]');
-  if (p) { const it = S.menuById[p.dataset.lgp]; if (it.variants) openItem(it.id); else addToCart(it.id); renderLarge(); return; }
+  if (p) {
+    const it = S.menuById[p.dataset.lgp]; if (!it) return;
+    if (isSoldOut(it)) { toast(S.menu.texts.soldOut); return; }
+    const q = S.cart.filter(l => l.itemId === it.id).reduce((a, l) => a + l.qty, 0);
+    if (it.variants || (riceApplies(it) && q === 0)) openItem(it.id); else addToCart(it.id);
+    renderLarge(); return;
+  }
   const m = e.target.closest('[data-lgm]');
-  if (m) { const ls = S.cart.filter(l => l.itemId === m.dataset.lgm); const l = ls[ls.length - 1]; if (l) { l.qty--; if (l.qty <= 0) S.cart.splice(S.cart.indexOf(l), 1); } renderLarge(); }
+  if (m) {
+    const ls = S.cart.filter(l => l.itemId === m.dataset.lgm); const l = ls[ls.length - 1];
+    if (l) { l.qty--; if (l.qty <= 0) S.cart.splice(S.cart.indexOf(l), 1); S.noodleAsked = ''; }
+    renderLarge(); return;
+  }
+  const o = e.target.closest('[data-open]'); if (o) { openItem(o.dataset.open); }
 });
 $('largeBtn').addEventListener('click', () => {
   setLarge(!S.large);
@@ -740,6 +798,11 @@ $('lgOrderBtn').addEventListener('click', () => { if (S.cart.length) askNoodleTh
 /* ---------------- 면추가: 큰 글씨 모드에서는 수량만 찍고, 주문하기를 누를 때 한 번만 묻는다 ---------------- */
 const hasNoodleOpt = it => !!(it && (it.options || []).some(o => o.id === 'noodle'));
 function noodleUnits() { return S.cart.reduce((a, l) => a + (hasNoodleOpt(S.menuById[l.itemId]) ? l.qty : 0), 0); }
+function noodleSig() {
+  const m = {};
+  S.cart.forEach(l => { if (hasNoodleOpt(S.menuById[l.itemId])) m[l.itemId] = (m[l.itemId] || 0) + l.qty; });
+  return Object.keys(m).sort().map(k => k + ':' + m[k]).join(',');
+}
 function noodleHave() { return S.cart.reduce((a, l) => a + (hasNoodleOpt(S.menuById[l.itemId]) && (l.opts || []).includes('noodle') ? l.qty : 0), 0); }
 function noodleOpt() { for (const it of S.menu.items) { const o = (it.options || []).find(o => o.id === 'noodle'); if (o) return o; } return null; }
 /* 면추가 k개를 짬뽕 그릇(세트 안 짬뽕 포함)에 나눠 붙인다 */
@@ -758,12 +821,12 @@ function applyNoodle(k) {
     mk(withN, base.concat('noodle'));
     mk(l.qty - withN, base);
   });
-  S.cart = out; S.noodleAsked = noodleUnits();
+  S.cart = out; S.noodleAsked = noodleSig();
 }
-/* 짬뽕이 하나라도 있으면 면추가를 묻고 나서 다음 단계로. 이미 답한 같은 주문이면 다시 묻지 않음 */
+/* 짬뽕이 하나라도 있으면 면추가를 묻고 나서 다음 단계로. 이미 답한 같은 조합이면 다시 묻지 않음 */
 function askNoodleThen(next) {
   const n = noodleUnits();
-  if (!n || S.noodleAsked === n) { next(); return; }
+  if (!n || S.noodleAsked === noodleSig()) { next(); return; }
   let k = Math.min(noodleHave(), n);
   const o = noodleOpt(), price = o ? o.price : 2000;
   const draw = () => {
@@ -792,12 +855,28 @@ function multiTap(el, n, ms, fn) {
   });
   el.addEventListener('contextmenu', e => e.preventDefault());
 }
-multiTap($('logo2'), 3, 1200, () => { go('s1'); renderStaff(); });
-multiTap($('logo3'), 3, 1200, () => { resetForNext(); });
+function openConfirmModal({ title, msg, okId = '', okAttr = '', okText = '확인', okRed = false, dark = false, onCancel = null }) {
+  S.confirmBack = onCancel || null;
+  const btn = `<button class="cta tap ${okRed ? 'red' : ''}" ${okId ? `id="${okId}"` : ''} ${okAttr}>${esc(okText)}</button>`;
+  openModal(`<div id="confirmBox"><h3>${esc(title)}</h3><p style="line-height:1.6;margin:.2rem 0 0">${esc(msg)}</p><div class="btnrow"><button class="ghost tap" id="confirmCancel">취소</button>${btn}</div></div>`, dark);
+}
+multiTap($('logo2'), 3, 1200, () => {
+  if (S.submitting) return;
+  openConfirmModal({ title: '직원 화면으로 돌아갈까요?', msg: '주문 화면을 닫고 직원용 테이블 선택 화면으로 나갑니다.', okId: 'exitStaffS2', okText: '직원 화면으로' });
+});
+multiTap($('logo3'), 3, 1200, () => {
+  openConfirmModal({ title: '직원 화면으로 돌아갈까요?', msg: '완료 화면을 닫고 다음 손님 준비 상태로 초기화합니다.', okId: 'exitStaffS3', okText: '초기화하고 돌아가기', okRed: true });
+});
 
-/* 손님 화면 위쪽 칩: 직원이 건넨 뒤에도 테이블·인원 수정 가능 */
-function updateBadges() { $('tblBadge').textContent = `${S.table}번 ▾`; $('partyBadge').textContent = `${S.party}명 ▾`; }
-$('tblBadge').addEventListener('click', () => {
+/* 손님 화면 위쪽 배지: 손님 실수 탭 방지(직원이 1.2초 길게 누를 때만 수정 가능) */
+function longPress(el, ms, fn) {
+  let t = 0;
+  const clr = () => { clearTimeout(t); t = 0; };
+  el.addEventListener('pointerdown', () => { clr(); t = setTimeout(() => { t = 0; fn(); }, ms); });
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => el.addEventListener(ev, clr));
+}
+function updateBadges() { $('tblBadge').textContent = `${S.table}번 테이블`; $('partyBadge').textContent = `${S.party}명`; }
+longPress($('tblBadge'), 1200, () => {
   if (S.submitting) return;
   openModal(`<h3>테이블 바꾸기</h3><div class="planbox" id="tables2" style="height:min(64vh,36rem);width:100%"></div><div class="btnrow"><button class="ghost tap" id="mClose">닫기</button></div>`);
   renderPlan($('tables2'), S.table);
@@ -806,7 +885,7 @@ function partyModalHtml() {
   const chips = [1, 2, 3, 4, 5].map(p => `<button class="chip tap ${S.party === p || (p === 5 && S.party >= 5) ? 'sel' : ''}" data-p="${p}">${p === 5 ? '5명+' : p + '명'}</button>`).join('');
   return `<h3>인원 바꾸기</h3><div class="party">${chips}<span class="stepper"><button class="tap" data-pd="-1">−</button><span>${S.party}명</span><button class="tap" data-pd="1">+</button></span></div><div class="btnrow" style="margin-top:1rem"><button class="cta tap" id="mClose">확인</button></div>`;
 }
-$('partyBadge').addEventListener('click', () => { if (S.submitting) return; openModal(partyModalHtml()); });
+longPress($('partyBadge'), 1200, () => { if (S.submitting) return; openModal(partyModalHtml()); });
 
 /* 직원 화면 '메뉴판 업데이트': 포스기가 최신 화면·메뉴를 즉시 받아 오게 한 뒤 새로고침 */
 async function claimSlot(no) {
@@ -840,7 +919,7 @@ $('backdrop').addEventListener('click', () => { if (S.submitting) return; closeA
 let draft = null;
 function openItem(id) {
   const it = S.menuById[id]; if (!it) return;
-  if (S.soldOut.has(it.name)) { toast(S.menu.texts.soldOut); return; }
+  if (isSoldOut(it)) { toast(S.menu.texts.soldOut); return; }
   draft = { itemId: id, variant: it.variants ? it.variants[0].id : '', opts: [], qty: 1, rice: riceApplies(it) };
   renderItemSheet();
 }
@@ -908,7 +987,7 @@ function openCart() {
       <div class="mini-step"><button class="tap" data-lq="${i}" data-d="-1">${l.qty === 1 ? '🗑' : '−'}</button><span>${l.qty}</span><button class="tap" data-lq="${i}" data-d="1">+</button></div>
       ${rice}</div><div class="pr">${won(lineTotal(l))}</div></div>`;
   }).join('');
-  if (up && !hasUp && !S.soldOut.has((S.menuById[up.itemId] || {}).name)) {
+  if (up && !hasUp && !isSoldOut(S.menuById[up.itemId])) {
     body += `<div class="upsell"><b>${esc(up.title)}</b><p>${esc(up.text)}</p><button class="ghost tap" data-upsell="1" style="width:100%">한 잔 함께 담기</button></div>`;
   }
   const R = S.menu.requests;
@@ -956,14 +1035,29 @@ function openConfirm() {
 }
 $('modal').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
-  if (b.dataset.slot) { claimSlot(+b.dataset.slot); return; }
+  if (b.dataset.slot) {
+    const no = +b.dataset.slot;
+    if (S.slot && S.slot !== no && !b.classList.contains('mine')) {
+      openConfirmModal({ title: '태블릿 번호 바꾸기', msg: `이 태블릿 번호를 ${S.slot}호에서 ${no}호로 바꿀까요?`, okText: `${no}호로 바꾸기`, okAttr: `data-slot-ok="${no}"`, dark: true, onCancel: () => openModal(settingsHtml(), true) });
+      return;
+    }
+    claimSlot(no); return;
+  }
+  if (b.dataset.slotOk) { const no = +b.dataset.slotOk; S.confirmBack = null; openModal(settingsHtml(), true); claimSlot(no); return; }
   if (b.id === 'refreshBtn') { doRefresh(b); return; }
   if (b.id === 'exitModeBtn') { try { Shell.exitMode(); } catch (_) {} return; }
-  if (b.id === 'clearCart') { S.cart = []; renderStaff(); return; }
+  if (b.id === 'clearCart') {
+    openConfirmModal({ title: '담긴 메뉴 비우기', msg: `남아 있는 메뉴 ${cartCount()}개를 모두 비울까요?`, okId: 'clearCartOk', okText: '모두 비우기', okRed: true, dark: true, onCancel: () => openModal(settingsHtml(), true) });
+    return;
+  }
+  if (b.id === 'clearCartOk') { S.cart = []; S.noodleAsked = ''; S.confirmBack = null; openModal(settingsHtml(), true); renderStaff(); toast('담긴 메뉴를 비웠어요'); return; }
+  if (b.id === 'exitStaffS2') { S.confirmBack = null; closeModal(); go('s1'); renderStaff(); return; }
+  if (b.id === 'exitStaffS3') { S.confirmBack = null; closeModal(); resetForNext(); return; }
+  if (b.id === 'confirmCancel') { if (S.confirmBack) { const fn = S.confirmBack; S.confirmBack = null; fn(); } else closeModal(); return; }
   if (b.id === 'pinBtn' && Shell && Shell.togglePin) { try { Shell.togglePin(); } catch (_) {} setTimeout(renderStaff, 600); return; }
   if (b.id === 'cfMore') { closeModal(); return; }
   if (b.id === 'cfGo') { submitOrder(b); return; }
-  if (b.id === 'mClose') { closeModal(); return; }
+  if (b.id === 'mClose') { S.confirmBack = null; closeModal(); return; }
   if (b.dataset.t) { S.table = +b.dataset.t; updateBadges(); closeModal(); return; }
   if (b.dataset.p) { S.party = +b.dataset.p; updateBadges(); $('modal').innerHTML = partyModalHtml(); return; }
   if (b.dataset.pd) { S.party = Math.max(1, Math.min(30, S.party + +b.dataset.pd)); updateBadges(); $('modal').innerHTML = partyModalHtml(); return; }
@@ -975,6 +1069,7 @@ function reqList() { const r = []; if (S.req.rice) r.push(S.req.rice); S.req.etc
 /* 주문 보내기: 누르는 즉시 잠그고, 같은 orderId 로 재시도(포스기에서 중복 입력 안 됨) */
 async function submitOrder(btn) {
   if (S.submitting) return;
+  const gen = S.gen;
   S.submitting = true; btn.disabled = true; btn.textContent = '주방에 보내는 중…';
   $('cfMore').disabled = true;
   if (!S.pending) {
@@ -985,13 +1080,16 @@ async function submitOrder(btn) {
       lines: S.cart.map(l => ({ name: S.menuById[l.itemId].name, qty: l.qty, opt: lineLabel(l), price: lineTotal(l) })),
     });
   }
+  const payloadObj = JSON.parse(S.pending.payload);
   const waits = [0, 1000, 2000, 3000, 5000, 8000];
   let res = null, lastErr = '';
   for (const w of waits) {
     if (w) await new Promise(r => setTimeout(r, w));
+    if (gen !== S.gen) { S.submitting = false; return; }
     try { res = await api('/api/tablet/order', { method: 'POST', body: S.pending.payload, timeout: 8000 }); break; }
     catch (e) { lastErr = String(e); setConn(false); }
   }
+  if (gen !== S.gen) { S.submitting = false; return; }
   S.submitting = false;
   if (!res) {
     btn.disabled = false; btn.textContent = '다시 보내기'; $('cfMore').disabled = false;
@@ -1002,13 +1100,13 @@ async function submitOrder(btn) {
   if (!res.ok) {
     S.pending = null; btn.disabled = false; btn.textContent = '이대로 주문'; $('cfMore').disabled = false;
     toast(res.error || '주문을 보내지 못했어요', 4200);
-    if (res.code === 'SOLDOUT') { try { const h = await api('/api/tablet/boot?' + qs({ device: S.device })); applyBoot(h); } catch (_) {} closeModal(); renderMenu(); }
+    if (res.code === 'SOLDOUT') { try { const h = await api('/api/tablet/boot?' + qs({ device: S.device })); if (gen === S.gen) applyBoot(h); } catch (_) {} closeModal(); renderMenu(); }
     if (res.code === 'SLOT') { closeModal(); go('s1'); boot(); }
     return;
   }
-  S.order = { id: res.orderId, status: res.status, lines: JSON.parse(S.pending.payload).lines, total: cartTotal(), party: S.party,
+  S.order = { id: res.orderId, status: res.status, lines: payloadObj.lines, total: payloadObj.total, party: payloadObj.partySize,
     stories: S.cart.map(l => (S.menuById[l.itemId] || {}).story).filter(Boolean), aheadBowls: res.aheadBowls, waitMin: res.waitMin };
-  S.pending = null; S.cart = []; renderCartBar();
+  S.pending = null; S.cart = []; S.noodleAsked = ''; renderCartBar();
   closeModal();
   showDone();
 }
@@ -1039,12 +1137,14 @@ function updateDoneStatus() {
 }
 async function pollOrder() {
   if (!S.order || S.screen !== 's3') return;
+  const gen = S.gen, oid = S.order.id;
   try {
-    const r = await api('/api/tablet/order?' + qs({ id: S.order.id }));
+    const r = await api('/api/tablet/order?' + qs({ id: oid }));
+    if (gen !== S.gen || !S.order || S.order.id !== oid || S.screen !== 's3') return;
     Object.assign(S.order, { status: r.status, aheadBowls: r.aheadBowls, waitMin: r.waitMin, cooked: r.cooked });
     setConn(true);
-  } catch (_) { setConn(false); }
-  updateDoneStatus();
+  } catch (_) { if (gen === S.gen) setConn(false); }
+  if (gen === S.gen && S.screen === 's3') updateDoneStatus();
 }
 
 function buildStory() {
@@ -1052,7 +1152,7 @@ function buildStory() {
   const phone = set.reservePhone || '';
   const stages = [];
   stages.push(`<h2 class="fu">${esc(t.tipsHook)}</h2>` + t.tips.map((x, i) => `<div class="tipnum fu" style="--d:${250 + i * 220}ms"><i>${i + 1}</i><span>${esc(x)}</span></div>`).join(''));
-  stages.push(`<h2 class="fu">${esc(t.maesil)}</h2><div class="media fu" style="--d:250ms">${t.maesilMedia ? `<img src="${esc(t.maesilMedia)}" alt="매실청 디스펜서 사용법">` : '매실청 디스펜서 시연 영상 자리'}</div>`);
+  stages.push(`<h2 class="fu">${esc(t.maesil)}</h2><div class="media fu" style="--d:250ms">${t.maesilMedia ? `<img src="${esc(t.maesilMedia)}" alt="매실청 디스펜서 사용법">` : '<div class="maesil-card"><span style="font-size:2rem">🍹</span><b>매실청은 꼭 식사 후 후식으로 드세요</b><small>식사 전에 드시면 입맛과 두부 본연의 고소함이 가려질 수 있어요.<br>식사를 마치신 뒤 카운터 옆 디스펜서에서 시원하게 한 잔 즐겨 보세요!</small></div>'}</div>`);
   stages.push(`<h2 class="fu" style="font-size:1.02rem">${esc(t.originHead)}</h2><table class="orig fu" style="--d:200ms">${t.origin.map(([a, b]) => `<tr><td>${esc(a)}</td><td>${esc(b)}</td></tr>`).join('')}</table>` +
     t.ownerLines.map((x, i) => `<p class="ownerline fu" style="--d:${400 + i * 200}ms">${esc(x)}</p>`).join('') + `<div class="noreview fu" style="--d:800ms">${esc(t.noReviewEvent)}</div>`);
   stages.push(`<h2 class="fu">초당예반 <span style="font-family:'Noto Serif KR',serif;color:var(--muted);font-size:.9rem">${esc(S.menu.storeHanja || '')}</span></h2><p class="brand fu" style="--d:200ms">${esc(t.brandStory)}</p>
@@ -1176,8 +1276,9 @@ function spinRoulette() {
 
 /* ---------------- 다음 손님 준비 (화면 꺼짐 · 로고 길게) ---------------- */
 function resetForNext() {
-  S.table = null; S.party = 2; S.cart = []; S.order = null; S.pending = null; S.submitting = false;
-  S.req = { rice: '', etc: new Set() }; setLarge(true); S.noodleAsked = -1;
+  S.gen++;
+  S.table = null; S.party = 2; S.cart = []; S.order = null; S.pending = null; S.submitting = false; S.confirmBack = null;
+  S.req = { rice: '', etc: new Set() }; setLarge(true); S.noodleAsked = '';
   closeAll(); go('s1', true); boot();
 }
 // 껍데기 앱이 화면 꺼짐(전원 버튼)을 알려 줌 → 즉시 초기화, 다시 켜면 직원 화면
@@ -1351,6 +1452,7 @@ history.pushState(null, '', location.href);
 window.addEventListener('popstate', () => history.pushState(null, '', location.href)); // 브라우저 뒤로가기 막기
 if (new URLSearchParams(location.search).get('admin') === '1') { startAdmin(); }
 else {
+if (Shell && Shell.onScreen) { try { Shell.onScreen('s1'); } catch (_) {} }
 boot();
 setInterval(heartbeat, 20000);
 setInterval(() => { if (S.screen === 's1') boot(); }, 5 * 60000);

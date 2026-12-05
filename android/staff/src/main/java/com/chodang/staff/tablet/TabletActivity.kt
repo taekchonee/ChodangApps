@@ -60,6 +60,8 @@ class TabletActivity : Activity() {
     private lateinit var sub: TextView
     private lateinit var spinner: ProgressBar
     private lateinit var upd: TextView
+    private lateinit var connBanner: LinearLayout
+    private lateinit var connBannerText: TextView
     private val updater by lazy { com.chodang.staff.Updater(this, "staff-alert.apk") }
     private val prefs get() = getSharedPreferences("tablet", Context.MODE_PRIVATE)
     private var host: String? = null
@@ -106,7 +108,7 @@ class TabletActivity : Activity() {
                 handler.post {
                     if (ok) {
                         failCount = 0
-                        if (h != null && h.contains(':') && ++extTick % 4 == 0) find(true)   // 외부(LTE) 연결 중: 매장 와이파이가 다시 잡히는지 조용히 확인
+                        if (h != null && h.contains(':') && (onWifi() || extTarget() == null || ++extTick % 4 == 0)) find(true)   // 외부(LTE) 연결 중: 매장 와이파이가 다시 잡히거나 LTE 꺼지면 LAN 복귀
                     } else { failCount++; if (failCount >= 2) find() }
                 }
             }
@@ -188,13 +190,18 @@ class TabletActivity : Activity() {
                 override fun onPageFinished(v: WebView?, url: String?) {
                     pageLoaded = true; failCount = 0
                     loading.visibility = View.GONE
+                    connBanner.visibility = View.GONE
                 }
                 @Deprecated("Deprecated in Java")
                 override fun onReceivedError(v: WebView?, code: Int, d: String?, url: String?) {
-                    pageLoaded = false
-                    showSearching("포스기와 연결이 끊겼어요", "포스기의 '서빙 표시' 앱이 켜져 있는지, 같은 와이파이인지 확인해 주세요")
+                    if (pageLoaded) {
+                        connBannerText.text = "포스기와 연결이 잠시 끊겼어요. 다시 찾고 있습니다"
+                        connBanner.visibility = View.VISIBLE
+                    } else {
+                        showSearching("포스기와 연결이 끊겼어요", "포스기의 '서빙매니저' 앱이 켜져 있는지, 같은 와이파이인지 확인해 주세요")
+                    }
                     // WebView 블록 안에서 handler 는 WebView 의 getHandler()(연결 전엔 null)로 잡히므로 액티비티 것을 명시
-                    this@TabletActivity.handler.postDelayed({ find() }, 3000)
+                    this@TabletActivity.handler.postDelayed({ find(pageLoaded) }, 3000)
                 }
             }
         }
@@ -204,15 +211,17 @@ class TabletActivity : Activity() {
         sub = TextView(this).apply { textSize = 15f; setTextColor(Color.parseColor("#7C746B")); gravity = Gravity.CENTER; setPadding(0, dp(8), 0, 0) }
         val brand = TextView(this).apply { text = "초당예반"; textSize = 30f; typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD); setTextColor(wood); gravity = Gravity.CENTER }
         val manual = TextView(this).apply {
-            text = "포스기 주소 직접 입력"; textSize = 14f; setTextColor(wood); gravity = Gravity.CENTER
-            setPadding(dp(16), dp(10), dp(16), dp(10))
+            text = "포스기 주소 직접 입력"; textSize = 14.5f; setTextColor(wood); gravity = Gravity.CENTER
+            minHeight = dp(48)
+            setPadding(dp(18), dp(12), dp(18), dp(12))
             background = GradientDrawable().apply { cornerRadius = dp(999).toFloat(); setStroke(dp(1), Color.parseColor("#E6DDD2")); setColor(Color.WHITE) }
             setOnClickListener { askHost() }
         }
         // 포스기를 못 찾아도(LTE 등) 항상 보이는 나가기 버튼: 직원 앱으로 돌아감
         val toStaff = TextView(this).apply {
-            text = "직원 앱으로 돌아가기"; textSize = 14f; setTextColor(wood); gravity = Gravity.CENTER
-            setPadding(dp(16), dp(10), dp(16), dp(10))
+            text = "직원 앱으로 돌아가기"; textSize = 14.5f; setTextColor(wood); gravity = Gravity.CENTER
+            minHeight = dp(48)
+            setPadding(dp(18), dp(12), dp(18), dp(12))
             background = GradientDrawable().apply { cornerRadius = dp(999).toFloat(); setStroke(dp(1), Color.parseColor("#E6DDD2")); setColor(Color.WHITE) }
             setOnClickListener { ModeSwitch.toStaff(this@TabletActivity) }
         }
@@ -232,26 +241,50 @@ class TabletActivity : Activity() {
             addView(card, FrameLayout.LayoutParams(minOf(dp(460), resources.displayMetrics.widthPixels - dp(48)), -2, Gravity.CENTER))
         }
         upd = TextView(this).apply {
-            text = "새 버전 업데이트"; textSize = 15f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.WHITE)
-            setPadding(dp(18), dp(10), dp(18), dp(10))
+            text = "새 버전 업데이트"; textSize = 15f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+            minHeight = dp(48)
+            setPadding(dp(20), dp(12), dp(20), dp(12))
             background = GradientDrawable().apply { cornerRadius = dp(999).toFloat(); setColor(wood) }
             visibility = View.GONE
             setOnClickListener { updater.install { m -> text = m } }
         }
+        connBannerText = TextView(this).apply {
+            textSize = 13.5f; setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+        }
+        val connRetry = TextView(this).apply {
+            text = "다시 연결"; textSize = 13.5f; setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
+            minHeight = dp(40); setPadding(dp(12), dp(8), dp(12), dp(8))
+            background = GradientDrawable().apply { cornerRadius = dp(999).toFloat(); setStroke(dp(1), Color.WHITE) }
+            setOnClickListener { connBanner.visibility = View.GONE; pageLoaded = false; find(false) }
+        }
+        connBanner = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(Color.parseColor("#B83B2A"))
+            setPadding(dp(16), dp(10), dp(12), dp(10))
+            visibility = View.GONE
+            addView(connBannerText)
+            addView(connRetry)
+        }
         setContentView(FrameLayout(this).apply {
             setBackgroundColor(hanji)
             addView(web, FrameLayout.LayoutParams(-1, -1))
+            addView(connBanner, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
             addView(loading, FrameLayout.LayoutParams(-1, -1))
-            // 업데이트 버튼은 손님 눈에 덜 띄게 직원 화면에서만 보이도록 오른쪽 아래 작게 (웹 화면이 덮지 않음)
-            addView(upd, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.START).apply { setMargins(dp(16), 0, 0, dp(16)) })
+            // 업데이트 버튼은 직원 화면(s1) 상단 중앙에 배치해 하단 바·메뉴와 겹치지 않게 함
+            addView(upd, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { setMargins(0, dp(12), 0, 0) })
         })
 
         val f = IntentFilter().apply { addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_SCREEN_ON); addAction(Intent.ACTION_USER_PRESENT) }
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(screenReceiver, f, Context.RECEIVER_NOT_EXPORTED) else registerReceiver(screenReceiver, f)
 
         host = prefs.getString("host", null)
+        if (host?.contains(':') == true && extTarget() == null) {
+            host = null
+            prefs.edit().remove("host").apply()
+        }
         showSearching("매장 포스기를 찾고 있어요", "포스기와 같은 와이파이에 연결되어 있는지 확인해 주세요")
-        if (host != null) open(host!!) else find()
+        if (host != null && !(host!!.contains(':') && onWifi())) open(host!!) else find()
         handler.postDelayed(watchdog, 30_000)
         handler.postDelayed(updateCheck, 10_000)
     }
@@ -313,10 +346,11 @@ class TabletActivity : Activity() {
         }
         AlertDialog.Builder(this)
             .setTitle("포스기 주소")
-            .setMessage("포스기 '서빙 표시' 앱 화면에 나오는 주소의 숫자 부분 (예: 192.168.0.39)")
+            .setMessage("포스기 '서빙매니저' 앱 화면에 나오는 주소의 숫자 부분 (예: 192.168.0.39)")
             .setView(input)
             .setPositiveButton("연결") { _, _ ->
-                val h = input.text.toString().trim().removePrefix("http://").substringBefore(':').substringBefore('/')
+                val raw = input.text.toString().trim().removePrefix("https://").removePrefix("http://").substringBefore('/').substringBefore('?')
+                val h = if (raw.endsWith(":8080")) raw.removeSuffix(":8080") else raw
                 if (h.isNotEmpty()) { host = h; prefs.edit().putString("host", h).apply(); pageLoaded = false; open(h) }
             }
             .setNegativeButton("취소", null)
@@ -349,6 +383,7 @@ class TabletActivity : Activity() {
                 searching = false
                 val h = found.get()
                 if (h != null) {
+                    connBanner.visibility = View.GONE
                     val changed = host != h
                     host = h; prefs.edit().putString("host", h).apply()
                     if (changed || !pageLoaded) open(h)
