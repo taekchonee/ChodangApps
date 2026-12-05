@@ -141,9 +141,10 @@ class Soup(context: Context) {
                 emptyList()
             }
             // 날이 바뀌면 어제 다 쓴 빈 솥은 정리 (남은 밥이 있는 솥만 이월)
-            val ed = prefs.edit().putString("rice_day", t).putFloat("rice_used", 0f).putLong("rice_start", now)
+            val ed = prefs.edit().putString("rice_day", t).putString("rice_rollover_day", t)
+                .putFloat("rice_used", 0f).putLong("rice_start", now)
                 .putString("rice_cook", JSONArray(keepCook).toString())
-                .putBoolean("alerted_rice", false)
+                .putBoolean("alerted_rice", false).putBoolean("alerted_instant", false)
                 .putLong("rice_done_at", 0L).putBoolean("rice_stir_reminded", false)
             if (prefs.contains("rice_pots")) {
                 val carried = ricePotList().filter { it.amt > 0.001 }.map { RicePot(it.amt, 0.0, false) }
@@ -153,13 +154,32 @@ class Soup(context: Context) {
         }
     }
 
+    /** 자정 직후 아직 오늘 수량을 설정하기 전에도 어제 빈 솥·사용량·알림 플래그를 미리 정리 */
+    private fun rolloverRiceIfNewDay(now: Long) {
+        val t = today(now)
+        if (!prefs.contains("rice_pots")) return
+        if (prefs.getString("rice_day", "") == t || prefs.getString("rice_rollover_day", "") == t) return
+        val carried = ricePotList().filter { it.amt > 0.001 }.map { RicePot(it.amt, 0.0, false) }
+        val keepCook = if (prefs.getString("rice_cook_day", "") == t) cooking().filter { it > now } else emptyList()
+        prefs.edit()
+            .putString("rice_rollover_day", t)
+            .putFloat("rice_used", 0f)
+            .putString("rice_cook", JSONArray(keepCook).toString())
+            .putBoolean("alerted_rice", false)
+            .putBoolean("alerted_instant", false)
+            .putLong("rice_done_at", 0L)
+            .putBoolean("rice_stir_reminded", false)
+            .putString("rice_pots", encodeRicePots(carried.ifEmpty { listOf(RicePot(0.0, 0.0, true)) }))
+            .apply()
+    }
+
     private fun normalizeCookerPhase(status: String, powerWatts: Double?): String {
         val clean = status.trim()
         val lower = clean.lowercase(Locale.US)
         return when {
-            clean.contains("취사") && !clean.contains("완료") -> PHASE_COOKING
-            clean.contains("보온") || clean.contains("완료") || lower == "warming" || lower == "warm" -> PHASE_WARMING
             clean.contains("대기") || clean.contains("꺼짐") || clean.contains("종료") || lower == "idle" || lower == "off" || lower == "standby" -> PHASE_IDLE
+            clean.contains("보온") || clean.contains("완료") || lower == "warming" || lower == "warm" -> PHASE_WARMING
+            clean.contains("취사") -> PHASE_COOKING
             lower == "cooking" || lower == "cook" -> PHASE_COOKING
             powerWatts != null -> when {
                 powerWatts >= 250.0 -> PHASE_COOKING
@@ -276,7 +296,8 @@ class Soup(context: Context) {
             if (nextPhase == PHASE_IDLE) {
                 // finishRiceCook 이 보온중으로 적어 두므로, 실제 상태(대기)로 되돌려 놓는다
                 prefs.edit().putString("cooker_phase", PHASE_IDLE).putString("cooker_status", label)
-                    .putLong("cooker_phase_since", 0L).apply()
+                    .putLong("cooker_phase_since", 0L)
+                    .putLong("rice_done_at", 0L).putBoolean("rice_stir_reminded", false).apply()
             }
         }
         return label
@@ -355,8 +376,18 @@ class Soup(context: Context) {
             var left = -n
             val cur = amts.indexOfFirst { it > 0.001 }.let { if (it < 0) amts.size - 1 else it }
             var i = cur
-            while (left > 0 && i >= 0) { val d = minOf(caps[i] - amts[i], left); amts[i] += d; left -= d; i-- }
-            if (left > 0) amts[cur] += left
+            while (left > 0.0001 && i >= 0) {
+                val room = (caps[i] - amts[i]).coerceAtLeast(0.0)
+                val d = minOf(room, left); amts[i] += d; left -= d; i--
+            }
+            if (left > 0.0001) {
+                for (j in (cur + 1) until amts.size) {
+                    val room = (caps[j] - amts[j]).coerceAtLeast(0.0)
+                    val d = minOf(room, left); amts[j] += d; left -= d
+                    if (left <= 0.0001) break
+                }
+            }
+            if (left > 0.0001) amts[amts.lastIndex] += left
         }
     }
 
@@ -487,8 +518,11 @@ class Soup(context: Context) {
     // ---------------- 버튼 ----------------
 
     private fun snapshot(key: String) {
-        val names = if (key == RICE) listOf("rice_day", "rice_used", "rice_cook", "rice_start", "rice_pots", "alerted_rice", "rice_done_at", "rice_stir_reminded")
-            else listOf("vats_$key", "started_$key", "alerted_$key")
+        val names = if (key == RICE) listOf(
+            "rice_day", "rice_rollover_day", "rice_used", "rice_cook", "rice_cook_day", "rice_start", "rice_pots",
+            "alerted_rice", "alerted_instant", "rice_done_at", "rice_stir_reminded",
+            "cooker_phase", "cooker_status", "cooker_phase_since", "cooker_status_at", "cooker_status_day"
+        ) else listOf("vats_$key", "started_$key", "alerted_$key", "miyeok_cook_end")
         undo[key] = System.currentTimeMillis() to names.associateWith { prefs.all[it] }
     }
 
@@ -504,7 +538,7 @@ class Soup(context: Context) {
                     .putFloat("rice_used", 0f).putLong("rice_start", now)
                     .putString("rice_cook", JSONArray(existing).toString())
                     .putString("rice_cook_day", t)
-                    .putBoolean("alerted_rice", false).apply()
+                    .putBoolean("alerted_rice", false).putBoolean("alerted_instant", false).apply()
             } else {
                 ensureRiceDay(now)
             }
@@ -512,7 +546,7 @@ class Soup(context: Context) {
             lastRiceOpenAt = now
             prefs.edit().putString("rice_cook", JSONArray(c).toString())
                 .putString("rice_cook_day", t)
-                .putBoolean("alerted_rice", false).apply()
+                .putBoolean("alerted_rice", false).putBoolean("alerted_instant", false).apply()
             Diag.add("공기밥 새로 지음${if (manual) "(수동)" else ""} (${rice().cookMin}분 뒤 +${rice().perPot}공기)")
             return true
         }
@@ -532,7 +566,7 @@ class Soup(context: Context) {
     /** 스마트 플러그 보온 전환 시: 짓는 중인 밥 1솥을 즉시 완료 처리(단독 신호도 +1솥 보장) + 취사완료 즉시 방송(5분 뒤 2차 방송 예약) */
     @Synchronized fun finishRiceCook(manual: Boolean = false, fromPower: Boolean = false): Boolean {
         val now = System.currentTimeMillis()
-        if (!manual && now - prefs.getLong("rice_done_at", 0L) < 90_000L) {
+        if (!manual && now - prefs.getLong("rice_done_at", 0L) < 15L * 60_000L) {
             Diag.add("공기밥 취사완료 중복 신호 무시")
             return true
         }
@@ -554,11 +588,14 @@ class Soup(context: Context) {
             emptyList()
         }
         if (!wasStarted) {
-            prefs.edit().putString("rice_pots", "[0.0]").putString("rice_day", t)
+            rolloverRiceIfNewDay(now)
+            val carriedPots = if (prefs.contains("rice_pots")) ricePotList().filter { it.amt > 0.001 } else emptyList()
+            prefs.edit().putString("rice_pots", encodeRicePots(carriedPots.ifEmpty { listOf(RicePot(0.0, 0.0, true)) }))
+                .putString("rice_day", t).putString("rice_rollover_day", t)
                 .putFloat("rice_used", 0f).putLong("rice_start", now)
                 .putString("rice_cook", JSONArray(carriedCook).toString())
                 .putString("rice_cook_day", t)
-                .putBoolean("alerted_rice", false).apply()
+                .putBoolean("alerted_rice", false).putBoolean("alerted_instant", false).apply()
         } else {
             ensureRiceDay(now)
         }
@@ -710,7 +747,7 @@ class Soup(context: Context) {
         // 실시간 전력 기반 취사중이 3분 이상 지속 중이고 수동 타이머가 없으면 1솥 진행 중으로 예측에 반영
         if (cook.isEmpty() && rawCookerPhase(now) == PHASE_COOKING) {
             val since = prefs.getLong("cooker_phase_since", 0L)
-            if (since > 0L && now - since >= 3L * 60_000L) {
+            if (since > 0L && now - since >= 1L * 60_000L) {
                 cook += (since + r.cookMin * 60_000L)
             }
         }
@@ -730,12 +767,14 @@ class Soup(context: Context) {
 
     /** 다 지어진 밥 더하기 + 밥 지을지 판단 (몇 초마다 불러도 됨) */
     @Synchronized fun startMiyeokTimer(now: Long = System.currentTimeMillis()): Boolean {
+        snapshot("miyeok")
         prefs.edit().putLong("miyeok_cook_end", now + 120L * 60_000L).apply()
         Diag.add("미역국 120분 조리 타이머 시작")
         return true
     }
 
     @Synchronized fun cancelMiyeokTimer(): Boolean {
+        snapshot("miyeok")
         prefs.edit().remove("miyeok_cook_end").apply()
         Diag.add("미역국 조리 타이머 취소")
         return true
@@ -743,22 +782,38 @@ class Soup(context: Context) {
 
     private fun fireMiyeokDoneWebhook() {
         kotlin.concurrent.thread(name = "miyeok-ha", isDaemon = true) {
-            runCatching {
-                val conn = (java.net.URL("http://192.168.0.45/api/webhook/chodang_miyeok_done").openConnection() as java.net.HttpURLConnection).apply {
-                    requestMethod = "POST"
-                    connectTimeout = 3000
-                    readTimeout = 3000
+            var ok = false
+            var lastErr = ""
+            for (attempt in 1..2) {
+                val r = runCatching {
+                    val conn = (java.net.URL("http://192.168.0.45/api/webhook/chodang_miyeok_done").openConnection() as java.net.HttpURLConnection).apply {
+                        requestMethod = "POST"
+                        connectTimeout = 3000
+                        readTimeout = 3000
+                    }
+                    try { conn.responseCode } finally { conn.disconnect() }
                 }
-                try { conn.responseCode } finally { conn.disconnect() }
-            }.onFailure { Diag.add("미역국 HA 웹훅 실패: ${it.message}") }
+                val code = r.getOrNull()
+                if (code != null && code in 200..299) { ok = true; break }
+                lastErr = r.exceptionOrNull()?.message ?: "HTTP ${code ?: "?"}"
+                if (attempt == 1) Thread.sleep(1500)
+            }
+            if (!ok) {
+                Diag.add("미역국 가스밸브 차단 실패: $lastErr")
+                announce?.invoke("미역국 120분 타이머 완료, 가스밸브 자동 차단에 실패했습니다. 직접 확인하세요")
+            }
         }
     }
 
-    /** 미역국 120분 타이머가 끝났는지 확인 (밥 시작 여부와 상관없이 매번 확인) */
+    /** 미역국 120분 타이머가 끝났는지 확인 (어제 등 3시간 넘게 지난 타이머는 폐기) */
     @Synchronized fun tickMiyeok(now: Long) {
         val mEnd = prefs.getLong("miyeok_cook_end", 0L)
         if (mEnd in 1..now) {
             prefs.edit().remove("miyeok_cook_end").apply()
+            if (now - mEnd > 3 * 3600_000L) {
+                Diag.add("미역국 지난 타이머 폐기 (3시간 초과)")
+                return
+            }
             open("miyeok")
             Diag.add("미역국 120분 조리 완료 → 바트 채움 + 가스밸브 차단 호출")
             fireMiyeokDoneWebhook()
@@ -767,6 +822,7 @@ class Soup(context: Context) {
 
     @Synchronized fun tick(now: Long) {
         tickMiyeok(now)
+        rolloverRiceIfNewDay(now)
         if (!started(RICE)) return
         ensureRiceDay(now)
         val c = cooking()
