@@ -64,14 +64,14 @@ class Announcer(context: Context) {
     private var seq = 0L
     private val log = ArrayDeque<LogEntry>()
     /** 직원 폰 기록: 폰 고유번호(dev, 없으면 IP) → 마지막 확인 시각·역할·IP. 이름은 사장님 폰이 정해서 따로 저장 */
-    private class PhoneSeen(val ip: String, val role: String, var at: Long)
+    private class PhoneSeen(val ip: String, val role: String, var at: Long, val model: String = "")
     private val seenPhones = LinkedHashMap<String, PhoneSeen>()
     private val namePrefs = context.applicationContext.getSharedPreferences("phone_names", Context.MODE_PRIVATE)
     private val ONLINE_MS = 90_000L
 
     /** 직원 폰이 기다리는 요청: since 이후 문장을 돌려주고, 없으면 최대 waitMs 동안 기다림 */
-    fun poll(since: Long, ip: String, waitMs: Long, dev: String = "", role: String = ""): JSONObject = synchronized(lock) {
-        touchPhone(dev, ip, role)
+    fun poll(since: Long, ip: String, waitMs: Long, dev: String = "", role: String = "", model: String = ""): JSONObject = synchronized(lock) {
+        touchPhone(dev, ip, role, model)
         // 처음 붙었거나 포스기 앱이 다시 시작돼 번호가 줄었으면 → 지금 번호만 알려 줌(지난 방송은 다시 안 읽음)
         if (since < 0 || since > seq) return JSONObject().put("seq", seq).put("items", JSONArray())
         val end = System.currentTimeMillis() + waitMs
@@ -80,7 +80,7 @@ class Announcer(context: Context) {
             if (left <= 0) break
             lock.wait(left)
         }
-        touchPhone(dev, ip, role)
+        touchPhone(dev, ip, role, model)
         val items = JSONArray()
         log.filter { it.seq > since }.forEach {
             val obj = JSONObject().put("seq", it.seq).put("text", it.text).put("target", it.target)
@@ -93,13 +93,13 @@ class Announcer(context: Context) {
         JSONObject().put("seq", seq).put("items", items)
     }
 
-    private fun touchPhone(dev: String, ip: String, role: String) {
+    private fun touchPhone(dev: String, ip: String, role: String, model: String) {
         val key = dev.ifEmpty { ip }
         if (key.isEmpty()) return
         val now = System.currentTimeMillis()
         val cur = seenPhones[key]
-        if (cur != null) { seenPhones.remove(key); cur.at = now; seenPhones[key] = PhoneSeen(ip, role.ifEmpty { cur.role }, now) }
-        else seenPhones[key] = PhoneSeen(ip, role, now)
+        if (cur != null) { seenPhones.remove(key); seenPhones[key] = PhoneSeen(ip, role.ifEmpty { cur.role }, now, model.ifEmpty { cur.model }) }
+        else seenPhones[key] = PhoneSeen(ip, role, now, model)
         while (seenPhones.size > 60) seenPhones.remove(seenPhones.keys.first())
     }
 
@@ -118,6 +118,7 @@ class Announcer(context: Context) {
                 .put("dev", dev)
                 .put("name", nameOf(dev))
                 .put("role", v.role)
+                .put("model", v.model)
                 .put("ip", v.ip)
                 .put("online", now - v.at < ONLINE_MS)
                 .put("secAgo", (now - v.at) / 1000))
@@ -126,6 +127,18 @@ class Announcer(context: Context) {
     }
 
     fun nameOf(dev: String): String = namePrefs.getString(dev, "") ?: ""
+
+    /** 이 폰만 소리 내기: 목록의 "찾기" 버튼. 그 폰 하나만 "이 폰입니다"라고 말한다 (다른 폰·PC 에는 안 나감) */
+    fun pingPhone(dev: String) {
+        if (dev.isEmpty()) return
+        synchronized(lock) {
+            seq++
+            log.addLast(LogEntry(seq, "이 폰입니다", "dev:$dev", kind = "ping"))
+            while (log.size > 50) log.removeFirst()
+            lock.notifyAll()
+        }
+        Diag.add("폰 찾기: ${nameOf(dev).ifEmpty { dev.take(6) }}")
+    }
 
     /** 폰을 목록에서 지움 (이름도 함께 지움). 그 폰이 다시 연결되면 '이름 없음'으로 다시 나타난다 */
     fun forgetPhone(dev: String) {
@@ -144,7 +157,7 @@ class Announcer(context: Context) {
             val name = o.optString("name").ifEmpty { "이름 없음" }
             val role = when (o.optString("role")) { "owner" -> "사장님"; "server" -> "홀"; "staff" -> "주방"; else -> "" }
             val state = if (o.optBoolean("online")) "온라인" else "오프라인 · ${o.optLong("secAgo") / 60}분 전"
-            listOf(name, role, state).filter { it.isNotEmpty() }.joinToString(" · ")
+            listOf(name, role, o.optString("model"), state).filter { it.isNotEmpty() }.joinToString(" · ")
         }
     }
 

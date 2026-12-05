@@ -1555,18 +1555,40 @@ class MainActivity : Activity() {
                     val online = o.optBoolean("online")
                     val secAgo = o.optLong("secAgo")
                     val roleTxt = when (o.optString("role")) { "owner" -> "사장님"; "server" -> "홀"; "staff" -> "주방"; else -> "" }
+                    val model = o.optString("model")
                     val state = if (online) "● 온라인" else "○ 오프라인 · ${if (secAgo < 60) "방금" else "${secAgo / 60}분 전"}"
                     val label = if (name.isEmpty()) "이름 없음 (눌러서 정하기)" else name
-                    val text = listOf(state, label, roleTxt).filter { it.isNotEmpty() }.joinToString(" · ")
-                    list.addView(
+                    val text = listOf(state, label, roleTxt, model).filter { it.isNotEmpty() }.joinToString(" · ")
+                    val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                    row.addView(
                         UiKit.button(this, text, UiKit.ButtonStyle.SECONDARY, minHeightDp = 48) {
                             requirePin({ askPhoneName(dev, name, list) })
-                        }.apply {
-                            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) }
-                        }
+                        },
+                        LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 3f)
                     )
+                    row.addView(
+                        UiKit.button(this, "찾기", UiKit.ButtonStyle.SECONDARY, minHeightDp = 48) {
+                            pingPhone(dev)
+                        },
+                        LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(6) }
+                    )
+                    row.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) }
+                    list.addView(row)
                 }
             }
+        }
+    }
+
+    private fun pingPhone(dev: String) {
+        val base = AlertService.baseUrl(prefs).trimEnd('/')
+        thread {
+            val ok = runCatching {
+                val conn = (URL("$base/api/phones/ping?dev=${URLEncoder.encode(dev, "UTF-8")}").openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"; connectTimeout = 2500; readTimeout = 3500
+                }
+                try { conn.responseCode in 200..299 } finally { conn.disconnect() }
+            }.getOrDefault(false)
+            runOnUiThread { toast(if (ok) "그 폰이 소리를 낼 거예요" else "찾기를 보내지 못했어요") }
         }
     }
 

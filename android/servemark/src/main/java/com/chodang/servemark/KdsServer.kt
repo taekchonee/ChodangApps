@@ -525,7 +525,7 @@ class KdsServer(
                 sock.soTimeout = 40_000
                 val since = q("since")?.toLongOrNull() ?: -1L
                 val ip = sock.inetAddress?.hostAddress ?: "?"
-                val res = announcer.poll(since, ip, 25_000, q("dev").orEmpty(), q("role").orEmpty())
+                val res = announcer.poll(since, ip, 25_000, q("dev").orEmpty(), q("role").orEmpty(), q("model").orEmpty())
                 res.put("rate", getTtsRate().toDouble())
                 send(sock, 200, "application/json; charset=utf-8", res.toString().toByteArray())
             }
@@ -764,6 +764,10 @@ class KdsServer(
             }
             method == "GET" && path == "/api/phones" ->
             send(sock, 200, "application/json; charset=utf-8", org.json.JSONObject().put("phones", announcer.phonesJson()).toString().toByteArray())
+        method == "POST" && path == "/api/phones/ping" -> {
+            announcer.pingPhone(q("dev").orEmpty())
+            send(sock, 200, "application/json", "{\"ok\":true}".toByteArray())
+        }
         method == "POST" && path == "/api/phones/delete" -> {
             announcer.forgetPhone(q("dev").orEmpty())
             Diag.add("직원 폰 목록에서 지움")

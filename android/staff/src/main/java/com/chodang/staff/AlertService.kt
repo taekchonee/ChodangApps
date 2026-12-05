@@ -818,7 +818,7 @@ class AlertService : Service() {
             val roleLabel = if (prefs.isServerMode) "서빙 알림" else "주방 알림"
             set(if (viaLte) "$roleLabel 받는 중 (LTE)" else "$roleLabel 받는 중")
             try {
-                val j = get("$base/api/announce?since=$since&dev=${URLEncoder.encode(prefs.deviceId, "UTF-8")}&role=${URLEncoder.encode(prefs.role, "UTF-8")}", 35_000)
+                val j = get("$base/api/announce?since=$since&dev=${URLEncoder.encode(prefs.deviceId, "UTF-8")}&role=${URLEncoder.encode(prefs.role, "UTF-8")}&model=${URLEncoder.encode(Build.MODEL, "UTF-8")}", 35_000)
                 if (j.has("rate")) {
                     val srvRate = j.optDouble("rate", -1.0).toFloat()
                     if (srvRate in 0.5f..2.0f && kotlin.math.abs(srvRate - prefs.rate) >= 0.05f) {
@@ -834,6 +834,11 @@ class AlertService : Service() {
                         for (i in 0 until items.length()) {
                             val item = items.getJSONObject(i)
                             val target = item.optString("target", "all")
+                            // "찾기" 방송: 번호가 맞는 폰 하나만 소리 낸다
+                            if (target.startsWith("dev:")) {
+                                if (target == "dev:" + prefs.deviceId) speak("이 폰입니다")
+                                continue
+                            }
                             val shouldPlay = when (prefs.role) {
                                 Prefs.ROLE_SERVER -> target == "server"
                                 // 사장님 모드: 주방·직원 방송 + 서버(홀) 방송("n번 테이블 음식 나왔습니다" 등)도 함께 들음
