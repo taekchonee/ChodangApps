@@ -193,7 +193,8 @@ class TabletActivity : Activity() {
                 override fun onReceivedError(v: WebView?, code: Int, d: String?, url: String?) {
                     pageLoaded = false
                     showSearching("포스기와 연결이 끊겼어요", "포스기의 '서빙 표시' 앱이 켜져 있는지, 같은 와이파이인지 확인해 주세요")
-                    handler.postDelayed({ find() }, 3000)
+                    // WebView 블록 안에서 handler 는 WebView 의 getHandler()(연결 전엔 null)로 잡히므로 액티비티 것을 명시
+                    this@TabletActivity.handler.postDelayed({ find() }, 3000)
                 }
             }
         }
