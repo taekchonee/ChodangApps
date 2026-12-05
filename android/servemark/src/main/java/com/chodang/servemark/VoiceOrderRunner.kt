@@ -169,6 +169,17 @@ class VoiceOrderRunner(
     /** 실행 중이거나 대기 중인 주문이 있는지 (메인 스레드에서 부름) */
     fun isBusy(): Boolean = active != null || queue.isNotEmpty() || isExecuting
 
+    /** 대기 큐에 아직 남아 있는 태블릿 주문을 취소한다 (이미 실행 중이면 false) */
+    fun cancelByTag(tag: String): Boolean {
+        if (tag.isEmpty() || active?.tag == tag) return false
+        val removed = queue.removeAll { it.tag == tag }
+        if (removed) {
+            Diag.add("태블릿 대기열 취소: $tag")
+            onVisualChange()
+        }
+        return removed
+    }
+
     fun cancelAll() {
         main.post {
             queue.forEach { it.onResult?.invoke(false, "자동 입력이 취소되었습니다.") }
@@ -217,9 +228,9 @@ class VoiceOrderRunner(
 
     fun stop() {
         main.removeCallbacksAndMessages(null)
-        queue.forEach { it.onResult?.invoke(false, "서빙 표시 앱이 멈췄습니다.") }
+        queue.forEach { it.onResult?.invoke(false, "서빙매니저 앱이 멈췄습니다.") }
         queue.clear()
-        active?.onResult?.invoke(false, "서빙 표시 앱이 멈췄습니다.")
+        active?.onResult?.invoke(false, "서빙매니저 앱이 멈췄습니다.")
         active = null
         step = Step.IDLE
         isExecuting = false
@@ -234,9 +245,10 @@ class VoiceOrderRunner(
                 onVisualChange()
                 return
             }
-            // 오래된 대기 주문(5분 초과)은 안전을 위해 만료 처리
+            // 오래된 대기 주문(계산 1분·주문 5분 초과)은 안전을 위해 만료 처리
             val head = queue.first()
-            if (now - head.queuedAt > 5 * 60_000L) {
+            val maxWait = if (head.checkout) 60_000L else 5 * 60_000L
+            if (now - head.queuedAt > maxWait) {
                 queue.removeFirst()
                 Diag.add("자동주문 만료 취소: ${head.spokenTable()}")
                 if (head.onResult != null) {
@@ -260,10 +272,16 @@ class VoiceOrderRunner(
         when (step) {
             Step.CHECKOUT_CARD -> {
                 val root = service.rootInActiveWindow
-                if (root != null && root.packageName?.toString() == targetPackage() && now - stepStartedAt >= 700L) {
+                if (root != null && root.packageName?.toString() == targetPackage() && isEasySaleOpen() && now - stepStartedAt >= 700L) {
+                    val opened = currentEasySaleTable(root)
+                    if (opened != null && opened != order.table) {
+                        closeEasySaleSilently()
+                        failOrder(order, "열린 테이블($opened)이 요청(${order.table})과 다릅니다.")
+                        return
+                    }
                     val card = findCardButton(root)
                     if (card != null) {
-                        if (!clickNode(card)) { failOrder(order, "카드(간편결제) 버튼 터치에 실패했습니다."); return }
+                        if (!clickNode(card)) { closeEasySaleSilently(); failOrder(order, "카드(간편결제) 버튼 터치에 실패했습니다."); return }
                         Diag.add("음성 계산: ${order.spokenTable()} 카드(간편결제) 클릭")
                         step = Step.CHECKOUT_VERIFY
                         stepStartedAt = now
@@ -271,6 +289,7 @@ class VoiceOrderRunner(
                     }
                 }
                 if (now - stepStartedAt > 5_000L) {
+                    closeEasySaleSilently()
                     failOrder(order, "카드(간편결제) 버튼을 찾지 못했습니다.")
                 }
             }
@@ -486,7 +505,7 @@ class VoiceOrderRunner(
         lastResultText = "실패(${order.spokenTable()}): $reason"
         Diag.add("자동주문 실패(${order.spokenTable()}): $reason")
         if (order.onResult != null) order.onResult.invoke(false, reason)
-        else announcer.say("${order.spokenTable()} 자동 주문 실패. $reason", mini = false, phones = true, target = "server", kind = "auto")
+        else announcer.say("${order.spokenTable()} 자동 ${if (order.checkout) "계산" else "주문"} 실패. $reason", mini = false, phones = true, target = "server", kind = "auto")
         active = null
         step = Step.IDLE
         pendingTaps.clear()

@@ -185,11 +185,20 @@ class TabletHub(
         if (items.isEmpty() || items.sumOf { it.qty } > 60) return err("담은 메뉴를 다시 확인해 주세요.")
         val lines = o.optJSONArray("lines") ?: JSONArray()
         synchronized(this) {
-            val blocked = (0 until lines.length()).mapNotNull { lines.optJSONObject(it)?.optString("name") }.filter { it in soldOut }
+            val lineNames = (0 until lines.length()).mapNotNull { lines.optJSONObject(it)?.optString("name") }
+            val blocked = (lineNames + items.map { it.name }).distinct().filter { it in soldOut }
             if (blocked.isNotEmpty()) return err("${blocked.joinToString(", ")}은(는) 방금 다 떨어졌어요. 다른 메뉴로 골라 주세요.", "SOLDOUT")
         }
         val reqArr = o.optJSONArray("requests") ?: JSONArray()
-        val requests = (0 until reqArr.length()).map { reqArr.optString(it).trim() }.filter { it.isNotEmpty() && it.length <= 40 }.take(8)
+        val rawRequests = (0 until reqArr.length()).map { reqArr.optString(it).trim() }.filter { it.isNotEmpty() && it.length <= 40 }.take(8)
+        val drinkDetails = if (items.any { it.name == "음료수" }) {
+            (0 until lines.length()).mapNotNull { lines.optJSONObject(it) }.mapNotNull { l ->
+                val ln = l.optString("name").trim()
+                val lq = l.optInt("qty", 1)
+                if (ln.contains("콜라") || ln.contains("사이다") || (ln.contains("음료") && ln != "음료수")) "$ln $lq" else null
+            }
+        } else emptyList()
+        val requests = if (drinkDetails.isNotEmpty()) (listOf("음료: " + drinkDetails.joinToString(", ")) + rawRequests).take(8) else rawRequests
         val now = System.currentTimeMillis()
         val bowlsNow = kitchen.pendingBowls()
         val order = TOrder(
@@ -285,8 +294,13 @@ class TabletHub(
                         markFailed(o, "포스기가 3분 넘게 바빠서 자동 입력을 못 했어요.")
                         changed = true
                     } else if (o.status == "PROCESSING" && o.startedAt > 0L && now - o.startedAt > PROCESSING_GIVE_UP_MS) {
-                        // 자동 입력기 결과가 안 돌아오면 '들어갔는지 확인' 안내로 사람에게 넘김 (이미 들어갔을 수도 있어 다시 넣지 않음)
-                        markFailed(o, VoiceOrderRunner.UNSURE_PREFIX + "포스기 입력이 2분 넘게 끝나지 않았어요.")
+                        val cancelledInQueue = r?.cancelByTag(o.id) == true
+                        if (cancelledInQueue) {
+                            markFailed(o, "포스기가 바빠 자동 입력을 취소했어요. 직접 입력해 주세요.")
+                        } else {
+                            // 이미 포스기 터치를 시작한 상태면 들어갔을 수 있어 확인 요청
+                            markFailed(o, VoiceOrderRunner.UNSURE_PREFIX + "포스기 입력이 2분 넘게 끝나지 않았어요.")
+                        }
                         changed = true
                     }
                 }
@@ -560,7 +574,7 @@ class TabletHub(
                 o.posDoneAt = j.optLong("posDoneAt"); o.completedAt = j.optLong("completedAt")
                 o.seenUncooked = j.optBoolean("seenUncooked"); o.warned = j.optBoolean("warned"); o.learned = j.optBoolean("learned")
                 // 앱이 다시 켜졌을 때 입력 중이던 주문은 포스기에 들어갔는지 알 수 없음 → 사람에게 확인 요청(자동 재입력 안 함)
-                if (o.status == "PROCESSING") { o.status = "FAILED"; o.reason = "서빙 표시 앱이 다시 시작되어 입력 여부를 알 수 없어요." ; o.warned = true }
+                if (o.status == "PROCESSING") { o.status = "FAILED"; o.reason = "서빙매니저 앱이 다시 시작되어 입력 여부를 알 수 없어요." ; o.warned = true }
                 orders[o.id] = o
             }
             val m = JSONArray(prefs.getString("memos", "[]"))
