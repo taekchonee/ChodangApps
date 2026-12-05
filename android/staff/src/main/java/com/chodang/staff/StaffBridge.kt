@@ -67,6 +67,13 @@ class StaffBridge(
     // 연락처 가져오기 콜백
     private var contactReqId: String? = null
     private var registered = false
+    @Volatile var composeActive = false
+        private set
+
+    @JavascriptInterface
+    fun setComposeActive(active: Boolean) {
+        composeActive = active
+    }
 
     private val changedReceiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {

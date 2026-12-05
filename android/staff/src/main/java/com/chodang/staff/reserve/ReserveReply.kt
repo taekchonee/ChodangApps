@@ -28,7 +28,7 @@ class ReserveRules(context: Context) {
     companion object {
         const val DEFAULT_TEMPLATE = "안녕하세요 초당예반입니다😊 새벽·저녁 식사는 예약제로 운영 중입니다. 필요하실 때 이 번호로 [날짜/시간/인원]을 보내주시거나, 아래 네이버 예약 링크로 편하게 예약해 주세요! {url}"
         const val DEFAULT_URL = "https://map.naver.com/p/entry/place/1869622917"
-        val DEFAULT_KEYWORDS = listOf("예약", "초당예반")
+        val DEFAULT_KEYWORDS = listOf("예약", "초당예반", "예약문의", "자리", "인원", "새벽", "저녁")
         val PERMS = arrayOf(Manifest.permission.RECEIVE_SMS, Manifest.permission.SEND_SMS, Manifest.permission.READ_PHONE_STATE)
 
         fun normalize(raw: String): String {

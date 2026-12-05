@@ -752,6 +752,15 @@ input[type=range]{
   }
 
   /* ---------------- 탭 전환 & ownerMode 동기화 ---------------- */
+  function syncComposeGuard() {
+    const ae = document.activeElement;
+    const typing = !!(ae && (ae.tagName === 'TEXTAREA' || ae.tagName === 'INPUT'));
+    const composing = state.tab === 'balju' && state.balju && state.balju.sub === 'compose';
+    if (Bridge && Bridge.setComposeActive) Bridge.setComposeActive(!!(typing || composing));
+  }
+  document.addEventListener('focusin', syncComposeGuard);
+  document.addEventListener('focusout', () => setTimeout(syncComposeGuard, 50));
+
   function switchTab(tab, forceBaljuRefresh = false) {
     if ((tab === 'balju' || tab === 'tablet') && !state.ownerMode) tab = 'kitchen';
     state.tab = tab;
@@ -769,6 +778,7 @@ input[type=range]{
     }
     if (tab === 'balju') onBaljuTabOpen(forceBaljuRefresh);
     else $('baljuSticky').classList.add('hidden');
+    syncComposeGuard();
   }
 
   $('mainTabs').addEventListener('click', (e) => {
@@ -2813,6 +2823,7 @@ input[type=range]{
     if (sub === 'today') renderBaljuToday(body);
     else if (sub === 'compose') renderBaljuCompose(body);
     else renderBaljuSuppliers(body);
+    syncComposeGuard();
   }
 
   function renderSchedCard(container) {

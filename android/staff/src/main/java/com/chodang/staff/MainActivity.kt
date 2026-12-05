@@ -1492,9 +1492,9 @@ class MainActivity : Activity() {
         rateText.text = "%.1f배".format(Locale.US, prefs.rate)
         if (showingSettings) refreshSetupCard()
 
-        // 포스기 연결 확보/주소 변경 시 자동으로 원격 `/staff` 로드(5분 자동 갱신 적용)
+        // 포스기 연결 확보/주소 변경 시 자동으로 원격 `/staff` 로드(문자 작성 중엔 리로드 보류)
         val activeBase = if (connected()) activeBaseUrl().trimEnd('/') else ""
-        if (canTryRemote(activeBase, force = false) && (usingFallback || loadedBase != activeBase)) {
+        if (!bridge.composeActive && canTryRemote(activeBase, force = false) && (usingFallback || loadedBase != activeBase)) {
             loadStaffPage()
         }
         val sig = "${prefs.role}|${prefs.on}|${connected()}|$s|$activeBase"
@@ -1660,45 +1660,6 @@ class MainActivity : Activity() {
                 })
             }
         }
-    }
-
-    private fun pickEngine() {
-        var t: TextToSpeech? = null
-        t = TextToSpeech(this) {
-            val engines = t?.engines.orEmpty()
-            t?.shutdown()
-            val names = listOf("폰 기본값") + engines.map { it.label }
-            val curIdx = if (prefs.engine.isEmpty()) 0 else (engines.indexOfFirst { it.name == prefs.engine } + 1).coerceAtLeast(0)
-            handler.post {
-                showPickerSheet("음성 엔진 선택", "AI 음성 연결이 안 될 때 사용할 폰 기본 엔진입니다.", names, curIdx) { i ->
-                    prefs.engine = if (i == 0) "" else engines[i - 1].name
-                    prefs.voice = ""
-                    AlertService.instance?.initTts()
-                    refresh()
-                }
-            }
-        }
-    }
-
-    private fun pickVoice() {
-        var t: TextToSpeech? = null
-        t = TextToSpeech(this, {
-            val voices = t?.voices.orEmpty().filter { it.locale.language == Locale.KOREAN.language }.sortedBy { it.name }
-            t?.shutdown()
-            handler.post {
-                if (voices.isEmpty()) {
-                    toast("한국어 목소리가 없습니다. 음성 엔진 설정에서 한국어 음성을 내려받아 주세요")
-                    return@post
-                }
-                val names = listOf("기본 한국어") + voices.map { it.name + if (it.isNetworkConnectionRequired) " (인터넷 필요)" else "" }
-                val curIdx = if (prefs.voice.isEmpty()) 0 else (voices.indexOfFirst { it.name == prefs.voice } + 1).coerceAtLeast(0)
-                showPickerSheet("한국어 목소리 선택", "현재 음성 엔진에서 지원하는 한국어 목소리 목록입니다.", names, curIdx) { i ->
-                    prefs.voice = if (i == 0) "" else voices[i - 1].name
-                    AlertService.instance?.initTts()
-                    refresh()
-                }
-            }
-        }, prefs.engine.ifEmpty { null })
     }
 
     private var pinUnlockedUntil = 0L

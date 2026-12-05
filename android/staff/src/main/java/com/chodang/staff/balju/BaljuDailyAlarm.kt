@@ -164,6 +164,9 @@ object BaljuDailyAlarm {
                         text = "$preview\n재고가 충분하면 [패스], 아니면 눌러서 골라 주세요."
                         names = Array(n) { list!!.optJSONObject(it).optString("name") }
                     }
+                }.onFailure { e ->
+                    title = "오늘 발주 추천을 불러오지 못했어요"
+                    text = "연결을 확인하고 앱에서 직접 확인해 주세요. (${e.message ?: "연결 오류"})"
                 }
                 notify(app, NOTIF_DAILY, title, text, names)
                 schedule(app)

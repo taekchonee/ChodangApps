@@ -93,7 +93,6 @@ class VoiceOrderController(
     private var listenMode: ListenMode = ListenMode.ORDER_OR_COOK
     private var pendingAction: PendingAction? = null
     private var sessionToken = 0
-    private var lastKeyAt = 0L
     private var scoActive = false
     private var lastScoStoppedAt = 0L
     private var lastSilentPulseAt = 0L
@@ -529,11 +528,6 @@ class VoiceOrderController(
                     return
                 }
 
-                if (mode == ListenMode.WALKIE) {
-                    handleWalkieResult(list.first().trim())
-                    return
-                }
-
                 logFn("음성인식 후보(${prefs.role}): ${list.take(3).joinToString(" / ")}")
                 var firstErr = "명령을 이해하지 못했습니다."
                 var firstFatalErr: String? = null
@@ -666,6 +660,7 @@ class VoiceOrderController(
         var noiseCount = 0
         var silenceMs = 0L
         val startMs = System.currentTimeMillis()
+        var hitMaxTime = false
 
         // 실시간(온에어) 전송: 말이 시작되면 바로 방송을 열고, 말하는 동안 0.16초 조각씩 계속 보낸다
         val liveBase = AlertService.baseUrl(prefs).trimEnd('/')
@@ -740,7 +735,10 @@ class VoiceOrderController(
                     }
                 }
 
-                if (elapsed >= WALKIE_MAX_MS) break
+                if (elapsed >= WALKIE_MAX_MS) {
+                    hitMaxTime = true
+                    break
+                }
             }
         } catch (e: Exception) {
             logFn("워키토키 녹음 오류: ${e.message}")
@@ -768,16 +766,12 @@ class VoiceOrderController(
             lv.finish()
             lv.await(6_000L)
             if (lv.startOk && !lv.failed && lv.endOk && !lv.cancelled) {
-                val destLabel = when (prefs.role) {
-                    Prefs.ROLE_STAFF -> "홀"
-                    Prefs.ROLE_OWNER -> "전체"
-                    else -> "주방"
-                }
-                val ackMsg = "${destLabel}에 전달했습니다."
+                val ackMsg = if (hitMaxTime) "15초가 지나 녹음을 마치고 ${destLabel}에 전달했습니다." else "${destLabel}에 전달했습니다."
+                val uiMsg = if (hitMaxTime) "${destLabel} 온에어 전달 완료 (15초 자동 종료)" else "${destLabel} 온에어 전달 완료"
                 main.post {
-                    logFn("워키토키 온에어(${prefs.role}→$liveTarget, 조각 ${lv.sentChunks}개)")
+                    logFn("워키토키 온에어(${prefs.role}→$liveTarget, 조각 ${lv.sentChunks}개${if (hitMaxTime) ", 15초 제한" else ""})")
                     if (sessionToken == token && state == State.LISTENING) {
-                        setState(State.IDLE, "${destLabel} 온에어 전달 완료")
+                        setState(State.IDLE, uiMsg)
                         sayAfterBtRelease(ackMsg)
                     }
                 }
@@ -830,7 +824,7 @@ class VoiceOrderController(
         val durationSec = trimmed.size.toFloat() / WALKIE_SAMPLE_RATE
         main.post {
             if (state == State.LISTENING && sessionToken == token) {
-                uploadWalkieWav(wavBytes, durationSec)
+                uploadWalkieWav(wavBytes, durationSec, hitMaxTime)
             }
         }
     }
@@ -945,18 +939,19 @@ class VoiceOrderController(
         return out.toByteArray()
     }
 
-    private fun uploadWalkieWav(wavBytes: ByteArray, durationSec: Float) {
+    private fun uploadWalkieWav(wavBytes: ByteArray, durationSec: Float, hitMaxTime: Boolean = false) {
         val base = AlertService.baseUrl(prefs).trimEnd('/')
         if (base.isEmpty()) {
             setState(State.IDLE, "포스기 연결 없음")
             say("포스기 연결이 끊겨 전달하지 못했습니다.")
             return
         }
-        val (target, ackMsg, destLabel) = when (prefs.role) {
+        val (target, baseAckMsg, destLabel) = when (prefs.role) {
             Prefs.ROLE_STAFF -> Triple("server", "홀에 전달했습니다.", "홀")
             Prefs.ROLE_OWNER -> Triple("all", "전체에 전달했습니다.", "전체")
             else -> Triple("phones", "주방에 전달했습니다.", "주방")
         }
+        val ackMsg = if (hitMaxTime) "15초가 지나 녹음을 마치고 ${destLabel}에 전달했습니다." else baseAckMsg
         val devSuffix = prefs.deviceId.takeLast(4).ifEmpty { "0000" }
         val clipId = "w${System.currentTimeMillis()}_$devSuffix"
         onSelfAudioIdSent(clipId)
@@ -966,8 +961,9 @@ class VoiceOrderController(
             val ok = postWalkieWav(base, clipId, target, prefs.role, wavBytes)
             main.post {
                 if (ok) {
-                    logFn("워키토키 생음성(${prefs.role}→$target, $durLabel, ${wavBytes.size / 1024}KB)")
-                    setState(State.IDLE, "${destLabel} 생음성 전달 완료 ($durLabel)")
+                    val doneTxt = if (hitMaxTime) "${destLabel} 생음성 전달 완료 (15초 자동 종료, $durLabel)" else "${destLabel} 생음성 전달 완료 ($durLabel)"
+                    logFn("워키토키 생음성(${prefs.role}→$target, $durLabel, ${wavBytes.size / 1024}KB${if (hitMaxTime) ", 15초 제한" else ""})")
+                    setState(State.IDLE, doneTxt)
                     sayAfterBtRelease(ackMsg)
                 } else {
                     logFn("워키토키 생음성 전송 실패(${prefs.role}→$target)")
@@ -997,12 +993,6 @@ class VoiceOrderController(
             conn.disconnect()
         }
     }.getOrDefault(false)
-
-    /** 기존 텍스트 워키토키 호환 메서드 (미사용) */
-    private fun handleWalkieResult(rawText: String) {
-        if (rawText.isEmpty()) return
-        setState(State.IDLE, "전달 완료")
-    }
 
     private fun confirmPending() {
         val action = pendingAction ?: return
