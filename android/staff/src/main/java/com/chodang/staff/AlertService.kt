@@ -198,6 +198,7 @@ class AlertService : Service() {
     private val main = Handler(Looper.getMainLooper())
     private val speakQueue = ArrayDeque<SpeakItem>()
     private var speaking = false
+    private var currentItem: SpeakItem? = null
     private var currentOnDone: (() -> Unit)? = null
     @Volatile private var currentUtteranceId: String? = null
     @Volatile private var lastSelfBroadcastText: String = ""
@@ -244,11 +245,30 @@ class AlertService : Service() {
         }
     }
 
-    /** 워키토키 생음성 WAV 클립 재생 (TTS 거치지 않음, 원음 1.0배속) */
+    /**
+     * 워키토키 생음성 WAV 클립 재생 (TTS 거치지 않음, 원음 1.0배속). 워키토키는 TTS 보다 우선:
+     * - 대기열에서는 TTS 앞(다른 워키토키 뒤)에 들어간다.
+     * - TTS 를 읽는 도중이면 그 TTS 를 멈추고 대기열 맨 앞에 되돌려 놓아, 워키토키가 끝난 뒤 처음부터 다시 방송한다.
+     */
     fun playWalkieAudio(audioId: String, label: String) {
         main.post {
-            speakQueue.addLast(SpeakItem(label, chime = true, onDone = null, audioClipId = audioId))
-            if (!speaking) drainSpeak()
+            val walkie = SpeakItem(label, chime = true, onDone = null, audioClipId = audioId)
+            val lead = speakQueue.indexOfFirst { it.audioClipId == null }.let { if (it < 0) speakQueue.size else it }
+            val cur = currentItem
+            if (speaking && cur != null && cur.audioClipId == null) {
+                main.removeCallbacks(speakWatchdog)
+                currentUtteranceId = null
+                currentOnDone = null
+                releasePlayer()
+                runCatching { tts?.stop() }
+                speakQueue.add(lead, cur)          // 끊긴 TTS: 워키토키 뒤에서 다시 방송
+                speakQueue.add(lead, walkie)       // 워키토키: 그 앞
+                sendLog("워키토키가 방송을 끊음 → 끝난 뒤 다시 방송: ${cur.text.take(24)}")
+                drainSpeak()
+            } else {
+                speakQueue.add(lead, walkie)
+                if (!speaking) drainSpeak()
+            }
         }
     }
 
@@ -270,6 +290,7 @@ class AlertService : Service() {
         releasePlayer()
         if (!running || speakQueue.isEmpty()) {
             speaking = false
+            currentItem = null
             currentOnDone = null
             currentUtteranceId = null
             releaseFocus()
@@ -277,6 +298,7 @@ class AlertService : Service() {
         }
         speaking = true
         val item = speakQueue.removeFirst()
+        currentItem = item
         val next = item.text
         currentOnDone = item.onDone
         val uid = "a" + System.nanoTime()

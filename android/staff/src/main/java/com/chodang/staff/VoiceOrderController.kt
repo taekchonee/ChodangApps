@@ -55,7 +55,7 @@ class VoiceOrderController(
         private const val AUTO_SEND_DELAY_MS = 1_500L
         private const val WALKIE_SAMPLE_RATE = 16_000
         private const val WALKIE_CHUNK_SAMPLES = 640 // 40ms @ 16kHz
-        private const val WALKIE_MAX_MS = 10_000L
+        private const val WALKIE_MAX_MS = 15_000L
         private const val WALKIE_NO_SPEECH_TIMEOUT_MS = 5_500L
         private const val WALKIE_END_SILENCE_MS = 1_200L
     }
