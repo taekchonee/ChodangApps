@@ -82,7 +82,7 @@ button:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
 .card.warn{background:var(--warn-soft);border:1.5px solid var(--warn)}
 .card.muted{background:var(--input);box-shadow:none}
 .card.info{background:var(--info-soft);border:1px solid var(--info-border)}
-details.fold>summary{list-style:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;min-height:44px}
+details.fold>summary{list-style:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;min-height:48px}
 details.fold>summary::-webkit-details-marker{display:none}
 details.fold>summary::after{content:"▾";font-size:18px;color:var(--text-3);transition:transform .15s}
 details.fold[open]>summary::after{transform:rotate(180deg)}
@@ -90,11 +90,12 @@ details.fold>summary h2{margin:0}
 .card-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
 .card-title{font-size:17.5px;font-weight:800;letter-spacing:-.02em;margin:0}
 .card-sub{font-size:12.5px;color:var(--text-2);margin-top:2px}
-.card-sub.danger{color:var(--danger-text);font-weight:700;font-size:14px}
+.card-sub.danger{color:var(--danger-text);font-weight:700;font-size:14.5px}
+.card-sub.danger b.danger-num{font-size:20px;font-weight:900}
 
 .badge{
   display:inline-flex;align-items:center;justify-content:center;
-  padding:4px 10px;border-radius:999px;font-size:12px;font-weight:700;
+  padding:4px 10px;border-radius:999px;font-size:12.5px;font-weight:700;
   white-space:nowrap;flex-shrink:0;
 }
 .badge-primary{background:var(--primary-soft);color:var(--primary-dark);border:1px solid var(--primary-border)}
@@ -156,7 +157,7 @@ textarea.field{resize:vertical;min-height:96px;line-height:1.5}
 .notice-banner:active{opacity:.88}
 .notice-text{flex:1;font-size:13.5px;font-weight:700;color:var(--text);word-break:keep-all}
 .notice-text.empty{font-weight:500;color:var(--text-3)}
-.notice-edit{font-size:12px;font-weight:700;color:var(--warn-text);flex-shrink:0}
+.notice-edit{font-size:12.5px;font-weight:700;color:var(--warn-text);flex-shrink:0}
 .nt-editor-wrap{position:relative}
 .nt-popup{
   position:absolute;z-index:40;min-width:128px;max-width:220px;max-height:190px;
@@ -170,7 +171,7 @@ textarea.field{resize:vertical;min-height:96px;line-height:1.5}
   font-size:13.5px;font-weight:700;color:var(--text);background:transparent;
 }
 .nt-pop-item:active,.nt-pop-item:hover{background:var(--primary-tint);color:var(--primary-dark)}
-.nt-pop-sub{font-size:11.5px;font-weight:600;color:var(--text-3)}
+.nt-pop-sub{font-size:12.5px;font-weight:600;color:var(--text-3)}
 .nt-opt-row{
   display:flex;align-items:center;justify-content:space-between;gap:10px;
   margin-top:12px;min-height:48px;padding:10px 12px;border-radius:12px;
@@ -194,18 +195,19 @@ textarea.field{resize:vertical;min-height:96px;line-height:1.5}
 
 /* 용기(바트·밥솥) SVG 시각화 */
 .vessels{
-  display:flex;align-items:flex-end;justify-content:center;gap:10px;
+  display:flex;align-items:flex-end;justify-content:flex-start;gap:10px;
   margin-top:14px;padding:6px 4px 2px;overflow-x:auto;
 }
+.vessels::before,.vessels::after{content:"";flex:1 0 0px}
 .vessel-item{
   display:flex;flex-direction:column;align-items:center;
   user-select:none;-webkit-user-select:none;touch-action:manipulation;
   cursor:pointer;position:relative;flex-shrink:0;
 }
 .vessel-item:active{transform:scale(.96)}
-.vessel-lbl{font-size:11.5px;font-weight:700;color:var(--text-2);margin-top:5px;white-space:nowrap}
+.vessel-lbl{font-size:12.5px;font-weight:700;color:var(--text-2);margin-top:5px;white-space:nowrap}
 .vessel-lbl.now{color:var(--primary-dark)}
-.vessel-hint{font-size:12px;color:var(--text-3);margin-top:8px}
+.vessel-hint{font-size:12.5px;color:var(--text-3);margin-top:8px}
 /* 공기밥 솥: 위 = 주문 받은 밥(빗금), 아래 = 남은 밥, 옆 } 합계, 빈 솥은 겹쳐 쌓기 */
 .rv-pot{display:flex;align-items:center}
 .rv-brace{display:flex;align-items:center;margin:0 0 0 -2px;height:97px}
@@ -213,7 +215,7 @@ textarea.field{resize:vertical;min-height:96px;line-height:1.5}
 .rv-brace .n{font-size:19px;font-weight:800;color:var(--text)}
 .rv-empties{display:flex;align-items:flex-end}
 .rv-empties > svg + svg{margin-left:-54px}
-.rv-legend{display:flex;gap:12px;justify-content:center;font-size:11.5px;color:var(--text-3);margin-top:6px}
+.rv-legend{display:flex;gap:12px;justify-content:center;font-size:12.5px;color:var(--text-3);margin-top:6px}
 .rv-legend i{display:inline-block;width:12px;height:10px;border-radius:2px;vertical-align:-1px;margin-right:4px}
 .insight-pill{
   margin-top:10px;padding:8px 12px;border-radius:12px;
@@ -256,7 +258,7 @@ textarea.field{resize:vertical;min-height:96px;line-height:1.5}
 .balju-top .seg{flex:1}
 .sec-head{display:flex;align-items:center;justify-content:space-between;padding:12px 4px 6px}
 .sec-title{font-size:13px;font-weight:800;color:var(--text-2);letter-spacing:.01em}
-.sec-meta{font-size:12px;color:var(--text-3);font-weight:600}
+.sec-meta{font-size:12.5px;color:var(--text-3);font-weight:600}
 .balju-swipe-wrap{
   position:relative;overflow:hidden;border-radius:14px;background:var(--surface);
 }
@@ -293,7 +295,7 @@ textarea.field{resize:vertical;min-height:96px;line-height:1.5}
 .balju-row.checked .chk{background:var(--primary);border-color:var(--primary)}
 .balju-info{flex:1;min-width:0}
 .balju-line{font-size:15px;font-weight:700;color:var(--text);word-break:break-word}
-.balju-sub{font-size:12px;color:var(--text-2);margin-top:2px;display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.balju-sub{font-size:12.5px;color:var(--text-2);margin-top:2px;display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .ai-list-scroll{
   margin-top:6px;max-height:46vh;overflow-y:auto;-webkit-overflow-scrolling:touch;
   padding-right:2px;
@@ -312,7 +314,7 @@ textarea.field{resize:vertical;min-height:96px;line-height:1.5}
 .sup-row:active{background:var(--subtle)}
 .sup-row + .sup-row{border-top:1px solid var(--subtle)}
 .sup-avatar{
-  width:42px;height:42px;border-radius:12px;flex-shrink:0;
+  width:48px;height:48px;border-radius:12px;flex-shrink:0;
   background:var(--primary-soft);border:1px solid var(--primary-border);
   color:var(--primary-dark);font-size:17px;font-weight:800;
   display:flex;align-items:center;justify-content:center;
@@ -350,7 +352,7 @@ textarea.field{resize:vertical;min-height:96px;line-height:1.5}
 
 /* 슬라이더 */
 input[type=range]{
-  width:100%;accent-color:var(--primary);height:28px;cursor:pointer;
+  width:100%;accent-color:var(--primary);height:48px;cursor:pointer;
 }
 
 /* 바텀시트 모달 */
@@ -429,7 +431,10 @@ input[type=range]{
   <div class="card" id="todoCard">
     <div class="card-head">
       <h2 class="card-title" style="font-size:16.5px">오늘 할 일</h2>
-      <button class="btn btn-tonal btn-sm" id="addTodoBtn">+ 추가</button>
+      <div style="display:flex;gap:6px;align-items:center">
+        <button class="btn btn-outline btn-sm hidden" id="todoSchedBtn">예약 목록</button>
+        <button class="btn btn-tonal btn-sm" id="addTodoBtn">+ 추가</button>
+      </div>
     </div>
     <div id="todoEmpty" style="font-size:12.5px;color:var(--text-3);margin-top:10px">등록된 할 일이 없습니다 · + 추가를 눌러 적어 두세요</div>
     <div class="flow hidden" id="todoFlow" style="margin-top:10px"></div>
@@ -671,7 +676,7 @@ input[type=range]{
     if (!d || !Array.isArray(d.chips)) { bar.classList.add('hidden'); bar.innerHTML = ''; return; }
     const chips = d.chips.map((c) => `<span class="hchip ${esc(c.level)}"><i></i>${esc(c.label)}</span>`).join('');
     const msgs = d.chips
-      .filter((c) => c.text && (c.level === 'bad' || c.level === 'warn'))
+      .filter((c) => c.text && (c.level === 'bad' || c.level === 'warn' || c.level === 'ok'))
       .map((c) => `<div class="${esc(c.level)}">${esc(HEALTH_NAMES[c.key] || '')}: ${esc(c.text)}</div>`).join('');
     bar.innerHTML = `<div class="health-chips">${chips}</div>` + (msgs ? `<div class="health-msgs">${msgs}</div>` : '');
     bar.classList.remove('hidden');
@@ -785,12 +790,20 @@ input[type=range]{
 
     $('tabBaljuBtn').classList.toggle('hidden', !state.ownerMode);
     $('tabTabletBtn').classList.toggle('hidden', !state.ownerMode);
+    if ($('todoSchedBtn')) $('todoSchedBtn').classList.toggle('hidden', !state.ownerMode);
+    const isServer = state.role === 'server';
+    if ($('noticeBanner')) {
+      $('noticeBanner').style.cursor = isServer ? 'default' : 'pointer';
+      const ed = $('noticeBanner').querySelector('.notice-edit');
+      if (ed) ed.textContent = isServer ? '읽기 전용' : '수정';
+    }
+    renderNotice(state.notice || '');
     if (!state.ownerMode) $('healthBar').classList.add('hidden');
     else if (!wasOwner) loadHealth();
     if (!state.ownerMode && (state.tab === 'balju' || state.tab === 'tablet')) {
       switchTab('kitchen');
     }
-    if (state.tab === 'kitchen' && (prevConn !== state.connected || prevBase !== state.activeBase)) {
+    if (state.tab === 'kitchen' && (prevConn !== state.connected || prevBase !== state.activeBase || s.role !== undefined)) {
       pollKitchen(true);
     }
     if (state.connected && !state.recipesLoadedFromServer) {
@@ -799,17 +812,27 @@ input[type=range]{
   }
 
   /* ---------------- 5. 태블릿메뉴판 관리 (사장님 전용) ---------------- */
-  // 포스기 서빙 표시 앱의 /api/tablet/admin* 를 씁니다. 본문은 text/plain 으로 보내 사전 확인 요청 없이 전달.
+  // 포스기 서빙매니저 앱의 /api/tablet/admin* 를 씁니다. 본문은 text/plain 으로 보내 사전 확인 요청 없이 전달.
   async function apiPostText(path, text) {
-    const base = apiBase();
-    if (!isHttpOrigin && !base) throw new Error('포스기 미연결');
-    const ctrl = new AbortController();
-    const tid = setTimeout(() => ctrl.abort(), 6000);
-    try {
-      const res = await fetch(base + path, { method: 'POST', body: text, cache: 'no-store', signal: ctrl.signal });
-      if (!res.ok) throw new Error('HTTP ' + res.status);
-      return await res.json();
-    } finally { clearTimeout(tid); }
+    const bases = [apiBase()];
+    let ext = '';
+    try { ext = (Bridge && Bridge.getExtBase && Bridge.getExtBase()) || ''; } catch (_) {}
+    if (ext && !bases.includes(ext)) bases.push(ext.replace(/\/$/, ''));
+    let lastErr = null;
+    for (const base of bases) {
+      if (!isHttpOrigin && !base) continue;
+      const ctrl = new AbortController();
+      const tid = setTimeout(() => ctrl.abort(), bases.length > 1 ? 4500 : 6000);
+      try {
+        const res = await fetch(base + path, { method: 'POST', body: text, cache: 'no-store', signal: ctrl.signal });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        return await res.json();
+      } catch (e) {
+        lastErr = e;
+        if (e && e.message && e.message.startsWith('HTTP ')) throw e;
+      } finally { clearTimeout(tid); }
+    }
+    throw lastErr || new Error('포스기 미연결');
   }
   const tb = { data: null, busy: false };
   function tbTime(t) { if (!t) return '-'; const d = new Date(t); return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; }
@@ -819,7 +842,7 @@ input[type=range]{
       tb.data = await apiFetch('/api/tablet/admin');
       renderTabletAdmin();
     } catch (e) {
-      $('tabletSoldOut').innerHTML = `<p class="card-sub">포스기 서빙 표시 앱과 연결되지 않았어요 (${esc(e.message || '')}). 매장 와이파이인지, 서빙 표시 앱이 최신인지 확인해 주세요.</p>`;
+      $('tabletSoldOut').innerHTML = `<p class="card-sub">포스기 서빙매니저 앱과 연결되지 않았어요 (${esc(e.message || '')}). 매장 와이파이인지, 서빙매니저 앱이 최신인지 확인해 주세요.</p>`;
     }
   }
   function renderTabletAdmin() {
@@ -838,8 +861,8 @@ input[type=range]{
     // 슬롯
     $('tabletSlots').innerHTML = (d.slots || []).map(s => `
       <div class="switch-row" style="border-bottom:1px solid var(--line, #eee);padding:8px 0">
-        <span style="font-size:14.5px"><b>${s.no}호</b> · ${s.taken ? (s.online ? '<span class="badge badge-primary">연결됨</span>' : '<span class="badge badge-subtle">꺼짐</span>') + ` <span style="color:var(--text-3);font-size:12px">기기 ${esc(s.device)} · 마지막 ${tbTime(s.lastSeen)}</span>` : '<span style="color:var(--text-3)">비어 있음</span>'}</span>
-        ${s.taken ? `<button class="btn btn-danger-soft btn-sm" data-release="${s.no}" style="min-height:40px">해제</button>` : ''}
+        <span style="font-size:14.5px"><b>${s.no}호</b> · ${s.taken ? (s.online ? '<span class="badge badge-primary">연결됨</span>' : '<span class="badge badge-subtle">꺼짐</span>') + ` <span style="color:var(--text-3);font-size:12.5px">기기 ${esc(s.device)} · 마지막 ${tbTime(s.lastSeen)}</span>` : '<span style="color:var(--text-3)">비어 있음</span>'}</span>
+        ${s.taken ? `<button class="btn btn-danger-soft btn-sm" data-release="${s.no}" style="min-height:48px">해제</button>` : ''}
       </div>`).join('');
     // 설정
     const st = d.settings || {};
@@ -888,9 +911,12 @@ input[type=range]{
       todaySideDishes: $('tbSide').value.split(',').map(s => s.trim()).filter(Boolean),
     };
     if (delay > 0) body.delayNoticeMin = delay;
-    try { await apiPostText('/api/tablet/admin/settings', JSON.stringify(body)); toast('저장했어요. 태블릿에 1분 안에 반영돼요'); loadTabletAdmin(); }
-    catch (err) { toast('저장하지 못했어요'); }
-    rvSave({ naverUrl: body.naverUrl });   // 자동답장 링크도 같은 주소로
+    try {
+      await apiPostText('/api/tablet/admin/settings', JSON.stringify(body));
+      rvSave({ naverUrl: body.naverUrl });   // 저장 성공 시에만 자동답장 링크 동기화
+      toast('저장했어요. 태블릿에 1분 안에 반영돼요');
+      loadTabletAdmin();
+    } catch (err) { toast('저장하지 못했어요'); }
   });
 
   // ---- 예약문자 자동답장 (이 휴대폰 안에서 동작, 포스기와 무관) ----
@@ -1038,8 +1064,9 @@ input[type=range]{
     const t = String(text || '').trim();
     state.notice = t;
     const el = $('noticeText');
+    const isServer = state.role === 'server';
     if (!t) {
-      el.textContent = '사장님 공지 없음 · 탭해서 작성';
+      el.textContent = isServer ? '등록된 사장님 공지 없음 (읽기 전용)' : '사장님 공지 없음 · 탭해서 작성';
       el.classList.add('empty');
     } else {
       el.textContent = t;
@@ -1272,13 +1299,14 @@ input[type=range]{
   }
 
   $('noticeBanner').onclick = () => {
+    if (state.role === 'server') return toast('홀 모드에서는 공지를 읽기만 할 수 있습니다');
     if (!apiBase() && !isHttpOrigin) return toast('포스기와 연결된 뒤에 바꿀 수 있습니다');
     const prevNotice = state.notice || '';
     openSheet('사장님 공지', '날짜·시간·초성을 입력하면 커서 위치에 자동완성이 뜹니다', (box, close) => {
       box.innerHTML = `
         <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px">
           <span style="font-size:12.5px;font-weight:700;color:var(--text-2)">공지 내용</span>
-          <span id="ntLen" style="font-size:11.5px;color:var(--text-3)">0/${NOTICE_MAX}</span>
+          <span id="ntLen" style="font-size:12.5px;color:var(--text-3)">0/${NOTICE_MAX}</span>
         </div>
         <div class="nt-editor-wrap" id="ntWrap">
           <textarea class="field" id="ntInput" rows="5" maxlength="${NOTICE_MAX}" placeholder="예: 12/1(화) 10:30 단체 예약 12명">${esc(prevNotice)}</textarea>
@@ -1290,7 +1318,7 @@ input[type=range]{
         </label>
         <div class="btn-row" style="margin-top:14px">
           <button class="btn btn-secondary" id="ntClear">비우기</button>
-          <button class="btn btn-primary grow-15" id="ntSave">추가</button>
+          <button class="btn btn-primary grow-15" id="ntSave">저장</button>
         </div>`;
 
       const inp = box.querySelector('#ntInput');
@@ -1396,7 +1424,10 @@ input[type=range]{
         } catch { toast('저장 실패'); }
       };
 
-      box.querySelector('#ntClear').onclick = () => save('', false);
+      box.querySelector('#ntClear').onclick = () => {
+        if (!prevNotice.trim() && !inp.value.trim()) { save('', false); return; }
+        openConfirm('공지 비우기', '등록된 사장님 공지를 모두 비울까요?', '비우기', () => save('', false), true);
+      };
       box.querySelector('#ntSave').onclick = () => save(inp.value.trim(), box.querySelector('#ntSpeakChk').checked);
 
       lenEl.textContent = `${inp.value.length}/${NOTICE_MAX}`;
@@ -1432,11 +1463,13 @@ input[type=range]{
     });
   }
 
+  if ($('todoSchedBtn')) $('todoSchedBtn').onclick = () => openTodoScheduleList();
+
   $('addTodoBtn').onclick = () => {
     if (!apiBase() && !isHttpOrigin) return toast('포스기와 연결된 뒤에 추가할 수 있습니다');
     openSheet('오늘 할 일 추가', '모든 직원 폰에 함께 공유됩니다', (box, close) => {
       box.innerHTML = `
-        <input class="field" id="tdInput" placeholder="예 : 제육 소분, 야채 손질" autocomplete="off">
+        <input class="field" id="tdInput" placeholder="예: 제육 소분, 야채 손질" autocomplete="off">
         <button class="btn btn-primary btn-full" id="tdAdd" style="margin-top:14px">추가하기</button>`;
       const inp = box.querySelector('#tdInput');
       setTimeout(() => inp.focus(), 80);
@@ -1522,6 +1555,10 @@ input[type=range]{
         if (mode === 'once') {
           const d = $q('#tw_d').value;
           if (!d) return toast('날짜를 입력해 주세요');
+          const targetTs = new Date(`${d}T${time}:00`).getTime();
+          if (Number.isFinite(targetTs) && targetTs < Date.now() - 60000) {
+            return toast('이미 지난 날짜·시각은 예약할 수 없어요');
+          }
           url += '&date=' + d;
         } else {
           if (!picked.size) return toast('요일을 하나 이상 골라 주세요');
@@ -1555,9 +1592,11 @@ input[type=range]{
         const del = document.createElement('button');
         del.className = 'btn btn-danger btn-sm';
         del.textContent = '삭제';
-        del.onclick = async () => {
-          try { await apiFetch('/api/todos/schedule/delete?id=' + encodeURIComponent(s.id), 'POST'); close(); toast('삭제했습니다'); }
-          catch { toast('삭제 실패'); }
+        del.onclick = () => {
+          openConfirm('예약 할 일 삭제', `'${s.text || ''}' 예약을 지울까요?`, '삭제', async () => {
+            try { await apiFetch('/api/todos/schedule/delete?id=' + encodeURIComponent(s.id), 'POST'); close(); toast('삭제했습니다'); }
+            catch { toast('삭제 실패'); }
+          }, true);
         };
         row.appendChild(del);
         box.appendChild(row);
@@ -1594,13 +1633,15 @@ input[type=range]{
       del.className = 'btn btn-danger btn-full';
       del.style.marginTop = '4px';
       del.textContent = '삭제';
-      del.onclick = async () => {
-        close();
-        try {
-          const r = await apiFetch(`/api/todos/delete?id=${encodeURIComponent(it.id)}`, 'POST');
-          state.todosSig = '';
-          renderTodos(r.items || []);
-        } catch { toast('삭제 실패'); }
+      del.onclick = () => {
+        openConfirm('할 일 삭제', `'${it.text || ''}' 항목을 삭제할까요?`, '삭제', async () => {
+          close();
+          try {
+            const r = await apiFetch(`/api/todos/delete?id=${encodeURIComponent(it.id)}`, 'POST');
+            state.todosSig = '';
+            renderTodos(r.items || []);
+          } catch { toast('삭제 실패'); }
+        }, true);
       };
       box.appendChild(del);
     });
@@ -1645,7 +1686,7 @@ input[type=range]{
       </g>
       ${fh > 0 ? `<text x="38" y="${BOT - fh / 2 + 5.5}" text-anchor="middle" font-size="15.5" font-weight="800" fill="#134E4A">${free}</text>` : ''}
       ${rh > 0 ? `<text x="38" y="${BOT - fh - rh / 2 + 5.5}" text-anchor="middle" font-size="15.5" font-weight="800" fill="#78350F">${res}</text>` : ''}
-      ${short ? `<text x="38" y="${Math.min(BOT - fh - rh - 8, 44)}" text-anchor="middle" font-size="17" font-weight="800" fill="#B91C1C">-${short}</text>` : ''}
+      ${short ? `<g><rect x="17" y="${(fh + rh) > H - 14 ? 22 : Math.max(19, BOT - fh - rh - 22)}" width="42" height="22" rx="8" fill="#FEF2F2" stroke="#EF4444" stroke-width="1.6"/><text x="38" y="${((fh + rh) > H - 14 ? 22 : Math.max(19, BOT - fh - rh - 22)) + 16}" text-anchor="middle" font-size="20" font-weight="900" fill="#B91C1C">-${short}</text></g>` : ''}
       ${empty && !it.hideZero ? `<text x="38" y="56" text-anchor="middle" font-size="16" font-weight="800" fill="#94A3B8">0</text>` : ''}
     </svg>`;
   }
@@ -1661,7 +1702,7 @@ input[type=range]{
         <rect x="8" y="20" width="50" height="44" rx="13" fill="#FFFBEB" stroke="#F59E0B" stroke-width="2.2"/>
         <rect x="10" y="22" width="46" height="9" rx="5" fill="#FEF3C7"/>
         <circle cx="48" cy="26.5" r="2.4" fill="#EF4444"/>
-        <text x="33" y="40" text-anchor="middle" font-size="9.5" font-weight="800" fill="#B45309">취사중</text>
+        <text x="33" y="40" text-anchor="middle" font-size="12" font-weight="800" fill="#B45309">취사중</text>
         <text x="33" y="57" text-anchor="middle" font-size="16" font-weight="800" fill="#B45309">${esc(item.extra || '')}</text>
         <path d="M18 69 Q25 65 33 69 Q41 73 48 69" stroke="#F59E0B" stroke-width="2.2" fill="none" stroke-linecap="round"/>
       </svg>`;
@@ -1709,20 +1750,28 @@ input[type=range]{
   function bindLongPress(el, cb) {
     let timer = null;
     let moved = false;
+    let lastFiredAt = 0;
+    const fire = () => {
+      const t = Date.now();
+      if (t - lastFiredAt < 500) return;
+      lastFiredAt = t;
+      cb();
+    };
     const start = () => {
       moved = false;
       clearTimeout(timer);
-      timer = setTimeout(() => { if (!moved) cb(); }, 420);
+      timer = setTimeout(() => { if (!moved) fire(); }, 420);
     };
     const cancel = () => clearTimeout(timer);
     el.addEventListener('touchstart', start, { passive: true });
     el.addEventListener('touchmove', () => { moved = true; cancel(); }, { passive: true });
-    el.addEventListener('touchend', cancel);
+    el.addEventListener('touchend', (e) => { cancel(); if (!moved) fire(); });
     el.addEventListener('touchcancel', cancel);
     el.addEventListener('mousedown', start);
     el.addEventListener('mouseup', cancel);
     el.addEventListener('mouseleave', cancel);
-    el.addEventListener('contextmenu', (e) => { e.preventDefault(); cb(); });
+    el.addEventListener('click', (e) => { if (!moved) fire(); });
+    el.addEventListener('contextmenu', (e) => { e.preventDefault(); cancel(); fire(); });
   }
 
   function formatMiyeokLeft(endAt) {
@@ -1734,7 +1783,7 @@ input[type=range]{
 
   function renderSoupList(data, force = false) {
     const items = data.items || [];
-    const sig = JSON.stringify(items);
+    const sig = JSON.stringify([items, state.role]);
     if (!force && sig === state.soupSig) return;
     state.soupSig = sig;
     state.soupData = data;
@@ -1748,6 +1797,7 @@ input[type=range]{
   }
 
   function buildSoupCard(o) {
+    const readOnly = state.role === 'server';
     const name = o.name || '';
     const unit = o.unit || '인분';
     const key = o.key || '';
@@ -1773,7 +1823,7 @@ input[type=range]{
       <div class="card-head">
         <div>
           <h3 class="card-title">${esc(name)}</h3>
-          ${low ? `<div class="card-sub danger">약 ${remain}${esc(unit)} 남음</div>` : ''}
+          ${low ? `<div class="card-sub danger">약 <b class="danger-num">${remain}${esc(unit)}</b> 남음</div>` : ''}
         </div>
         ${rightHtml}
       </div>`;
@@ -1788,7 +1838,7 @@ input[type=range]{
       const el = document.createElement('div');
       el.className = 'vessel-item';
       el.innerHTML = vesselSvg(item) + `<span class="vessel-lbl ${item.now ? 'now' : ''}">${esc(item.label || item.type)}</span>`;
-      if (started) {
+      if (started && !readOnly) {
         bindLongPress(el, () => {
           const cap = Number(v.cap) || 0;
           const total = vats.reduce((a, x) => a + (Number(x.cap) || 0) * (Number(x.pct) || 0) / 100, 0);
@@ -1802,8 +1852,12 @@ input[type=range]{
 
     const hint = document.createElement('div');
     hint.className = 'vessel-hint';
-    hint.textContent = started ? '용기를 길게 눌러 실제 남은 양을 보정할 수 있어요' : '조리완료를 누르면 그때부터 셉니다';
+    hint.textContent = readOnly
+      ? '읽기 전용 (홀 모드에서는 수량을 바꿀 수 없어요)'
+      : (started ? '용기를 탭하거나 길게 눌러 실제 남은 양을 보정할 수 있어요' : '조리완료를 누르면 그때부터 셉니다');
     card.appendChild(hint);
+
+    if (readOnly) return card;
 
     const openConfirmDone = () => {
       const msg = started
@@ -1865,6 +1919,7 @@ input[type=range]{
   }
 
   function buildRiceCard(o) {
+    const readOnly = state.role === 'server';
     const per = Number(o.perPot) || 17;
     const cookMin = Number(o.cookMin) || 40;
     const ready = !!o.ready;
@@ -1888,11 +1943,11 @@ input[type=range]{
 
     let rightHtml = '';
     if (!started) rightHtml = '<span class="badge badge-warn-soft">오늘 수량 설정 필요</span>';
-    else if (low) rightHtml = '<span class="badge badge-danger">밥 지으세요</span>';
+    else if (low) rightHtml = `<span class="badge badge-danger">${remain <= 4 ? '즉석밥 · 밥 지으세요' : '밥 지으세요'}</span>`;
     else rightHtml = `<span class="hero-num">약 ${remain}공기</span>`;
 
     const subHtml = low
-      ? `<div class="card-sub danger">약 ${remain}공기 남음 · ${potsNow.toFixed(1)}솥 · 오늘 ${usedPots.toFixed(1)}솥 나감${pendingTxt}</div>`
+      ? `<div class="card-sub danger">약 <b class="danger-num">${remain}공기</b> 남음 · ${potsNow.toFixed(1)}솥 · 오늘 ${usedPots.toFixed(1)}솥 나감${pendingTxt}</div>`
       : (started ? `<div class="card-sub">현재 ${potsNow.toFixed(1)}솥 · 오늘 ${usedPots.toFixed(1)}솥(${usedToday}공기) 나감${pendingTxt}</div>` : '');
 
     card.innerHTML = `<div class="card-head"><div><h3 class="card-title">공기밥</h3>${subHtml}</div>${rightHtml}</div>`;
@@ -1944,12 +1999,26 @@ input[type=range]{
     const isWarming = cookerPhase === 'warming';
 
     const cookItems = [];
-    if (hasCooking) {
+    if (cooking.length > 0) {
+      cooking.forEach((m, ci) => {
+        const minVal = Number(m);
+        const remTxt = (Number.isFinite(minVal) && minVal >= 0) ? fmtCook(minVal) : '';
+        cookItems.push({
+          type: 'cook',
+          pct: 0,
+          label: remTxt ? `취사 ${remTxt}` : '취사중',
+          now: false,
+          idx: -1,
+          cookIdx: ci,
+          extra: String(per)
+        });
+      });
+    } else if (hasCooking) {
       const remTxt = fmtCook(remainMin);
       cookItems.push({
         type: 'cook',
         pct: 0,
-        label: remainMin >= 0 ? `취사 ${remainMin}분 남음` : '취사중',
+        label: remTxt ? `취사 ${remTxt}` : '취사중',
         now: false,
         idx: -1,
         extra: String(per)
@@ -1989,7 +2058,7 @@ input[type=range]{
       }
     }
     const bindPot = (el, item) => {
-      if (!(started && item.idx >= 0)) return;
+      if (readOnly || !(started && item.idx >= 0)) return;
       bindLongPress(el, () => {
         const total = potItems.reduce((acc, x) => acc + per * x.pct / 100, 0);
         const rest = total - per * item.pct / 100;
@@ -1998,16 +2067,22 @@ input[type=range]{
     };
     const vWrap = document.createElement('div');
     vWrap.className = 'vessels';
-    const empties = potItems.filter((x) => (x.bowls || 0) <= 0 && !x.short);
+    const empties = potItems.filter((x) => Number(x.pct) <= 0 && !x.short);
     if (empties.length) {
       const el = document.createElement('div');
       el.className = 'vessel-item';
       el.innerHTML = `<div class="rv-empties">${empties.map((x, i) => riceVesselSvg(Object.assign({}, x, { hideZero: i < empties.length - 1 }), per)).join('')}</div>`
         + `<span class="vessel-lbl">빈 솥${empties.length > 1 ? ' ' + empties.length : ''}</span>`;
-      bindPot(el, empties[empties.length - 1]);
+      if (!readOnly && started) {
+        if (empties.length > 1) {
+          bindLongPress(el, () => openRiceEmptySheet(empties, per, potItems));
+        } else {
+          bindPot(el, empties[0]);
+        }
+      }
       vWrap.appendChild(el);
     }
-    potItems.filter((x) => (x.bowls || 0) > 0 || x.short).forEach((item) => {
+    potItems.filter((x) => Number(x.pct) > 0 || x.short).forEach((item) => {
       const el = document.createElement('div');
       el.className = 'vessel-item';
       const split = (item.res || 0) > 0 && (item.bowls || 0) > (item.res || 0) || (item.short && (item.bowls || 0) > 0);
@@ -2021,11 +2096,13 @@ input[type=range]{
       const el = document.createElement('div');
       el.className = 'vessel-item';
       el.innerHTML = vesselSvg(item, 1.22) + `<span class="vessel-lbl" style="color:var(--warn-text)">${esc(item.label)}</span>`;
-      el.onclick = () => {
-        openConfirm('취사 완료 (수동)', 'HA 자동 완료가 안 잡혔을 때 수동으로 완료 처리합니다. 짓는 중인 밥 1솥을 즉시 반영할까요?', '네, 완료', () => {
-          postSoup('/api/soup/rice_done?manual=1', 'rice', '공기밥 취사 완료 (+1솥)');
-        });
-      };
+      if (!readOnly) {
+        el.onclick = () => {
+          openConfirm('취사 완료 (수동)', '스마트 플러그 자동 완료가 안 잡혔을 때 수동으로 완료 처리합니다. 짓는 중인 밥 1솥을 즉시 반영할까요?', '네, 완료', () => {
+            postSoup('/api/soup/rice_done?manual=1', 'rice', '공기밥 취사 완료 (+1솥)');
+          });
+        };
+      }
       vWrap.appendChild(el);
     });
     card.appendChild(vWrap);
@@ -2056,14 +2133,16 @@ input[type=range]{
     if (!started) {
       const h = document.createElement('div');
       h.className = 'vessel-hint';
-      h.textContent = '오늘 남은 솥 수를 맞추면 그때부터 판매만큼 자동으로 셉니다';
+      h.textContent = readOnly ? '읽기 전용 (홀 모드에서는 수량을 바꿀 수 없어요)' : '오늘 남은 솥 수를 맞추면 그때부터 판매만큼 자동으로 셉니다';
       card.appendChild(h);
-      const b = document.createElement('button');
-      b.className = 'btn btn-primary btn-full';
-      b.style.marginTop = '12px';
-      b.textContent = '오늘 첫 밥 수량 맞추기';
-      b.onclick = () => openRiceAdjustSheet(o);
-      card.appendChild(b);
+      if (!readOnly) {
+        const b = document.createElement('button');
+        b.className = 'btn btn-primary btn-full';
+        b.style.marginTop = '12px';
+        b.textContent = '오늘 첫 밥 수량 맞추기';
+        b.onclick = () => openRiceAdjustSheet(o);
+        card.appendChild(b);
+      }
       return card;
     }
 
@@ -2096,10 +2175,14 @@ input[type=range]{
     const hint = document.createElement('div');
     hint.className = 'vessel-hint';
     hint.style.marginTop = '2px';
-    hint.textContent = hasCooking
-      ? '솥을 길게 눌러 남은 양 보정 · 짓는 중 솥을 눌러 수동 완료'
-      : '솥을 길게 눌러 남은 양을 직접 보정할 수 있어요';
+    hint.textContent = readOnly
+      ? '읽기 전용 (홀 모드에서는 수량을 바꿀 수 없어요)'
+      : (hasCooking
+        ? '솥을 탭하거나 길게 눌러 남은 양 보정 · 짓는 중 솥을 눌러 수동 완료'
+        : '솥을 탭하거나 길게 눌러 남은 양을 직접 보정하거나 빈 솥을 지울 수 있어요');
     card.appendChild(hint);
+
+    if (readOnly) return card;
 
     const row = document.createElement('div');
     row.className = 'btn-row';
@@ -2110,7 +2193,7 @@ input[type=range]{
     cookBtn.style.fontSize = '14px';
     cookBtn.textContent = '짓는 중 (수동)';
     cookBtn.onclick = () => {
-      openConfirm('짓는 중 (수동)', `HA 전력 감지가 누락됐을 때 수동으로 등록합니다.\n${cookMin}분 뒤에 1솥(${per}공기)이 더해집니다. 등록할까요?`, '네, 등록', () => {
+      openConfirm('짓는 중 (수동)', `스마트 플러그 전력 감지가 누락됐을 때 수동으로 등록합니다.\n${cookMin}분 뒤에 1솥(${per}공기)이 더해집니다. 등록할까요?`, '네, 등록', () => {
         postSoup('/api/soup/open?key=rice&manual=1', 'rice', `공기밥 짓는 중 (수동) · ${cookMin}분 뒤 +1솥`);
       });
     };
@@ -2181,7 +2264,7 @@ input[type=range]{
         });
       };
       box.querySelector('#raCook').onclick = () => {
-        openConfirm('짓는 중 (수동)', `HA 전력 감지가 누락됐을 때 수동으로 등록합니다.\n${cookMin}분 뒤에 1솥(${per}공기)이 더해집니다. 등록할까요?`, '네, 등록', () => {
+        openConfirm('짓는 중 (수동)', `스마트 플러그 전력 감지가 누락됐을 때 수동으로 등록합니다.\n${cookMin}분 뒤에 1솥(${per}공기)이 더해집니다. 등록할까요?`, '네, 등록', () => {
           postSoup('/api/soup/open?key=rice&manual=1', 'rice', `공기밥 짓는 중 (수동) · ${cookMin}분 뒤 +1솥`);
         });
       };
@@ -2197,8 +2280,38 @@ input[type=range]{
     });
   }
 
+  function openRiceEmptySheet(empties, per, potItems) {
+    openSheet('빈 솥 관리', '다 쓴 빈 솥의 잔량을 조절하거나 실수로 만든 솥을 지울 수 있어요', (box, close) => {
+      empties.forEach((item) => {
+        const row = document.createElement('div');
+        row.style.cssText = 'display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--border)';
+        row.innerHTML = `<div style="flex:1;min-width:0"><div style="font-size:15px;font-weight:800">${item.idx + 1}번째 솥 (0공기)</div><div style="font-size:12.5px;color:var(--text-3)">실수로 생긴 빈 솥이면 삭제해도 판매량은 유지돼요</div></div>`;
+        const editBtn = document.createElement('button');
+        editBtn.className = 'btn btn-secondary btn-sm';
+        editBtn.textContent = '조절';
+        editBtn.onclick = () => {
+          const total = potItems.reduce((acc, x) => acc + per * x.pct / 100, 0);
+          const rest = total - per * item.pct / 100;
+          openEditPctSheet('rice', `공기밥 · ${item.idx + 1}번째 솥`, item, per, rest, '공기');
+        };
+        const delBtn = document.createElement('button');
+        delBtn.className = 'btn btn-danger-soft btn-sm';
+        delBtn.textContent = '이 솥 삭제';
+        delBtn.onclick = () => {
+          openConfirm('공기밥 솥 삭제', `${item.idx + 1}번째 솥을 목록에서 뺄까요?\n오늘 판매된 공기밥 수량은 그대로 유지됩니다.`, '이 솥 삭제', () => {
+            postSoup(`/api/soup/rice_delete?i=${item.idx}`, 'rice', `${item.idx + 1}번째 솥 삭제`);
+          }, true);
+        };
+        row.appendChild(editBtn);
+        row.appendChild(delBtn);
+        box.appendChild(row);
+      });
+    });
+  }
+
   function openEditPctSheet(key, title, item, cap, rest, unit) {
     let pct = Math.round((Number(item.pct) || 0) / 5) * 5;
+    const canDeletePot = key === 'rice' && item.idx >= 0;
     openSheet(title, '실제로 남은 양에 맞게 슬라이더나 버튼으로 조절해 주세요', (box, close) => {
       box.innerHTML = `
         <div class="vessels" id="epPrev" style="margin-top:0"></div>
@@ -2213,8 +2326,9 @@ input[type=range]{
         </div>
         <div class="btn-row" style="margin-top:16px">
           <button class="btn btn-outline" id="epCancel">취소</button>
-          <button class="btn btn-primary grow-15" id="epSave">저장하기</button>
-        </div>`;
+          <button class="btn btn-primary grow-15" id="epSave">저장</button>
+        </div>
+        ${canDeletePot ? '<button class="btn btn-danger-soft btn-full" id="epDeletePot" style="margin-top:10px">이 솥 삭제 (실수로 만든 솥 빼기)</button>' : ''}`;
       const rng = box.querySelector('#epRange');
       const paint = () => {
         box.querySelector('#epPrev').innerHTML = `<div class="vessel-item">${vesselSvg({ ...item, pct, now: true }, true)}</div>`;
@@ -2232,6 +2346,14 @@ input[type=range]{
         const label = title.includes('· ') ? title.split('· ')[1] : title;
         postSoup(`/api/soup/set?key=${encodeURIComponent(key)}&i=${item.idx}&pct=${pct}`, key, `${label} ${pct}%로 보정`);
       };
+      const delPotBtn = box.querySelector('#epDeletePot');
+      if (delPotBtn) {
+        delPotBtn.onclick = () => {
+          openConfirm('공기밥 솥 삭제', '실수로 만들었거나 잘못된 솥을 목록에서 뺄까요?\n오늘 판매된 공기밥 수량은 그대로 유지됩니다.', '이 솥 삭제', () => {
+            postSoup(`/api/soup/rice_delete?i=${item.idx}`, 'rice', '공기밥 솥 삭제');
+          }, true);
+        };
+      }
       paint();
     });
   }
@@ -2266,7 +2388,7 @@ input[type=range]{
     $('undoMsg').textContent = msg;
     $('undoBar').classList.remove('hidden');
     clearTimeout(state.undoTimer);
-    state.undoTimer = setTimeout(() => $('undoBar').classList.add('hidden'), 10000);
+    state.undoTimer = setTimeout(() => $('undoBar').classList.add('hidden'), 15000);
   }
 
   $('undoBtn').onclick = async () => {
@@ -2681,50 +2803,62 @@ input[type=range]{
     const j = state.balju.cfg && state.balju.cfg.scheduled;
     if (!j) return;
     const failed = !!j.failed;
+    const sheetFailed = !!j.sheetFailed && !!j.smsSent;
     const sending = !!j.sending;
     const card = document.createElement('div');
-    card.className = 'card ' + (failed ? 'danger' : 'info');
-    const title = failed ? '예약 발송 실패' : sending ? '예약 문자 보내는 중…' : `${schedTimeLabel(j.at)} 예약 발송`;
+    card.className = 'card ' + (failed || sheetFailed ? 'danger' : 'info');
+    const title = sheetFailed ? '문자 발송 완료 · 시트 기록 실패'
+      : failed ? '예약 발송 실패'
+      : sending ? '예약 문자 보내는 중…'
+      : `${schedTimeLabel(j.at)} 예약 발송`;
     const count = String(j.msg || '').split('\n').filter((x) => x.trim().startsWith('*')).length;
     const tag = j.kind === 'ordered' ? ' · 오늘 발주' : '';
+    const errNote = sheetFailed && j.sheetErr ? `<div style="font-size:12.5px;color:var(--danger-text);margin-top:4px">${esc(j.sheetErr)}</div>` : '';
     card.innerHTML = `
       <div class="card-head">
         <div>
-          <div style="font-size:15.5px;font-weight:800;color:${failed ? 'var(--danger-text)' : 'var(--info-text)'}">${esc(title)}</div>
+          <div style="font-size:15.5px;font-weight:800;color:${failed || sheetFailed ? 'var(--danger-text)' : 'var(--info-text)'}">${esc(title)}</div>
           <div style="font-size:12.5px;color:var(--text-2);margin-top:2px">${esc(j.name || '')} · 품목 ${count}줄${tag}</div>
+          ${errNote}
         </div>
       </div>`;
-    if (!sending) {
-      const row = document.createElement('div');
-      row.className = 'btn-row';
-      row.style.marginTop = '12px';
-      row.innerHTML = `
-        <button class="btn btn-ghost btn-sm" id="scView">내용</button>
-        <button class="btn btn-danger-soft btn-sm" id="scCancel">취소</button>
-        <button class="btn ${failed ? 'btn-danger' : 'btn-primary'} btn-sm grow-15" id="scNow">지금 보내기</button>`;
-      row.querySelector('#scView').onclick = () => {
-        openSheet('예약된 문자', `${j.name || ''} · ${j.to || ''}`, (b, close) => {
-          b.innerHTML = `<div class="preview-box">${esc(j.msg || '')}</div><button class="btn btn-primary btn-full" style="margin-top:14px" id="scClose">닫기</button>`;
-          b.querySelector('#scClose').onclick = close;
-        });
+    const row = document.createElement('div');
+    row.className = 'btn-row';
+    row.style.marginTop = '12px';
+    row.innerHTML = `
+      <button class="btn btn-ghost btn-sm" id="scView">내용</button>
+      <button class="btn btn-danger-soft btn-sm" id="scCancel">${sending ? '발송 취소' : '취소'}</button>
+      ${sending ? '' : `<button class="btn ${failed || sheetFailed ? 'btn-danger' : 'btn-primary'} btn-sm grow-15" id="scNow">${sheetFailed ? '시트만 다시 기록' : '지금 보내기'}</button>`}`;
+    row.querySelector('#scView').onclick = () => {
+      openSheet('예약된 문자', `${j.name || ''} · ${j.to || ''}`, (b, close) => {
+        b.innerHTML = `<div class="preview-box">${esc(j.msg || '')}</div><button class="btn btn-primary btn-full" style="margin-top:14px" id="scClose">닫기</button>`;
+        b.querySelector('#scClose').onclick = close;
+      });
+    };
+    row.querySelector('#scCancel').onclick = () => {
+      openConfirm('예약 취소', sending ? '진행 중인 예약 발송 상태를 취소하고 목록에서 지울까요?' : '예약한 문자를 보내지 않고 지울까요?', '예약 취소', () => {
+        if (Bridge && Bridge.baljuScheduleCancel) Bridge.baljuScheduleCancel();
+        refreshBaljuConfig();
+        renderBalju();
+      }, true);
+    };
+    const scNowBtn = row.querySelector('#scNow');
+    if (scNowBtn) {
+      scNowBtn.onclick = () => {
+        openConfirm(
+          sheetFailed ? '시트만 다시 기록' : '지금 보내기',
+          sheetFailed ? '문자는 이미 발송되었습니다. 구글 시트 기록만 다시 시도할까요?' : '예약 시각을 기다리지 않고 지금 바로 보낼까요?',
+          sheetFailed ? '다시 기록' : '보내기',
+          () => {
+            if (Bridge && Bridge.baljuScheduleFireNow) Bridge.baljuScheduleFireNow();
+            toast(sheetFailed ? '시트에 다시 기록하는 중…' : '보내는 중…');
+            refreshBaljuConfig();
+            renderBalju();
+          }
+        );
       };
-      row.querySelector('#scCancel').onclick = () => {
-        openConfirm('예약 취소', '예약한 문자를 보내지 않고 지울까요?', '예약 취소', () => {
-          if (Bridge && Bridge.baljuScheduleCancel) Bridge.baljuScheduleCancel();
-          refreshBaljuConfig();
-          renderBalju();
-        }, true);
-      };
-      row.querySelector('#scNow').onclick = () => {
-        openConfirm('지금 보내기', '예약 시각을 기다리지 않고 지금 바로 보낼까요?', '보내기', () => {
-          if (Bridge && Bridge.baljuScheduleFireNow) Bridge.baljuScheduleFireNow();
-          toast('보내는 중…');
-          refreshBaljuConfig();
-          renderBalju();
-        });
-      };
-      card.appendChild(row);
     }
+    card.appendChild(row);
     container.appendChild(card);
   }
 
@@ -3437,7 +3571,7 @@ input[type=range]{
         <input class="field" id="spPhone" type="tel" placeholder="예: 010-1234-5678" value="${esc(cur.phone)}">
         <div class="btn-row" style="margin-top:16px">
           ${idx >= 0 ? '<button class="btn btn-danger-soft" id="spDel">삭제</button>' : '<button class="btn btn-outline" id="spNo">취소</button>'}
-          <button class="btn btn-primary grow-15" id="spSave">저장하기</button>
+          <button class="btn btn-primary grow-15" id="spSave">저장</button>
         </div>`;
       const nmEl = box.querySelector('#spName');
       const phEl = box.querySelector('#spPhone');
@@ -3453,11 +3587,13 @@ input[type=range]{
       const delBtn = box.querySelector('#spDel');
       if (delBtn) {
         delBtn.onclick = () => {
-          sups.splice(idx, 1);
-          if (Bridge && Bridge.baljuSaveSuppliers) Bridge.baljuSaveSuppliers(JSON.stringify(sups), true);
-          refreshBaljuConfig();
-          close();
-          onDone && onDone();
+          openConfirm('발주처 삭제', `'${cur.name || ''}' 거래처를 목록에서 삭제할까요?`, '삭제', () => {
+            sups.splice(idx, 1);
+            if (Bridge && Bridge.baljuSaveSuppliers) Bridge.baljuSaveSuppliers(JSON.stringify(sups), true);
+            refreshBaljuConfig();
+            close();
+            onDone && onDone();
+          }, true);
         };
       }
       box.querySelector('#spSave').onclick = () => {
@@ -3499,7 +3635,7 @@ input[type=range]{
         </div>
         <div class="btn-row" style="margin-top:16px">
           <button class="btn btn-outline" id="bsNo">취소</button>
-          <button class="btn btn-primary grow-15" id="bsSave">저장하기</button>
+          <button class="btn btn-primary grow-15" id="bsSave">저장</button>
         </div>`;
       const advBtn = box.querySelector('#bsAdvToggle');
       const advBox = box.querySelector('#bsAdvBox');
@@ -3510,10 +3646,12 @@ input[type=range]{
       box.querySelector('#bsNo').onclick = close;
       box.querySelector('#bsSave').onclick = () => {
         const tp = (box.querySelector('#bsTime').value || '18:15').split(':');
+        const hNum = Number(tp[0]);
+        const mNum = Number(tp[1]);
         const next = {
           notifyOn: box.querySelector('#bsNotif').checked,
-          notifyH: Number(tp[0]) || 18,
-          notifyM: Number(tp[1]) || 15,
+          notifyH: Number.isFinite(hNum) ? hNum : 18,
+          notifyM: Number.isFinite(mNum) ? mNum : 15,
           url: box.querySelector('#bsUrl').value.trim(),
           token: box.querySelector('#bsToken').value.trim(),
           storeName: box.querySelector('#bsStore').value.trim() || '초당예반'
