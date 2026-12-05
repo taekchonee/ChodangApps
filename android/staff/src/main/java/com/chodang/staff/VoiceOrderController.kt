@@ -766,6 +766,11 @@ class VoiceOrderController(
             lv.finish()
             lv.await(6_000L)
             if (lv.startOk && !lv.failed && lv.endOk && !lv.cancelled) {
+                val destLabel = when (prefs.role) {
+                    Prefs.ROLE_STAFF -> "홀"
+                    Prefs.ROLE_OWNER -> "전체"
+                    else -> "주방"
+                }
                 val ackMsg = if (hitMaxTime) "15초가 지나 녹음을 마치고 ${destLabel}에 전달했습니다." else "${destLabel}에 전달했습니다."
                 val uiMsg = if (hitMaxTime) "${destLabel} 온에어 전달 완료 (15초 자동 종료)" else "${destLabel} 온에어 전달 완료"
                 main.post {
