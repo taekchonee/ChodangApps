@@ -34,14 +34,14 @@ class Announcer(context: Context) {
     fun event(part: String, isMenuShort: Boolean = false, kind: String = "order") = main.post {
         val list = pending.getOrPut(kind) { mutableListOf() }
         if (list.isEmpty()) main.postDelayed({ flush(kind) }, MERGE_MS)
-        if (list.none { it.first == part && it.second == isMenuShort }) list += (part to isMenuShort)
+        if (list.none { it.first == part }) list += (part to isMenuShort)
     }
 
     private fun flush(kind: String) {
         val parts = pending.remove(kind) ?: return
         if (parts.isEmpty()) return
-        val baseText = parts.filter { !it.second }.map { it.first }.joinToString(", ")
-        val fullText = parts.map { it.first }.joinToString(", ")
+        val baseText = parts.filter { !it.second }.map { it.first }.distinct().joinToString(", ")
+        val fullText = parts.map { it.first }.distinct().joinToString(", ")
         val primary = baseText.ifEmpty { fullText }
         val withMenu = if (fullText != primary) fullText else ""
         if (primary.isNotEmpty()) say(primary, textWithMenu = withMenu, kind = kind)

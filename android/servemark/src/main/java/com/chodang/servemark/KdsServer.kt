@@ -305,12 +305,16 @@ class KdsServer(
         ).apply { allowCoreThreadTimeOut(true) }
     }
 
+    @Volatile private var running = false
+    private var todoThread: Thread? = null
+
     fun start() {
         if (server != null) return
+        running = true
         val pool = createHttpPool().also { httpPool = it }
         // 예약·반복 할 일: 30초마다 확인해서 때가 되면 '오늘 할 일'로 올리고 음성 알림
-        thread(name = "todo-scheduler", isDaemon = true) {
-            while (true) {
+        todoThread = thread(name = "todo-scheduler", isDaemon = true) {
+            while (running && !Thread.currentThread().isInterrupted) {
                 runCatching {
                     todos.tickSchedules().forEach { t ->
                         announcer.say("새 할 일, ${t.take(80)}", mini = false, phones = true, target = "phones", kind = "todo")
@@ -353,6 +357,9 @@ class KdsServer(
     }
 
     fun stop() {
+        running = false
+        todoThread?.interrupt()
+        todoThread = null
         runCatching { server?.close() }
         server = null
         runCatching { httpPool?.shutdownNow() }

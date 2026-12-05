@@ -68,9 +68,10 @@ class MainActivity : Activity() {
     private lateinit var queueRow: LinearLayout
     private var lastQueueSnapshot: String? = null
 
-    // Tier 2 switches
+    // Tier 2 switches & settings
     private lateinit var switchAnnounce: Switch
     private lateinit var switchMenu: Switch
+    private lateinit var receiptSkipValText: TextView
     private var syncingSwitches = false
 
     // Tier 3 collapsible developer diagnostics (COLLAPSED by default)
@@ -462,6 +463,63 @@ class MainActivity : Activity() {
             setOnClickListener { showMenuShortsDialog() }
         }
         addView(shortsRow)
+
+        addView(UiKit.divider(this@MainActivity, 12, 12))
+
+        val receiptSkipRow = LinearLayout(this@MainActivity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = dp(48)
+            isClickable = true
+            isFocusable = true
+            val texts = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
+            texts.addView(TextView(this@MainActivity).apply {
+                text = "영수증 자동 닫기 대기초"
+                textSize = 15f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(UiKit.C.textPrimary)
+            })
+            texts.addView(TextView(this@MainActivity).apply {
+                text = "조리완료 뒤 주문창 자동 닫기 지연 (0이면 끔)"
+                textSize = 12.5f
+                setTextColor(UiKit.C.textSecondary)
+                setPadding(0, dp(2), 0, 0)
+            })
+            addView(texts, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(12) })
+            receiptSkipValText = TextView(this@MainActivity).apply {
+                text = if (marks.receiptSkipSec > 0) "${marks.receiptSkipSec}초 >" else "끔 >"
+                textSize = 13f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(UiKit.C.primary)
+            }
+            addView(receiptSkipValText)
+            setOnClickListener { showReceiptSkipDialog() }
+        }
+        addView(receiptSkipRow)
+    }
+
+    private fun showReceiptSkipDialog() {
+        val input = EditText(this).apply {
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            textSize = 16f
+            setTextColor(UiKit.C.textPrimary)
+            setText(marks.receiptSkipSec.toString())
+            setSelection(text.length)
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+        }
+        AlertDialog.Builder(this)
+            .setTitle("영수증 자동 닫기 대기초")
+            .setMessage("0~30초 사이 숫자를 입력해 주세요. (0이면 자동 닫기 끔)")
+            .setView(input)
+            .setPositiveButton("저장") { _, _ ->
+                val v = (input.text.toString().trim().toIntOrNull() ?: marks.receiptSkipSec).coerceIn(0, 30)
+                marks.receiptSkipSec = v
+                receiptSkipValText.text = if (v > 0) "${v}초 >" else "끔 >"
+                Diag.add("영수증 자동 닫기 대기초: ${v}초")
+                toast(if (v > 0) "${v}초 뒤 자동 닫기로 저장했어요" else "자동 닫기를 껐어요")
+            }
+            .setNegativeButton("취소", null)
+            .show()
     }
 
     private fun showMenuShortsDialog() {
@@ -795,6 +853,7 @@ class MainActivity : Activity() {
         syncingSwitches = true
         switchAnnounce.isChecked = svc?.announcer?.enabled ?: false
         switchMenu.isChecked = marks.announceMenu
+        receiptSkipValText.text = if (marks.receiptSkipSec > 0) "${marks.receiptSkipSec}초 >" else "끔 >"
         syncingSwitches = false
 
         // Tier 3 diagnostics (only update when expanded)

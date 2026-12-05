@@ -119,7 +119,7 @@ class BusyMonitor {
             if (!busy) {
                 busy = true
                 if (lastAlert == 0L || now - lastAlert >= cfg.cooldownSec * 1000L) {
-                    sendWebhook(cfg.webhookUrl, light, recent, d5, d10, activeTables, now)
+                    sendSpeakAlert(light, recent, d5, d10, activeTables, now)
                 } else {
                     Diag.add("혼잡 다시 시작(${cfg.cooldownSec / 60}분 안이라 방송 안 함): 5분 ${d5}그릇, 10분 ${d10}그릇")
                 }
@@ -136,8 +136,7 @@ class BusyMonitor {
         }
     }
 
-    private fun sendWebhook(
-        url: String,
+    private fun sendSpeakAlert(
         light: Int,
         recent: Int,
         d5: Int,

@@ -562,6 +562,11 @@ class Kitchen(context: Context) {
     @Synchronized fun hasUncooked(table: String): Boolean =
         tickets.any { it.table == table && it.cooked == 0L && it.voided == 0L && it.served == 0L && needsCooking(it.items) }
 
+    /** 혼잡도 계산용: 최초 주문 또는 가장 최근 추가 주문 시각 */
+    @Synchronized fun lastActivityAt(table: String): Long =
+        tickets.filter { it.table == table && it.voided == 0L }
+            .maxOfOrNull { t -> maxOf(t.created, t.adds.maxOfOrNull { a -> a.at } ?: 0L) } ?: 0L
+
     @Synchronized fun undo(id: Long) {
         val t = tickets.firstOrNull { it.id == id && it.cooked > 0L } ?: return
         val parent = tickets.firstOrNull {

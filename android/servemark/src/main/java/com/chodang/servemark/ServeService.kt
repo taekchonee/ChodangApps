@@ -734,7 +734,7 @@ class ServeService : AccessibilityService() {
             .sortedWith(compareBy<String>({ if (marks.priority(it) > 0) 0 else 1 },
                 { marks.priority(it).takeIf { p -> p > 0 } ?: marks.orderSince(it) }))
         kitchen.setActiveSales(visibleTables.filter { it.occupied }.sumOf { amountOf(it) })
-        busy.evaluate(visibleTables, { marks.orderSince(it) }, { itemsOf(it) }, now)
+        busy.evaluate(visibleTables, { maxOf(marks.orderSince(it), kitchen.lastActivityAt(it)) }, { itemsOf(it) }, now)
     }
 
     // ------------------------------------------------------------------
@@ -897,7 +897,9 @@ class ServeService : AccessibilityService() {
             val occ = t?.occupied == true
             val qIdx = queue.indexOf(label)
             val menu = org.json.JSONArray()
-            kitchen.menuOf(label).forEach { (n, q) -> menu.put(org.json.JSONObject().put("name", n).put("qty", q)) }
+            val km = kitchen.menuOf(label)
+            val items = if (km.isNotEmpty()) km else (t?.let { itemsOf(it).toList() } ?: emptyList())
+            items.forEach { (n, q) -> menu.put(org.json.JSONObject().put("name", n).put("qty", q)) }
             arr.put(org.json.JSONObject().put("label", label)
                 .put("occupied", occ)
                 .put("amount", if (occ && t != null) amountOf(t) else 0L)
@@ -1126,6 +1128,8 @@ class ServeService : AccessibilityService() {
                     blinking = true
                     if ((System.currentTimeMillis() / 500) % 2 == 0L) {
                         drawTableHighlight(c, r, amberStroke, amberFill, "서빙 확인")
+                    } else {
+                        c.drawRoundRect(r, cornerR, cornerR, amberStroke)
                     }
                 } else if (i == 0) {
                     drawTableHighlight(c, r, redStroke, redFill, "다음 서빙")

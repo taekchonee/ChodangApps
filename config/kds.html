@@ -746,6 +746,8 @@ const getDoneSet=tid=>new Set(Array.isArray(doneMap[tid])?doneMap[tid]:[]);
 const setDoneSet=(tid,set)=>{if(set.size)doneMap[tid]=[...set];else delete doneMap[tid];saveDone()};
 const $=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const tblHtml=t=>/^\d+$/.test(String(t))?(esc(t)+'<small>번</small>'):esc(t);
+const tblPlain=t=>/^\d+$/.test(String(t))?(esc(t)+'번'):esc(t);
 const isLow=n=>state.low.some(k=>n.includes(k));
 const isExtra=n=>(state.extra||[]).some(k=>n.includes(k));
 const isBatch=n=>state.batch.some(k=>n.includes(k));
@@ -859,11 +861,11 @@ function render(){
   const alerts=Array.isArray(state.tabletAlerts)?state.tabletAlerts:[];
   const alertEl=$('tabletAlerts');
   if(alertEl){
-    alertEl.innerHTML=alerts.map(a=>'<div class="talert"><b>'+(a.table?esc(a.table)+'번':'태블릿 경고')+'</b><span>'+esc(a.text||'')+'</span></div>').join('');
+    alertEl.innerHTML=alerts.map(a=>'<div class="talert"><b>'+(a.table?tblPlain(a.table):'태블릿 경고')+'</b><span>'+esc(a.text||'')+'</span></div>').join('');
   }
 
   const sum={},bt={};open.filter(t=>!t.voided).forEach(t=>t.items.forEach(([n,q])=>{if(isBatch(n)){sum[n]=(sum[n]||0)+q;(bt[n]=bt[n]||new Set()).add(t.table)}}));
-  $('batch').innerHTML=Object.entries(sum).map(([n,q])=>'<div class="batch-card"><span class="b-lbl">묶음 조리</span><span class="b-name">'+esc(n)+'</span><span class="b-qty">'+q+'</span><span class="b-tables">'+[...bt[n]].map(tb=>'<span class="b-tbl">'+esc(tb)+'번</span>').join('')+'</span></div>').join('');
+  $('batch').innerHTML=Object.entries(sum).map(([n,q])=>'<div class="batch-card"><span class="b-lbl">묶음 조리</span><span class="b-name">'+esc(n)+'</span><span class="b-qty">'+q+'</span><span class="b-tables">'+[...bt[n]].map(tb=>'<span class="b-tbl">'+tblPlain(tb)+'</span>').join('')+'</span></div>').join('');
 
   const hadPrev=knownIds.size>0;
   let rank=0;
@@ -893,7 +895,7 @@ function render(){
     const btnLbl=allChecked?'조리완료 확정':(partialMode?'남은 '+remainCnt+'개 완료':'조리완료');
     const cls='tk'+(t.voided?' void':(urg?' urgent':''))+(hadPrev&&!knownIds.has(t.id)?' tk-enter':'');
     return '<div class="'+cls+'"'+(t.voided?'':' data-c="'+t.created+'" data-a="'+(t.add?1:0)+'"')+'><div class="bar" style="background:'+c+'"></div>'+
-      '<div class="top-wrap"><div class="top"><div><div class="tags">'+tag+moved(t)+'</div><div class="tno">'+esc(t.table)+'<small>번</small></div></div>'+
+      '<div class="top-wrap"><div class="top"><div><div class="tags">'+tag+moved(t)+'</div><div class="tno">'+tblHtml(t.table)+'</div></div>'+
       '<div class="time" style="color:'+c+'"><span>'+(t.voided?'취소':fmt(s))+'</span><small>'+(t.voided?'조리 중지':'경과')+'</small></div></div>'+
       '<div class="prog"><i style="background:'+c+';width:'+(t.voided?100:Math.min(100,s/((state.cfg&&state.cfg.red)||600)/1.5*100))+'%"></i></div></div>'+
       '<div class="items-scroll" data-id="'+t.id+'">'+items+
@@ -910,7 +912,7 @@ function render(){
 
   $('serve').innerHTML=done.map(t=>{
     const cxItems=(t.cancelled||[]).filter(([n])=>!isExtra(n));
-    return '<div class="chip'+(cxItems.length?' chipcx':'')+'"><b>'+esc(t.table)+'번</b>'+
+    return '<div class="chip'+(cxItems.length?' chipcx':'')+'"><b>'+tblPlain(t.table)+'</b>'+
       (cxItems.length?'<span class="cxl" style="margin-left:0;margin-right:2px">부분취소</span>':'')+
       '<span class="d">'+
       t.items.filter(([n])=>!isExtra(n)).map(([n,q])=>esc(n)+' '+q).join(' · ')+
