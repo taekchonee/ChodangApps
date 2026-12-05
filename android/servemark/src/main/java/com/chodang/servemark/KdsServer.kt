@@ -80,6 +80,7 @@ class KdsServer(
     private val posTts by lazy { PosTts(app) }
     private val ttsCache = LinkedHashMap<String, CachedAudio>(TTS_CACHE_MAX_ITEMS, 0.75f, true)
     private var ttsCacheBytes = 0
+    private val ttsInFlight = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.CompletableFuture<CachedAudio?>>()
     private val walkieClips = LinkedHashMap<String, ByteArray>(12, 0.75f, false)
 
     /** 워키토키 실시간(온에어) 방송: 말하는 동안 소리 조각(PCM 16kHz 16bit 모노)이 계속 쌓이고, 받는 쪽이 조각 번호로 이어서 가져간다 */
@@ -530,7 +531,7 @@ class KdsServer(
                 sock.soTimeout = 40_000
                 val since = q("since")?.toLongOrNull() ?: -1L
                 val ip = sock.inetAddress?.hostAddress ?: "?"
-                val res = announcer.poll(since, ip, 25_000, q("dev").orEmpty(), q("role").orEmpty(), q("model").orEmpty(), q("mode").orEmpty())
+                val res = announcer.poll(since, ip, 25_000, q("dev").orEmpty(), q("role").orEmpty(), q("model").orEmpty(), q("mode").orEmpty(), q("probe") == "1")
                 res.put("rate", getTtsRate().toDouble())
                 send(sock, 200, "application/json; charset=utf-8", res.toString().toByteArray())
             }
@@ -956,12 +957,30 @@ class KdsServer(
         }
     }
 
-    /** 메모리 LRU 캐시(최대 40건 / 8MB)에서 TTS 오디오를 찾고, 없으면 로컬 TTS 서버에 요청 */
+    /** 메모리 LRU 캐시(최대 40건 / 8MB)에서 TTS 오디오를 찾고, 없으면 로컬 TTS 서버에 요청 (동시 동일 문장 1회 합성) */
     private fun fetchOrCachedTts(voice: String, text: String): CachedAudio? {
         val key = "$voice|$text"
         synchronized(ttsCache) {
             ttsCache[key]?.let { return it }
         }
+        val mine = java.util.concurrent.CompletableFuture<CachedAudio?>()
+        val existing = ttsInFlight.putIfAbsent(key, mine)
+        if (existing != null) {
+            return runCatching { existing.get(TTS_TOTAL_BUDGET_MS + 1000L, TimeUnit.MILLISECONDS) }.getOrNull()
+        }
+        try {
+            val res = fetchOrSynthesizeTts(key, voice, text)
+            mine.complete(res)
+            return res
+        } catch (t: Throwable) {
+            mine.complete(null)
+            return null
+        } finally {
+            ttsInFlight.remove(key, mine)
+        }
+    }
+
+    private fun fetchOrSynthesizeTts(key: String, voice: String, text: String): CachedAudio? {
         val encText = URLEncoder.encode(text, "UTF-8")
         val encVoice = URLEncoder.encode(voice, "UTF-8")
         // 전체 제한 시간: 직원 폰(8.5초)보다 먼저 응답해야 폰이 기다리지 않고 내장 음성으로 넘어간다
@@ -1021,23 +1040,32 @@ class KdsServer(
     private fun sayPage(): String {
         return """<!doctype html><html lang=ko><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
 <title>직접 방송</title><style>
-body{margin:0;font-family:-apple-system,"Noto Sans KR",sans-serif;background:#0F1117;color:#E8EAF0;padding:18px}
-h1{font-size:20px;margin:0 0 4px}p{color:#888780;font-size:13px;margin:0 0 14px}
-textarea{width:100%;box-sizing:border-box;height:110px;font-size:20px;border-radius:12px;border:1px solid #262A35;background:#181B23;color:#E8EAF0;padding:12px}
-#go{width:100%;height:58px;margin-top:10px;border:none;border-radius:12px;background:#1D9E75;color:#fff;font-size:20px;font-weight:700}
-.p{display:block;width:100%;margin-top:8px;height:50px;border-radius:10px;border:1px solid #262A35;background:#181B23;color:#E8EAF0;font-size:17px;text-align:left;padding:0 14px}
-#m{margin-top:12px;color:#5DCAA5;min-height:20px}</style></head><body>
-<h1>직접 방송</h1><p>매장주방홈미니와 주방 직원 폰으로 보냅니다. 매장 와이파이에서만 됩니다.</p>
-<textarea id=t placeholder="보낼 문구"></textarea>
-<div style="margin-top:10px;font-size:17px"><label><input type=checkbox id=cm checked style="width:20px;height:20px;vertical-align:-4px"> 홈미니</label>
-&nbsp;&nbsp;<label><input type=checkbox id=cp checked style="width:20px;height:20px;vertical-align:-4px"> 직원 폰</label></div>
-<button id=go>보내기</button><div id=m></div>
+body{margin:0;font-family:-apple-system,"Noto Sans KR",sans-serif;background:#F4F6F9;color:#0F172A;padding:18px;max-width:560px;margin-left:auto;margin-right:auto}
+.card{background:#FFFFFF;border:1px solid #E2E8F0;border-radius:18px;padding:16px;box-shadow:0 2px 10px rgba(15,23,42,.04)}
+h1{font-size:21px;margin:0 0 4px}p{color:#475569;font-size:13.5px;margin:0 0 14px}
+textarea{width:100%;box-sizing:border-box;height:120px;font-size:18px;border-radius:14px;border:1px solid #CBD5E1;background:#F8FAFC;color:#0F172A;padding:12px}
+.targets{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.chk{display:inline-flex;align-items:center;gap:8px;min-height:48px;padding:0 14px;border-radius:12px;border:1px solid #E2E8F0;background:#F8FAFC;font-size:15px;font-weight:700}
+.chk input{width:20px;height:20px;accent-color:#0D9488}
+#go{width:100%;min-height:54px;margin-top:14px;border:none;border-radius:14px;background:#0D9488;color:#fff;font-size:18px;font-weight:800}
+#m{margin-top:12px;color:#0F766E;font-size:14px;font-weight:700;min-height:22px}</style></head><body>
+<div class=card><h1>직접 방송</h1><p>주방 스피커와 직원 폰으로 안내 방송을 보냅니다. 매장 와이파이에서만 됩니다.</p>
+<textarea id=t placeholder="보낼 문구를 입력해 주세요"></textarea>
+<div class=targets>
+<label class=chk><input type=checkbox id=cm checked> 주방 스피커</label>
+<label class=chk><input type=checkbox id=cp checked> 주방 폰</label>
+<label class=chk><input type=checkbox id=cs> 홀 폰</label>
+<label class=chk><input type=checkbox id=co> 사장님</label>
+</div>
+<button id=go>보내기</button><div id=m></div></div>
 <script>
 async function send(x){x=x.trim();if(!x)return;
-const to=cm.checked&&cp.checked?'both':cm.checked?'mini':cp.checked?'phones':'';if(!to){m.textContent='보낼 곳을 하나 이상 골라 주세요';return}
+const list=[];if(cm.checked&&cp.checked){list.push('both')}else{if(cm.checked)list.push('mini');if(cp.checked)list.push('phones')}
+if(cs.checked)list.push('server');if(co.checked)list.push('owner');
+if(!list.length){m.textContent='보낼 곳을 하나 이상 골라 주세요';return}
 go.disabled=true;m.textContent='보내는 중…';
-try{const r=await fetch('/api/say?text='+encodeURIComponent(x)+'&to='+to,{method:'POST'});
-if(r.ok){m.textContent='보냄: '+x;t.value=''}else{m.textContent='실패'}}catch(e){m.textContent='실패 (매장 와이파이인지 확인)'}finally{go.disabled=false}}
+try{let ok=true;for(const to of list){const r=await fetch('/api/say?text='+encodeURIComponent(x)+'&to='+to,{method:'POST'});if(!r.ok)ok=false}
+if(ok){m.textContent='보냄: '+x;t.value=''}else{m.textContent='실패'}}catch(e){m.textContent='실패 (매장 와이파이인지 확인)'}finally{go.disabled=false}}
 go.onclick=()=>send(t.value);
 </script></body></html>"""
     }

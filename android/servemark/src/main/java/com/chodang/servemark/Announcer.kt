@@ -58,8 +58,10 @@ class Announcer(context: Context) {
         /** 방송 종류: order(주문)·rice(밥국)·ready(음식 나왔습니다)·auto(포스 자동입력)·tabletfail(태블릿주문 확인오류)·cast(직원 방송·워키토키). 비어 있으면 항상 재생 */
         val kind: String = "",
         /** true 면 audioId 는 완성된 클립이 아니라 '지금 말하는 중인 실시간 방송(온에어)' 번호 */
-        val live: Boolean = false
+        val live: Boolean = false,
+        val at: Long = System.currentTimeMillis()
     )
+    private data class SavedPhoneMeta(val name: String, val role: String = "", val model: String = "", val mode: String = "", val at: Long = 0L)
     private val lock = Object()
     private var seq = 0L
     private val log = ArrayDeque<LogEntry>()
@@ -70,8 +72,9 @@ class Announcer(context: Context) {
     private val ONLINE_MS = 90_000L
 
     /** 직원 폰이 기다리는 요청: since 이후 문장을 돌려주고, 없으면 최대 waitMs 동안 기다림 */
-    fun poll(since: Long, ip: String, waitMs: Long, dev: String = "", role: String = "", model: String = "", mode: String = ""): JSONObject = synchronized(lock) {
-        touchPhone(dev, ip, role, model, mode)
+    fun poll(since: Long, ip: String, waitMs: Long, dev: String = "", role: String = "", model: String = "", mode: String = "", probe: Boolean = false): JSONObject = synchronized(lock) {
+        val isProbe = probe || (since < 0 && dev.isEmpty())
+        if (!isProbe) touchPhone(dev, ip, role, model, mode)
         // 처음 붙었거나 포스기 앱이 다시 시작돼 번호가 줄었으면 → 지금 번호만 알려 줌(지난 방송은 다시 안 읽음)
         if (since < 0 || since > seq) return JSONObject().put("seq", seq).put("items", JSONArray())
         val end = System.currentTimeMillis() + waitMs
@@ -80,9 +83,10 @@ class Announcer(context: Context) {
             if (left <= 0) break
             lock.wait(left)
         }
-        touchPhone(dev, ip, role, model, mode)
+        if (!isProbe) touchPhone(dev, ip, role, model, mode)
+        val now = System.currentTimeMillis()
         val items = JSONArray()
-        log.filter { it.seq > since }.forEach {
+        log.filter { it.seq > since && !(it.kind == "ping" && now - it.at > 10_000L) }.forEach {
             val obj = JSONObject().put("seq", it.seq).put("text", it.text).put("target", it.target)
             if (it.textWithMenu.isNotEmpty()) obj.put("textWithMenu", it.textWithMenu)
             if (it.audioId.isNotEmpty()) obj.put("audioId", it.audioId)
@@ -93,13 +97,64 @@ class Announcer(context: Context) {
         JSONObject().put("seq", seq).put("items", items)
     }
 
+    private fun parsePhoneMeta(raw: String): SavedPhoneMeta {
+        val t = raw.trim()
+        if (t.isEmpty()) return SavedPhoneMeta("")
+        if (t.startsWith("{")) {
+            val o = runCatching { JSONObject(t) }.getOrNull()
+            if (o != null) {
+                return SavedPhoneMeta(
+                    name = o.optString("name", ""),
+                    role = o.optString("role", ""),
+                    model = o.optString("model", ""),
+                    mode = o.optString("mode", ""),
+                    at = o.optLong("at", 0L)
+                )
+            }
+        }
+        return SavedPhoneMeta(t)
+    }
+
+    private fun savePhoneMeta(dev: String, meta: SavedPhoneMeta) {
+        if (meta.name.isEmpty()) {
+            namePrefs.edit().remove(dev).apply()
+            return
+        }
+        val o = JSONObject().put("name", meta.name)
+            .put("role", meta.role).put("model", meta.model).put("mode", meta.mode).put("at", meta.at)
+        namePrefs.edit().putString(dev, o.toString()).apply()
+    }
+
     private fun touchPhone(dev: String, ip: String, role: String, model: String, mode: String) {
+        if (dev.isEmpty()) {
+            if (ip.isEmpty()) return
+            // 같은 IP에 이미 실제 기기 ID(dev)가 등록돼 있으면 유령 IP 항목을 만들지 않음
+            if (seenPhones.entries.any { (k, v) -> k != ip && v.ip == ip }) return
+        } else if (ip.isNotEmpty() && ip != dev) {
+            seenPhones.remove(ip)
+        }
         val key = dev.ifEmpty { ip }
         if (key.isEmpty()) return
         val now = System.currentTimeMillis()
         val cur = seenPhones[key]
-        if (cur != null) { seenPhones.remove(key); seenPhones[key] = PhoneSeen(ip, role.ifEmpty { cur.role }, now, model.ifEmpty { cur.model }, mode.ifEmpty { cur.mode }) }
-        else seenPhones[key] = PhoneSeen(ip, role, now, model, mode)
+        val nextRole = role.ifEmpty { cur?.role ?: "" }
+        val nextModel = model.ifEmpty { cur?.model ?: "" }
+        val nextMode = mode.ifEmpty { cur?.mode ?: "" }
+        if (cur != null) {
+            seenPhones.remove(key)
+            seenPhones[key] = PhoneSeen(ip, nextRole, now, nextModel, nextMode)
+        } else {
+            seenPhones[key] = PhoneSeen(ip, nextRole, now, nextModel, nextMode)
+        }
+        if (dev.isNotEmpty()) {
+            val raw = namePrefs.getString(dev, "").orEmpty()
+            if (raw.isNotEmpty()) {
+                val meta = parsePhoneMeta(raw)
+                if (meta.name.isNotEmpty() && (meta.role != nextRole || meta.model != nextModel || meta.mode != nextMode || now - meta.at > 60_000L)) {
+                    savePhoneMeta(dev, meta.copy(role = nextRole, model = nextModel, mode = nextMode, at = now))
+                }
+            }
+        }
         while (seenPhones.size > 60) seenPhones.remove(seenPhones.keys.first())
     }
 
@@ -109,25 +164,48 @@ class Announcer(context: Context) {
         seenPhones.values.count { now - it.at < ONLINE_MS }
     }
 
-    /** 사장님 폰 화면용 목록: 온라인 먼저, 이름 없는 폰 표시 */
+    /** 사장님 폰 화면용 목록: 온라인 먼저, 저장된 오프라인 폰 포함 */
     fun phonesJson(): JSONArray = synchronized(lock) {
         val now = System.currentTimeMillis()
-        val arr = JSONArray()
-        seenPhones.entries.sortedWith(compareBy({ now - it.value.at >= ONLINE_MS }, { nameOf(it.key).isEmpty() })).forEach { (dev, v) ->
-            arr.put(JSONObject()
+        val merged = LinkedHashMap<String, JSONObject>()
+        seenPhones.forEach { (dev, v) ->
+            val nm = nameOf(dev)
+            merged[dev] = JSONObject()
                 .put("dev", dev)
-                .put("name", nameOf(dev))
+                .put("name", nm)
                 .put("role", v.role)
                 .put("model", v.model)
                 .put("mode", v.mode)
                 .put("ip", v.ip)
                 .put("online", now - v.at < ONLINE_MS)
-                .put("secAgo", (now - v.at) / 1000))
+                .put("secAgo", (now - v.at) / 1000)
+                .put("_at", v.at)
         }
+        namePrefs.all.forEach { (dev, raw) ->
+            if (dev in merged) return@forEach
+            val meta = parsePhoneMeta(raw?.toString().orEmpty())
+            if (meta.name.isEmpty()) return@forEach
+            val ago = if (meta.at > 0L) ((now - meta.at) / 1000).coerceAtLeast(0L) else 999999L
+            merged[dev] = JSONObject()
+                .put("dev", dev)
+                .put("name", meta.name)
+                .put("role", meta.role)
+                .put("model", meta.model)
+                .put("mode", meta.mode)
+                .put("ip", "")
+                .put("online", false)
+                .put("secAgo", ago)
+                .put("_at", meta.at)
+        }
+        val sorted = merged.values.sortedWith(
+            compareBy<JSONObject>({ !it.optBoolean("online") }, { it.optString("name").isEmpty() }, { -it.optLong("_at", 0L) })
+        )
+        val arr = JSONArray()
+        sorted.forEach { o -> o.remove("_at"); arr.put(o) }
         arr
     }
 
-    fun nameOf(dev: String): String = namePrefs.getString(dev, "") ?: ""
+    fun nameOf(dev: String): String = parsePhoneMeta(namePrefs.getString(dev, "") ?: "").name
 
     /** 이 폰만 소리 내기: 목록의 "찾기" 버튼. 그 폰 하나만 "이 폰입니다"라고 말한다 (다른 폰·PC 에는 안 나감) */
     fun pingPhone(dev: String) {
@@ -165,8 +243,19 @@ class Announcer(context: Context) {
     fun setPhoneName(dev: String, name: String) {
         if (dev.isEmpty()) return
         val clean = name.trim().take(20)
-        if (clean.isEmpty()) namePrefs.edit().remove(dev).apply()
-        else namePrefs.edit().putString(dev, clean).apply()
+        if (clean.isEmpty()) {
+            namePrefs.edit().remove(dev).apply()
+        } else {
+            val cur = synchronized(lock) { seenPhones[dev] }
+            val oldMeta = parsePhoneMeta(namePrefs.getString(dev, "") ?: "")
+            savePhoneMeta(dev, SavedPhoneMeta(
+                name = clean,
+                role = cur?.role?.ifEmpty { oldMeta.role } ?: oldMeta.role,
+                model = cur?.model?.ifEmpty { oldMeta.model } ?: oldMeta.model,
+                mode = cur?.mode?.ifEmpty { oldMeta.mode } ?: oldMeta.mode,
+                at = cur?.at ?: oldMeta.at
+            ))
+        }
     }
 
     /** 온라인인데 이름이 없는 폰 수 (이름 정해 줘야 할 폰) */
@@ -196,7 +285,7 @@ class Announcer(context: Context) {
         if (!toPc) {
             val label = when (effectiveTarget) {
                 "owner" -> "사장님만"
-                "server" -> "서버(홀)만"
+                "server" -> "홀만"
                 "mini" -> "PC만"
                 "phones" -> "폰만"
                 else -> "전체(PC·폰)"
@@ -227,7 +316,7 @@ class Announcer(context: Context) {
     /** 생음성 워키토키 클립 브로드캐스트 (TTS 생성 없이 WAV 직전송) */
     fun sayAudio(audioId: String, label: String, target: String, kind: String = "cast", live: Boolean = false) {
         val effectiveTarget = when (target) {
-            "server", "owner", "phones" -> target
+            "server", "owner", "phones", "all" -> target
             else -> "phones"
         }
         synchronized(lock) {
@@ -237,8 +326,9 @@ class Announcer(context: Context) {
             lock.notifyAll()
         }
         val destLabel = when (effectiveTarget) {
-            "server" -> "서버(홀)만"
+            "server" -> "홀만"
             "owner" -> "사장님만"
+            "all" -> "전체(주방·홀)"
             else -> "주방(폰·태블릿)"
         }
         Diag.add("워키토키($destLabel): $label [$audioId]")
