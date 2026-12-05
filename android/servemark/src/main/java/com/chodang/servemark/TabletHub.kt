@@ -389,6 +389,13 @@ class TabletHub(
     @Synchronized fun tableCleared(table: String) {
         if (memos.remove(table) != null) memoVersion++
     }
+    /** 테이블 이동 시 손님 요청사항 메모도 새 테이블로 옮김 */
+    @Synchronized fun moveMemo(from: String, to: String) {
+        val m = memos.remove(from) ?: return
+        memos[to] = m.copy(table = to)
+        memoVersion++
+        saveOrders()
+    }
 
     // ------------------------------------------------------------------
     // 주방 화면 · 사장님 앱

@@ -394,8 +394,10 @@ class Kitchen(context: Context) {
 
     /** 테이블 이동: 주문표를 새 테이블로 옮깁니다. */
     @Synchronized fun move(from: String, to: String) {
-        if (tickets.any { it.table == from }) ev("move")
-        tickets.filter { it.table == from }.forEach { it.table = to; it.movedFrom = from }
+        val active = tickets.filter { it.table == from && it.voided == 0L }
+        if (active.isNotEmpty()) ev("move")
+        active.forEach { it.table = to; it.movedFrom = from }
+        if (unserved.remove(from)) unserved += to
         lastItems.remove(from)?.let { lastItems[to] = it }
         start.remove(from)?.let { start[to] = it }
         save()

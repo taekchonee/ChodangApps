@@ -564,7 +564,7 @@ class ServeService : AccessibilityService() {
     }
 
     /** 방금 비워진 테이블: 결제/취소 신호(300ms)가 정리될 때까지만 1.5초 대기 후 처리합니다. */
-    private data class Gone(val items: Map<String, Int>, val at: Long)
+    private data class Gone(val items: Map<String, Int>, val amount: Long, val at: Long)
     private val gone = mutableMapOf<String, Gone>()
     private val takeoutAmounts = mutableMapOf<String, Long>()
     @Volatile private var cancelPromptAt = 0L
@@ -630,7 +630,7 @@ class ServeService : AccessibilityService() {
         visibleTables.forEach { t ->
             if (t.label.startsWith("포장") || t.occupied || t.label in gone) return@forEach
             if (kitchen.knownTable(t.label) || marks.orderSince(t.label) != 0L) {
-                gone[t.label] = Gone(kitchen.itemsOf(t.label), now)
+                gone[t.label] = Gone(kitchen.itemsOf(t.label), marks.lastAmount(t.label), now)
                 addedGone = true
             }
         }
@@ -659,11 +659,26 @@ class ServeService : AccessibilityService() {
             soup.observe(t.label, items, served = marks.has(t.label))
             val seen = marks.orderSince(t.label)
             if (seen == 0L || !kitchen.knownTable(t.label)) {
-                if (seen == 0L) {
-                    marks.startOrder(t.label, now, amount)
-                    Diag.add("${t.label} 새 주문 → 서빙 순서에 추가")
+                val movedFrom = if (!isCancel(now) && items.isNotEmpty() && amount > 0L) {
+                    gone.entries.firstOrNull { (from, g) ->
+                        from != t.label && !from.startsWith("포장") &&
+                            now - g.at <= 3_000L && g.amount == amount && g.items.isNotEmpty() && g.items == items
+                    }?.key
+                } else null
+                if (movedFrom != null) {
+                    gone.remove(movedFrom)
+                    marks.move(movedFrom, t.label)
+                    kitchen.move(movedFrom, t.label)
+                    soup.move(movedFrom, t.label)
+                    tablet?.moveMemo(movedFrom, t.label)
+                    Diag.add("$movedFrom → ${t.label} 테이블 이동 감지 (서빙·주방·잔량 유지)")
+                } else {
+                    if (seen == 0L) {
+                        marks.startOrder(t.label, now, amount)
+                        Diag.add("${t.label} 새 주문 → 서빙 순서에 추가")
+                    }
+                    kitchen.newOrder(t.label, items, now)
                 }
-                kitchen.newOrder(t.label, items, now)
             } else if (kitchen.update(t.label, items, now) || amount > marks.lastAmount(t.label)) {
                 marks.setAmount(t.label, amount)
                 // 서빙 끝난 테이블의 추가 주문(소주·공기밥 등 포함)은 홀 순서를 건드리지 않음 — 서빙완료 그대로.
