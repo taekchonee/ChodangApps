@@ -89,7 +89,7 @@ object VoiceOrderParser {
         data class Order(val order: ParsedOrder) : VoiceCommand()
         data class Cook(val cook: ParsedCook) : VoiceCommand()
         data class Checkout(val checkout: ParsedCheckout) : VoiceCommand()
-        data class Error(val message: String) : VoiceCommand()
+        data class Error(val message: String, val fatal: Boolean = false) : VoiceCommand()
     }
 
     private data class MenuAlias(val canonical: String, val shortLabel: String, val aliases: List<String>)
@@ -165,7 +165,7 @@ object VoiceOrderParser {
         ),
         MenuAlias(
             "세트할인", "세트할인",
-            listOf("세트할인", "셋트할인", "세투할인", "세트하인", "셋할", "세할", "세트", "셋트", "할인")
+            listOf("세트할인", "셋트할인", "세투할인", "세트하인", "셋할", "세할", "할인")
         ),
         MenuAlias(
             "전복미역국", "전미",
@@ -197,6 +197,8 @@ object VoiceOrderParser {
         ),
         MenuAlias("소주", "소주", listOf("소주", "참이슬", "처음처럼", "진로", "새로", "이슬")),
         MenuAlias("맥주", "맥주", listOf("맥주", "카스", "테라", "켈리")),
+        MenuAlias("모주(잔)", "모주 잔", listOf("모주(잔)", "모주잔")),
+        MenuAlias("모주(병)", "모주 병", listOf("모주(병)", "모주병")),
         MenuAlias("모주", "모주", listOf("모주")),
         MenuAlias("콜라", "콜라", listOf("코카콜라", "제로콜라", "콜라")),
         MenuAlias("사이다", "사이다", listOf("칠성사이다", "사이다")),
@@ -307,9 +309,9 @@ object VoiceOrderParser {
         "이랑", "하고", "랑", "만", "도", "은", "는", "이", "가", "을", "를", "와", "과"
     ).sortedByDescending { it.length }
 
-    // 1번세트 / 2번셋트 / 이번셋트 등을 테이블 번호로 오인하지 않도록 negative lookahead 적용
+    // 1번세트 / 2번셋트 / 이번셋트 등을 테이블 번호로 오인하지 않도록 경계와 negative lookahead 적용
     private val TAKEOUT_REGEX = Regex(
-        "(?:포장|테이크아웃)(?:\\s*(\\d{1,2})\\s*(?:번|테이블)?(?!\\s*(?:세트|셋트|세투)))?(?:에서|에는|엔|에|으로|로|요)?"
+        "(?:^|\\s)(?:포장|테이크아웃)(?:\\s*(\\d{1,2})(?:\\s*(?:번(?:\\s*테이블)?|테이블)|(?!\\s*(?:개|인분|그릇|병|잔|공기|접시|캔|판|세트|셋트|세투))(?=(?:에서|에는|엔|에|으로|로|이요|요)?(?:\\s|$)))(?!\\s*(?:세트|셋트|세투)))?(?:에서|에는|엔|에|으로|로|이요|요)?(?=\\s|$)"
     )
     private val DIGIT_TABLE_REGEX = Regex(
         "(?:테이블\\s*)?(\\d{1,2})\\s*(?:번\\s*(?:테이블)?|테이블)(?!\\s*(?:세트|셋트|세투))(?:에서|에는|엔|에|으로|로|요|도|은|는)?"
@@ -324,10 +326,16 @@ object VoiceOrderParser {
     private val COOK_KEYWORDS = listOf("나갔", "나왔", "완료", "다됐", "다 됐", "끝났", "끝", "출고", "나감", "나옴", "서빙")
     private val EXCLUDE_KEYWORDS = listOf("빼고", "제외", "말고", "남기고", "안나갔", "안 나갔", "안나왔", "안 나왔", "만남", "만 남")
 
+    private val FORBIDDEN_CANCEL_WORDS = listOf("취소", "반품", "환불")
+
     /** 역할에 맞는 자연어 명령 해석 (서버=주문, 직원=조리완료, 사장님=문구로 자동 판별) */
     fun parseForRole(role: String, rawInput: String): VoiceCommand {
         val cleaned = rawInput.trim()
         if (cleaned.isEmpty()) return VoiceCommand.Error("음성이 인식되지 않았습니다.")
+        val compactCheck = fixSounds(cleaned).replace(" ", "")
+        if (FORBIDDEN_CANCEL_WORDS.any { compactCheck.contains(it) }) {
+            return VoiceCommand.Error("음성으로는 취소나 환불을 처리할 수 없습니다. 포스기에서 직접 눌러 주세요.", fatal = true)
+        }
         // 서버(홀)·사장님: "3번 테이블 계산이요" / "3번 계산" → 계산 명령 (메뉴 주문보다 먼저 판별)
         if ((role == Prefs.ROLE_SERVER || role != Prefs.ROLE_STAFF) && isCheckoutPhrase(cleaned)) {
             return parseCheckout(cleaned)
@@ -335,7 +343,7 @@ object VoiceOrderParser {
         return when (role) {
             Prefs.ROLE_SERVER -> when (val r = parse(cleaned)) {
                 is ParseResult.Ok -> VoiceCommand.Order(r.order)
-                is ParseResult.Error -> VoiceCommand.Error(r.message)
+                is ParseResult.Error -> VoiceCommand.Error(r.message, fatal = r.message.contains("모주는") || r.message.contains("테이블 번호가 여러 개") || r.message.contains("취소"))
             }
             Prefs.ROLE_STAFF -> parseKitchenCook(cleaned)
             else -> {
@@ -345,14 +353,14 @@ object VoiceOrderParser {
                 if (looksLikeCook) parseKitchenCook(cleaned)
                 else when (val r = parse(cleaned)) {
                     is ParseResult.Ok -> VoiceCommand.Order(r.order)
-                    is ParseResult.Error -> VoiceCommand.Error(r.message)
+                    is ParseResult.Error -> VoiceCommand.Error(r.message, fatal = r.message.contains("모주는") || r.message.contains("테이블 번호가 여러 개") || r.message.contains("취소"))
                 }
             }
         }
     }
 
     /** 메뉴 정식 이름 목록 (AI 해석 요청·검증용) */
-    fun menuNames(): List<String> = MENU_CATALOG.map { it.canonical }
+    fun menuNames(): List<String> = MENU_CATALOG.map { it.canonical }.filter { it != "모주" }
 
     /** 음성인식 엔진에 미리 알려 주는 말 (메뉴 이름·줄임말·테이블 번호 명령). 안드로이드 13 이상에서 인식률을 높임 */
     fun biasPhrases(): List<String> {
@@ -412,24 +420,37 @@ object VoiceOrderParser {
 
     fun parseCheckout(rawInput: String): VoiceCommand {
         val cleaned = normalizeText(rawInput)
-        val (table, _) = extractTable(cleaned)
-            ?: return VoiceCommand.Error("계산할 테이블 번호를 못 들었습니다. 예: 3번 계산.")
-        return VoiceCommand.Checkout(ParsedCheckout(table = table, raw = rawInput.trim()))
+        val compactCheck = cleaned.replace(" ", "")
+        if (FORBIDDEN_CANCEL_WORDS.any { compactCheck.contains(it) }) {
+            return VoiceCommand.Error("음성으로는 취소나 환불을 처리할 수 없습니다. 포스기에서 직접 눌러 주세요.", fatal = true)
+        }
+        return when (val tbl = extractTableSafe(cleaned)) {
+            is TableExtract.Multiple -> VoiceCommand.Error("테이블 번호가 여러 개 들렸습니다. 한 번에 한 테이블씩 말씀해 주세요.", fatal = true)
+            is TableExtract.None -> VoiceCommand.Error("계산할 테이블 번호를 못 들었습니다. 예: 3번 계산.")
+            is TableExtract.One -> VoiceCommand.Checkout(ParsedCheckout(table = tbl.table, raw = rawInput.trim()))
+        }
     }
 
     /** 주방 조리완료 명령 파싱 ("3번 테이블 다 나갔어" / "3번 테이블 손두부김치만 빼고 다 나갔어" / "3번 제육만 나갔어") */
     fun parseKitchenCook(rawInput: String): VoiceCommand {
         val cleaned = normalizeText(rawInput)
         if (cleaned.isEmpty()) return VoiceCommand.Error("음성이 인식되지 않았습니다.")
+        val compactCheck = cleaned.replace(" ", "")
+        if (FORBIDDEN_CANCEL_WORDS.any { compactCheck.contains(it) }) {
+            return VoiceCommand.Error("음성으로는 취소나 환불을 처리할 수 없습니다. 포스기에서 직접 눌러 주세요.", fatal = true)
+        }
 
-        val (table, rest) = extractTable(cleaned)
-            ?: return VoiceCommand.Error("테이블 번호를 못 들었습니다. 몇 번 테이블인지 먼저 말씀해 주세요.")
+        val (table, rest) = when (val tbl = extractTableSafe(cleaned)) {
+            is TableExtract.Multiple -> return VoiceCommand.Error("테이블 번호가 여러 개 들렸습니다. 한 번에 한 테이블씩 말씀해 주세요.", fatal = true)
+            is TableExtract.None -> return VoiceCommand.Error("테이블 번호를 못 들었습니다. 몇 번 테이블인지 먼저 말씀해 주세요.")
+            is TableExtract.One -> tbl.table to tbl.remain
+        }
 
         val compact = rest.replace(" ", "")
         val hasExclude = EXCLUDE_KEYWORDS.any { compact.contains(it.replace(" ", "")) }
         val hasCookWord = COOK_KEYWORDS.any { compact.contains(it.replace(" ", "")) }
-        val mentionedMenus = extractItems(rest)
-            .map { it.name }
+        val mentionedMenus = extractItems(rest, allowAmbiguousMoju = true)
+            .map { if (it.name == "모주") "모주(잔)" else it.name }
             .filter { it != "세트할인" }
             .distinct()
 
@@ -443,7 +464,7 @@ object VoiceOrderParser {
             mentionedMenus.isNotEmpty() && hasCookWord -> {
                 VoiceCommand.Cook(ParsedCook(table = table, mode = "only", menus = mentionedMenus, raw = rawInput.trim()))
             }
-            hasCookWord || compact.isEmpty() -> {
+            hasCookWord -> {
                 VoiceCommand.Cook(ParsedCook(table = table, mode = "all", menus = emptyList(), raw = rawInput.trim()))
             }
             else -> {
@@ -455,12 +476,26 @@ object VoiceOrderParser {
     fun parse(rawInput: String): ParseResult {
         val cleaned = normalizeText(rawInput)
         if (cleaned.isEmpty()) return ParseResult.Error("음성이 인식되지 않았습니다.")
+        val compactCheck = cleaned.replace(" ", "")
+        if (FORBIDDEN_CANCEL_WORDS.any { compactCheck.contains(it) }) {
+            return ParseResult.Error("음성으로는 취소나 환불을 처리할 수 없습니다. 포스기에서 직접 눌러 주세요.")
+        }
 
-        val (table, rest) = extractTable(cleaned)
-            ?: return ParseResult.Error("테이블 번호를 못 들었습니다. 몇 번 테이블인지 먼저 말씀해 주세요.")
+        val (table, rest) = when (val tbl = extractTableSafe(cleaned)) {
+            is TableExtract.Multiple -> return ParseResult.Error("테이블 번호가 여러 개 들렸습니다. 한 번에 한 테이블씩 말씀해 주세요.")
+            is TableExtract.None -> return ParseResult.Error("테이블 번호를 못 들었습니다. 몇 번 테이블인지 먼저 말씀해 주세요.")
+            is TableExtract.One -> tbl.table to tbl.remain
+        }
 
-        val items = extractItems(rest)
+        val scan = extractItemsInternal(rest, allowAmbiguousMoju = false)
+        if (scan.ambiguousMoju) {
+            return ParseResult.Error("모주는 잔인지 병인지 말씀해 주세요.")
+        }
+        val items = scan.items
         if (items.isEmpty()) {
+            if (Regex("(세트|셋트|세투)").containsMatchIn(rest)) {
+                return ParseResult.Error("1번 세트인지 2번 세트인지 정확히 말씀해 주세요.")
+            }
             return ParseResult.Error("메뉴를 인식하지 못했습니다. 메뉴 이름과 수량을 다시 말씀해 주세요.")
         }
         return ParseResult.Ok(ParsedOrder(table = table, items = items, raw = rawInput.trim()))
@@ -475,8 +510,8 @@ object VoiceOrderParser {
      */
     private val SOUND_FIXES: List<Pair<Regex, String>> = listOf(
         // 명령어
-        Regex("결재|결체|결제을") to "결제",
-        Regex("게산|계샨|개산|계싼") to "계산",
+        Regex("결재|결체|결제을|결째|결세") to "결제",
+        Regex("게산|계샨|개산|계싼|계선|게선|계삼|계상") to "계산",
         // 테이블
         Regex("테이불|테이플|태이블|테이블르|테이블이|떼이블") to "테이블",
         // 번호: '번'이 '본·분·뻔'으로, '삼'이 '산·샴'으로 들리는 경우
@@ -491,41 +526,67 @@ object VoiceOrderParser {
         return t
     }
 
-    private fun extractTable(text: String): Pair<String, String>? {
-        TAKEOUT_REGEX.find(text)?.let { m ->
+    private sealed class TableExtract {
+        data class One(val table: String, val remain: String) : TableExtract()
+        object Multiple : TableExtract()
+        object None : TableExtract()
+    }
+
+    private fun extractTableSafe(text: String): TableExtract {
+        val foundTables = LinkedHashSet<String>()
+        var firstTable: String? = null
+        var firstRemain = text
+        var cursorText = text
+
+        fun scanRegex(re: Regex, mapper: (MatchResult) -> String?) {
+            while (true) {
+                val m = re.find(cursorText) ?: break
+                val id = mapper(m)
+                val replaced = cursorText.replaceRange(m.range, " ".repeat(m.range.last - m.range.first + 1))
+                if (id != null) {
+                    foundTables.add(id)
+                    if (firstTable == null) {
+                        firstTable = id
+                        firstRemain = text.removeRange(m.range).trim().replace(Regex("\\s+"), " ")
+                    }
+                }
+                cursorText = replaced
+            }
+        }
+
+        scanRegex(TAKEOUT_REGEX) { m ->
             val num = m.groupValues[1].ifEmpty { "0" }
-            val remain = text.removeRange(m.range).trim().replace(Regex("\\s+"), " ")
-            return "포장$num" to remain
+            "포장$num"
         }
-        DIGIT_TABLE_REGEX.find(text)?.let { m ->
+        scanRegex(DIGIT_TABLE_REGEX) { m ->
             val num = m.groupValues[1].toIntOrNull()
-            if (num != null && num in 1..99) {
-                val remain = text.removeRange(m.range).trim().replace(Regex("\\s+"), " ")
-                return num.toString() to remain
-            }
+            if (num != null && num in 1..99) num.toString() else null
         }
-        TABLE_PREFIX_DIGIT_REGEX.find(text)?.let { m ->
+        scanRegex(TABLE_PREFIX_DIGIT_REGEX) { m ->
             val num = m.groupValues[1].toIntOrNull()
-            if (num != null && num in 1..99) {
-                val remain = text.removeRange(m.range).trim().replace(Regex("\\s+"), " ")
-                return num.toString() to remain
-            }
+            if (num != null && num in 1..99) num.toString() else null
         }
-        KOREAN_TABLE_REGEX.find(text)?.let { m ->
+        scanRegex(KOREAN_TABLE_REGEX) { m ->
             val num = KOREAN_TABLE_NUMS[m.groupValues[1]]
-            if (num != null && num in 1..99) {
-                val remain = text.removeRange(m.range).trim().replace(Regex("\\s+"), " ")
-                return num.toString() to remain
-            }
+            if (num != null && num in 1..99) num.toString() else null
         }
+
+        if (foundTables.size >= 2) return TableExtract.Multiple
+        if (firstTable != null) return TableExtract.One(firstTable!!, firstRemain)
+
         Regex("^(\\d{1,2})\\s+(.+)$").find(text)?.let { m ->
             val num = m.groupValues[1].toIntOrNull()
             val after = m.groupValues[2].trim()
             if (num != null && num in 1..99 && !after.startsWith("세트") && !after.startsWith("셋트") && !after.startsWith("세투")) {
-                return num.toString() to after
+                return TableExtract.One(num.toString(), after)
             }
         }
-        return null
+        return TableExtract.None
+    }
+
+    private fun extractTable(text: String): Pair<String, String>? = when (val r = extractTableSafe(text)) {
+        is TableExtract.One -> r.table to r.remain
+        else -> null
     }
 
     /**
@@ -535,11 +596,17 @@ object VoiceOrderParser {
      * 3) 단어 경계 또는 직전 메뉴 수량 종료 직후에만 1글자 초축약어('초','짬','제','한','전','황','열','밥','면') 안전 매칭
      * 4) 매칭 직후 수량·단위·추가/더 표현을 즉시 소비해 다음 메뉴와 충돌 방지
      */
-    private fun extractItems(text: String): List<OrderItem> {
+    private data class ItemScanResult(val items: List<OrderItem>, val ambiguousMoju: Boolean)
+
+    private fun extractItems(text: String, allowAmbiguousMoju: Boolean = false): List<OrderItem> =
+        extractItemsInternal(text, allowAmbiguousMoju).items
+
+    private fun extractItemsInternal(text: String, allowAmbiguousMoju: Boolean): ItemScanResult {
         val cleaned = normalizeText(text)
-        if (cleaned.isEmpty()) return emptyList()
+        if (cleaned.isEmpty()) return ItemScanResult(emptyList(), false)
 
         val counts = LinkedHashMap<String, Int>()
+        var ambiguousMoju = false
         var i = 0
         var afterItemBoundary = true
 
@@ -552,22 +619,44 @@ object VoiceOrderParser {
             val bundle = matchBundleAlias(cleaned, i)
             if (bundle != null) {
                 val (bundleItems, endIdx) = bundle
-                val (qty, nextIdx) = parseQtyAndModifiers(cleaned, endIdx, allowSetUnit = true)
-                val mult = qty.coerceIn(1, 20)
+                val qtyRes = parseQtyAndModifiers(cleaned, endIdx, allowSetUnit = true, allowGonggiUnit = false)
+                val mult = qtyRes.qty.coerceIn(1, 20)
                 bundleItems.forEach { bi ->
                     counts[bi.name] = (counts[bi.name] ?: 0) + (bi.qty * mult)
                 }
-                i = nextIdx
+                i = qtyRes.nextIdx
                 afterItemBoundary = true
                 continue
             }
 
             val multi = matchMultiAlias(cleaned, i)
             if (multi != null) {
-                val (canonical, endIdx) = multi
-                val (qty, nextIdx) = parseQtyAndModifiers(cleaned, endIdx)
-                counts[canonical] = (counts[canonical] ?: 0) + qty.coerceIn(1, 20)
-                i = nextIdx
+                val (canonicalRaw, endIdx) = multi
+                if (canonicalRaw == "모주") {
+                    var unitHint: String? = null
+                    var scanStart = skipSpaces(cleaned, endIdx)
+                    if (scanStart < cleaned.length && (cleaned[scanStart] == '잔' || cleaned[scanStart] == '병')) {
+                        unitHint = cleaned[scanStart].toString()
+                        scanStart = skipSpaces(cleaned, scanStart + 1)
+                    }
+                    val qtyRes = parseQtyAndModifiers(cleaned, scanStart, allowSetUnit = false, allowGonggiUnit = false)
+                    val unit = unitHint ?: qtyRes.unit.takeIf { it == "잔" || it == "병" }
+                    val resolved = when (unit) {
+                        "잔" -> "모주(잔)"
+                        "병" -> "모주(병)"
+                        else -> {
+                            if (!allowAmbiguousMoju) ambiguousMoju = true
+                            "모주"
+                        }
+                    }
+                    counts[resolved] = (counts[resolved] ?: 0) + qtyRes.qty.coerceIn(1, 20)
+                    i = qtyRes.nextIdx
+                    afterItemBoundary = true
+                    continue
+                }
+                val qtyRes = parseQtyAndModifiers(cleaned, endIdx, allowSetUnit = false, allowGonggiUnit = (canonicalRaw == "공기밥"))
+                counts[canonicalRaw] = (counts[canonicalRaw] ?: 0) + qtyRes.qty.coerceIn(1, 20)
+                i = qtyRes.nextIdx
                 afterItemBoundary = true
                 continue
             }
@@ -576,9 +665,9 @@ object VoiceOrderParser {
             if (atWordBoundary) {
                 val singleCanonical = matchSingleCharAlias(cleaned, i)
                 if (singleCanonical != null) {
-                    val (qty, nextIdx) = parseQtyAndModifiers(cleaned, i + 1)
-                    counts[singleCanonical] = (counts[singleCanonical] ?: 0) + qty.coerceIn(1, 20)
-                    i = nextIdx
+                    val qtyRes = parseQtyAndModifiers(cleaned, i + 1, allowSetUnit = false, allowGonggiUnit = (singleCanonical == "공기밥"))
+                    counts[singleCanonical] = (counts[singleCanonical] ?: 0) + qtyRes.qty.coerceIn(1, 20)
+                    i = qtyRes.nextIdx
                     afterItemBoundary = true
                     continue
                 }
@@ -593,7 +682,7 @@ object VoiceOrderParser {
             compareBy<Map.Entry<String, Int>> { it.key == "세트할인" }
                 .thenBy { CATALOG_ORDER[it.key] ?: Int.MAX_VALUE }
         )
-        return ordered.map { OrderItem(it.key, it.value) }
+        return ItemScanResult(ordered.map { OrderItem(it.key, it.value) }, ambiguousMoju)
     }
 
     private fun matchBundleAlias(text: String, start: Int): Pair<List<OrderItem>, Int>? {
@@ -649,10 +738,12 @@ object VoiceOrderParser {
             if (!startsWithQtyOrFollower(text, nextPos)) return null
         }
 
-        // '한'/'열'은 수사(1, 10)와 겹치므로 뒤에 단위('한 개', '열 그릇')가 바로 오면 메뉴가 아닌 것으로 제외
+        // '한'/'열'은 수사(1, 10)와 겹치므로 뒤에 단위·세트 또는('한'의 경우) 수량이 오면 메뉴가 아닌 것으로 제외
         if (ch in NUM_OVERLAP_SINGLE_CHARS) {
-            if (afterSpaces < text.length && startsWithAny(text, afterSpaces, UNITS) > 0) return null
+            if (afterSpaces < text.length && startsWithAny(text, afterSpaces, BUNDLE_UNITS) > 0) return null
+            if (afterSpaces < text.length && text.startsWith("세투", afterSpaces)) return null
             if (afterSpaces < text.length && text[afterSpaces] in listOf('번', '명', '분')) return null
+            if (ch == '한' && startsWithNumber(text, afterSpaces)) return null
             val okAfter = afterSpaces >= text.length ||
                 startsWithNumber(text, afterSpaces) ||
                 hasNextAlias(text, afterSpaces) ||
@@ -684,13 +775,20 @@ object VoiceOrderParser {
         return false
     }
 
-    private fun parseQtyAndModifiers(text: String, start: Int, allowSetUnit: Boolean = false): Pair<Int, Int> {
+    private data class QtyParseResult(val qty: Int, val nextIdx: Int, val unit: String = "")
+
+    private fun parseQtyAndModifiers(
+        text: String,
+        start: Int,
+        allowSetUnit: Boolean = false,
+        allowGonggiUnit: Boolean = false
+    ): QtyParseResult {
         var pos = skipSpaces(text, start)
 
         // 메뉴와 수량 사이 조사/전치 표현 (예: "초당을 두개", "초당 추가 두개", "초당 더 하나")
         while (pos < text.length) {
             // 바로 다음이 세트 또는 2글자 이상 메뉴 별칭이면 수량 생략(1개)하고 즉시 종료
-            if (hasNextAlias(text, pos)) return 1 to pos
+            if (hasNextAlias(text, pos)) return QtyParseResult(1, pos)
             val preLen = matchPreQtyToken(text, pos)
             if (preLen > 0) {
                 pos = skipSpaces(text, pos + preLen)
@@ -701,7 +799,7 @@ object VoiceOrderParser {
 
         // 다음이 세트/메뉴 별칭이면 수량 파싱 중단 (예: "1번세트 2번세트", "초당 한미 하나")
         if (pos >= text.length || hasNextAlias(text, pos)) {
-            return 1 to pos
+            return QtyParseResult(1, pos)
         }
 
         var qty = 1
@@ -735,12 +833,15 @@ object VoiceOrderParser {
             }
         }
 
-        // 3) 단위 소비 (개, 그릇, 인분, 병, 잔, 공기 등; 묶음 세트 뒤에는 "2세트/두 세트"의 "세트/셋트"도 단위로 소비)
+        // 3) 단위 소비 (단, "공기"는 공기밥 메뉴일 때만 단위로 소비해 "제육 하나 공기 두개" 누락 방지)
+        var matchedUnit = ""
         pos = skipSpaces(text, pos)
         if (matchedQty && pos < text.length) {
-            val units = if (allowSetUnit) BUNDLE_UNITS else UNITS
+            val baseUnits = if (allowSetUnit) BUNDLE_UNITS else UNITS
+            val units = if (allowGonggiUnit) baseUnits else baseUnits.filter { it != "공기" }
             val unitLen = startsWithAny(text, pos, units)
             if (unitLen > 0) {
+                matchedUnit = text.substring(pos, pos + unitLen)
                 pos = skipSpaces(text, pos + unitLen)
             }
         }
@@ -756,7 +857,7 @@ object VoiceOrderParser {
             }
         }
 
-        return qty to pos
+        return QtyParseResult(qty, pos, matchedUnit)
     }
 
     private fun matchPreQtyToken(text: String, pos: Int): Int {
