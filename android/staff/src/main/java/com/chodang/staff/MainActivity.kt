@@ -824,13 +824,13 @@ class MainActivity : Activity() {
             voiceDetailWrap.visibility = if (prefs.isVoiceCmdActive) View.VISIBLE else View.GONE
             if (isServer) {
                 voiceTitle.text = "이어폰 음성 주문 · 주방 워키토키"
-                voiceHint.text = "• 1번 클릭(재생/일시정지): 음성 주문 → 복창 후 5초 자동 발송\n• 길게 누르기(다음 곡): 주방 생음성 워키토키 (말 끝나면 1.2초 후 자동 전달)\n• 취소: 진행 중 아무 버튼 1회 다시 누르기"
+                voiceHint.text = "• 1번 클릭(재생/일시정지): 음성 주문 → 복창 후 5초 자동 발송\n• 길게 누르기(다음 곡): 주방 생음성 워키토키 (말하는 즉시 실시간 온에어 · 최대 15초 · 말 끝나면 자동 종료)\n• 취소: 진행 중 아무 버튼 1회 다시 누르기"
             } else if (r == Prefs.ROLE_OWNER) {
                 voiceTitle.text = "이어폰 음성 명령 · 워키토키"
-                voiceHint.text = "• 1번 클릭(재생/일시정지): 조리완료·주문 자동 판별 → 복창 후 5초 자동 발송\n• 길게 누르기(다음 곡): 주방 생음성 워키토키 (말 끝나면 1.2초 후 자동 전달)\n• 취소: 진행 중 아무 버튼 1회 다시 누르기"
+                voiceHint.text = "• 1번 클릭(재생/일시정지): 조리완료·주문 자동 판별 → 복창 후 5초 자동 발송\n• 길게 누르기(다음 곡): 주방 생음성 워키토키 (말하는 즉시 실시간 온에어 · 최대 15초 · 말 끝나면 자동 종료)\n• 취소: 진행 중 아무 버튼 1회 다시 누르기"
             } else {
                 voiceTitle.text = "주방 이어폰 조리완료 · 홀 워키토키"
-                voiceHint.text = "• 1번 클릭(재생/일시정지): 음성 조리완료 → 복창 후 5초 자동 완료\n• 길게 누르기(다음 곡): 홀 생음성 워키토키 (말 끝나면 1.2초 후 자동 전달)\n• 취소: 진행 중 아무 버튼 1회 다시 누르기"
+                voiceHint.text = "• 1번 클릭(재생/일시정지): 음성 조리완료 → 복창 후 5초 자동 완료\n• 길게 누르기(다음 곡): 홀 생음성 워키토키 (말하는 즉시 실시간 온에어 · 최대 15초 · 말 끝나면 자동 종료)\n• 취소: 진행 중 아무 버튼 1회 다시 누르기"
             }
         }
         voiceToggleSwitch.setOnCheckedChangeListener { _, checked ->

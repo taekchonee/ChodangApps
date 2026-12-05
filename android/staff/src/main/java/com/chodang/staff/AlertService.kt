@@ -193,8 +193,16 @@ class AlertService : Service() {
         val chime: Boolean = true,
         val onDone: (() -> Unit)? = null,
         val audioClipId: String? = null,
-        val local: Boolean = false   // true 면 PC 음성 대신 폰 내장 음성으로 즉시 읽음 (음성명령 복창용)
-    )
+        val local: Boolean = false,  // true 면 PC 음성 대신 폰 내장 음성으로 즉시 읽음 (음성명령 복창용)
+        val liveId: String? = null   // 워키토키 실시간(온에어) 방송 번호
+    ) {
+        val isWalkie: Boolean get() = audioClipId != null || liveId != null
+    }
+    private class LiveSession(val uid: String) {
+        @Volatile var cancelled = false
+        @Volatile var track: AudioTrack? = null
+    }
+    @Volatile private var liveSession: LiveSession? = null
     private val main = Handler(Looper.getMainLooper())
     private val speakQueue = ArrayDeque<SpeakItem>()
     private var speaking = false
@@ -250,12 +258,18 @@ class AlertService : Service() {
      * - 대기열에서는 TTS 앞(다른 워키토키 뒤)에 들어간다.
      * - TTS 를 읽는 도중이면 그 TTS 를 멈추고 대기열 맨 앞에 되돌려 놓아, 워키토키가 끝난 뒤 처음부터 다시 방송한다.
      */
-    fun playWalkieAudio(audioId: String, label: String) {
+    fun playWalkieAudio(audioId: String, label: String) =
+        enqueueWalkie(SpeakItem(label, chime = true, onDone = null, audioClipId = audioId))
+
+    /** 워키토키 실시간(온에어) 방송 재생: 말하는 소리 조각을 포스기에서 계속 받아 바로 재생 */
+    fun playWalkieLive(liveId: String, label: String) =
+        enqueueWalkie(SpeakItem(label, chime = false, onDone = null, liveId = liveId))
+
+    private fun enqueueWalkie(walkie: SpeakItem) {
         main.post {
-            val walkie = SpeakItem(label, chime = true, onDone = null, audioClipId = audioId)
-            val lead = speakQueue.indexOfFirst { it.audioClipId == null }.let { if (it < 0) speakQueue.size else it }
+            val lead = speakQueue.indexOfFirst { !it.isWalkie }.let { if (it < 0) speakQueue.size else it }
             val cur = currentItem
-            if (speaking && cur != null && cur.audioClipId == null) {
+            if (speaking && cur != null && !cur.isWalkie) {
                 main.removeCallbacks(speakWatchdog)
                 currentUtteranceId = null
                 currentOnDone = null
@@ -306,6 +320,14 @@ class AlertService : Service() {
         main.postDelayed(speakWatchdog, 25_000L)
 
         val base = baseUrl(prefs)
+        val liveId = item.liveId
+        if (!liveId.isNullOrEmpty()) {
+            if (base.isEmpty()) { afterSpeak(); return }
+            main.removeCallbacks(speakWatchdog)
+            main.postDelayed(speakWatchdog, 40_000L)
+            startLivePlayback(base, liveId, uid)
+            return
+        }
         val clipId = item.audioClipId
         if (!clipId.isNullOrEmpty() && base.isNotEmpty()) {
             thread(name = "walkie-fetch", isDaemon = true) {
@@ -546,7 +568,111 @@ class AlertService : Service() {
         return digest.joinToString("") { "%02x".format(it) }
     }
 
+    /** 온에어 방송 재생: 조각을 계속 받아(long-poll) AudioTrack 스트림으로 바로 재생. 끝 표시가 오고 다 재생되면 다음 방송으로 */
+    private fun startLivePlayback(base: String, liveId: String, uid: String) {
+        requestSpeechFocus()
+        val ses = LiveSession(uid)
+        liveSession = ses
+        thread(name = "walkie-live-play", isDaemon = true) {
+            var track: AudioTrack? = null
+            try {
+                val rate = 16_000
+                val minBuf = AudioTrack.getMinBufferSize(rate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
+                track = AudioTrack.Builder()
+                    .setAudioAttributes(navAttrs)
+                    .setAudioFormat(
+                        AudioFormat.Builder()
+                            .setSampleRate(rate)
+                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                            .build()
+                    )
+                    .setTransferMode(AudioTrack.MODE_STREAM)
+                    .setBufferSizeInBytes(maxOf(minBuf, 16_000))
+                    .build()
+                ses.track = track
+                var from = 0
+                var started = false
+                var written = 0L
+                val pre = java.io.ByteArrayOutputStream()
+                var lastDataAt = System.currentTimeMillis()
+                var ended = false
+                while (!ses.cancelled && !ended) {
+                    val r = pullLive(base, liveId, from)
+                    val now = System.currentTimeMillis()
+                    if (r == null) {
+                        if (now - lastDataAt > 4_000L) break
+                        Thread.sleep(150)
+                        continue
+                    }
+                    from = r.next
+                    if (r.data.isNotEmpty()) {
+                        lastDataAt = now
+                        if (!started) {
+                            pre.write(r.data)
+                            if (pre.size() >= 6_400 || r.ended) {
+                                track.play(); started = true
+                                val b = pre.toByteArray()
+                                track.write(b, 0, b.size); written += b.size
+                            }
+                        } else {
+                            track.write(r.data, 0, r.data.size); written += r.data.size
+                        }
+                    } else if (now - lastDataAt > 6_000L) {
+                        break   // 말하던 쪽 연결이 끊김
+                    }
+                    if (r.ended) ended = true
+                }
+                if (!ses.cancelled && !started && pre.size() > 0) {
+                    track.play(); started = true
+                    val b = pre.toByteArray()
+                    track.write(b, 0, b.size); written += b.size
+                }
+                if (!ses.cancelled && started) {
+                    val frames = written / 2
+                    val limit = System.currentTimeMillis() + 4_000L
+                    while (!ses.cancelled && track.playbackHeadPosition < frames && System.currentTimeMillis() < limit) Thread.sleep(40)
+                }
+            } catch (e: Exception) {
+                if (!ses.cancelled) sendLog("워키토키 온에어 재생 오류: ${e.message}")
+            } finally {
+                runCatching { track?.stop() }
+                runCatching { track?.release() }
+            }
+            main.post {
+                if (!ses.cancelled && running && currentUtteranceId == uid) afterSpeak()
+            }
+        }
+    }
+
+    private class LivePull(val next: Int, val ended: Boolean, val data: ByteArray)
+
+    private fun pullLive(base: String, liveId: String, from: Int): LivePull? = runCatching {
+        val conn = (URL("$base/api/walkie/live/pull?id=${URLEncoder.encode(liveId, "UTF-8")}&from=$from").openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 1500
+            readTimeout = 3500
+        }
+        try {
+            val code = conn.responseCode
+            if (code == 404) return@runCatching LivePull(from, true, ByteArray(0))   // 이미 사라진 방송 → 끝난 것으로
+            if (code != 200) return@runCatching null
+            val b = conn.inputStream.use { it.readBytes() }
+            if (b.size < 5) return@runCatching null
+            val next = ((b[0].toInt() and 0xFF) shl 24) or ((b[1].toInt() and 0xFF) shl 16) or
+                ((b[2].toInt() and 0xFF) shl 8) or (b[3].toInt() and 0xFF)
+            LivePull(next, b[4].toInt() == 1, b.copyOfRange(5, b.size))
+        } finally {
+            conn.disconnect()
+        }
+    }.getOrNull()
+
     private fun releasePlayer() {
+        liveSession?.let { s ->
+            s.cancelled = true
+            runCatching { s.track?.release() }
+        }
+        liveSession = null
         mediaPlayer?.let { mp ->
             runCatching { if (mp.isPlaying) mp.stop() }
             runCatching { mp.release() }
@@ -726,8 +852,13 @@ class AlertService : Service() {
                                 ) {
                                     continue
                                 }
-                                playWalkieAudio(audioId, baseTxt)
-                                sendLog("워키토키 재생: $baseTxt ($audioId)")
+                                if (item.optBoolean("live", false)) {
+                                    playWalkieLive(audioId, baseTxt)
+                                    sendLog("워키토키 온에어 수신: $baseTxt ($audioId)")
+                                } else {
+                                    playWalkieAudio(audioId, baseTxt)
+                                    sendLog("워키토키 재생: $baseTxt ($audioId)")
+                                }
                                 continue
                             }
                             if (baseTxt.trim() == lastSelfBroadcastText &&

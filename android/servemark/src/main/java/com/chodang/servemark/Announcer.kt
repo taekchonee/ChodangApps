@@ -56,7 +56,9 @@ class Announcer(context: Context) {
         val textWithMenu: String = "",
         val audioId: String = "",
         /** 방송 종류: order(주문)·rice(밥국)·ready(음식 나왔습니다)·auto(포스 자동입력)·tabletfail(태블릿주문 확인오류)·cast(직원 방송·워키토키). 비어 있으면 항상 재생 */
-        val kind: String = ""
+        val kind: String = "",
+        /** true 면 audioId 는 완성된 클립이 아니라 '지금 말하는 중인 실시간 방송(온에어)' 번호 */
+        val live: Boolean = false
     )
     private val lock = Object()
     private var seq = 0L
@@ -81,6 +83,7 @@ class Announcer(context: Context) {
             if (it.textWithMenu.isNotEmpty()) obj.put("textWithMenu", it.textWithMenu)
             if (it.audioId.isNotEmpty()) obj.put("audioId", it.audioId)
             if (it.kind.isNotEmpty()) obj.put("kind", it.kind)
+            if (it.live) obj.put("live", true)
             items.put(obj)
         }
         JSONObject().put("seq", seq).put("items", items)
@@ -142,14 +145,14 @@ class Announcer(context: Context) {
     }
 
     /** 생음성 워키토키 클립 브로드캐스트 (TTS 생성 없이 WAV 직전송) */
-    fun sayAudio(audioId: String, label: String, target: String, kind: String = "cast") {
+    fun sayAudio(audioId: String, label: String, target: String, kind: String = "cast", live: Boolean = false) {
         val effectiveTarget = when (target) {
             "server", "owner", "phones" -> target
             else -> "phones"
         }
         synchronized(lock) {
             seq++
-            log.addLast(LogEntry(seq, label, effectiveTarget, "", audioId, kind))
+            log.addLast(LogEntry(seq, label, effectiveTarget, "", audioId, kind, live))
             while (log.size > 50) log.removeFirst()
             lock.notifyAll()
         }

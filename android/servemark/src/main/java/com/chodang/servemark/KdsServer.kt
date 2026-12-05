@@ -81,6 +81,15 @@ class KdsServer(
     private val ttsCache = LinkedHashMap<String, CachedAudio>(TTS_CACHE_MAX_ITEMS, 0.75f, true)
     private var ttsCacheBytes = 0
     private val walkieClips = LinkedHashMap<String, ByteArray>(12, 0.75f, false)
+
+    /** 워키토키 실시간(온에어) 방송: 말하는 동안 소리 조각(PCM 16kHz 16bit 모노)이 계속 쌓이고, 받는 쪽이 조각 번호로 이어서 가져간다 */
+    private class LiveStream(val id: String) {
+        val chunks = ArrayList<ByteArray>()
+        @Volatile var ended = false
+        val created = System.currentTimeMillis()
+    }
+    private val liveStreams = LinkedHashMap<String, LiveStream>()
+    private val liveLock = Object()
     private val todos = TodoStore(app)
     private val dashPrefs = app.getSharedPreferences("kds_dash", Context.MODE_PRIVATE)
     @Volatile private var lastCallOwnerAt = 0L
@@ -671,6 +680,87 @@ class KdsServer(
                         send(sock, 200, "application/json; charset=utf-8", "{\"ok\":true,\"id\":\"$clipId\",\"size\":${bytes.size}}".toByteArray())
                     }
                 }
+            }
+            method == "POST" && path == "/api/walkie/live/start" -> {
+                val lid = q("id")?.trim()?.replace(Regex("[^a-zA-Z0-9_-]"), "").orEmpty().take(32)
+                if (lid.isEmpty()) {
+                    send(sock, 400, "application/json", "{\"ok\":false}".toByteArray())
+                } else {
+                    val to = when (q("to")?.trim()) {
+                        "server" -> "server"
+                        "owner" -> "owner"
+                        "all" -> "all"
+                        else -> "phones"
+                    }
+                    val label = when (q("from")?.trim()) {
+                        "server" -> "홀 워키토키"
+                        "staff" -> "주방 워키토키"
+                        "owner" -> "사장님 워키토키"
+                        else -> "워키토키"
+                    }
+                    synchronized(liveLock) {
+                        val now = System.currentTimeMillis()
+                        liveStreams.entries.removeAll { now - it.value.created > 10 * 60_000L }
+                        while (liveStreams.size >= 6) liveStreams.remove(liveStreams.keys.first())
+                        liveStreams[lid] = LiveStream(lid)
+                    }
+                    Diag.add("워키토키 온에어 시작($label → $to) [$lid]")
+                    announcer.sayAudio(lid, label, to, live = true)
+                    send(sock, 200, "application/json", "{\"ok\":true}".toByteArray())
+                }
+            }
+            method == "POST" && path == "/api/walkie/live/chunk" -> {
+                if (contentLength !in 2..65_536) {
+                    send(sock, 400, "application/json", "{\"ok\":false}".toByteArray())
+                } else {
+                    val bytes = readExactBytes(bis, contentLength)
+                    val lid = q("id")?.trim().orEmpty()
+                    val seq = q("seq")?.toIntOrNull() ?: -1
+                    var ok = false
+                    if (bytes != null) synchronized(liveLock) {
+                        val st = liveStreams[lid]
+                        if (st != null && !st.ended && st.chunks.size < 1200) {
+                            if (seq == st.chunks.size) st.chunks.add(bytes)   // 같은 조각이 다시 오면(재시도) 무시
+                            ok = true
+                            liveLock.notifyAll()
+                        }
+                    }
+                    send(sock, if (ok) 200 else 400, "application/json", "{\"ok\":$ok}".toByteArray())
+                }
+            }
+            method == "POST" && path == "/api/walkie/live/end" -> {
+                val lid = q("id")?.trim().orEmpty()
+                var n = -1
+                synchronized(liveLock) {
+                    liveStreams[lid]?.let { it.ended = true; n = it.chunks.size; liveLock.notifyAll() }
+                }
+                if (n >= 0) Diag.add("워키토키 온에어 끝 [$lid] 조각 $n 개 (약 ${n * 160 / 1000.0}초)")
+                send(sock, 200, "application/json", "{\"ok\":${n >= 0}}".toByteArray())
+            }
+            method == "GET" && path == "/api/walkie/live/pull" -> {
+                sock.soTimeout = 10_000
+                val lid = q("id")?.trim().orEmpty()
+                val from = (q("from")?.toIntOrNull() ?: 0).coerceAtLeast(0)
+                val out = java.io.ByteArrayOutputStream()
+                var found = false
+                synchronized(liveLock) {
+                    val st = liveStreams[lid]
+                    if (st != null) {
+                        found = true
+                        val until = System.currentTimeMillis() + 1200L
+                        while (st.chunks.size <= from && !st.ended) {
+                            val left = until - System.currentTimeMillis()
+                            if (left <= 0) break
+                            liveLock.wait(left)
+                        }
+                        val next = st.chunks.size
+                        out.write(byteArrayOf((next ushr 24).toByte(), (next ushr 16).toByte(), (next ushr 8).toByte(), next.toByte()))
+                        out.write(if (st.ended && from >= next) 1 else 0)
+                        for (i in from until next) out.write(st.chunks[i])
+                    }
+                }
+                if (found) send(sock, 200, "application/octet-stream", out.toByteArray())
+                else send(sock, 404, "text/plain", "live not found".toByteArray())
             }
             method == "GET" && path == "/api/walkie/clip" -> {
                 val clipId = q("id")?.trim().orEmpty()

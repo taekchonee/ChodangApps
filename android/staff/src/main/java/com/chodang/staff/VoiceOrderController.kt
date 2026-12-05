@@ -57,7 +57,8 @@ class VoiceOrderController(
         private const val WALKIE_CHUNK_SAMPLES = 640 // 40ms @ 16kHz
         private const val WALKIE_MAX_MS = 15_000L
         private const val WALKIE_NO_SPEECH_TIMEOUT_MS = 5_500L
-        private const val WALKIE_END_SILENCE_MS = 1_200L
+        private const val WALKIE_END_SILENCE_MS = 900L
+        private const val WALKIE_LIVE_CHUNK_SAMPLES = 2_560 // 온에어 조각 = 0.16초 @16kHz
     }
 
     enum class State { IDLE, PROMPTING, LISTENING, CONFIRMING, SENDING }
@@ -570,6 +571,14 @@ class VoiceOrderController(
         var silenceMs = 0L
         val startMs = System.currentTimeMillis()
 
+        // 실시간(온에어) 전송: 말이 시작되면 바로 방송을 열고, 말하는 동안 0.16초 조각씩 계속 보낸다
+        val liveBase = AlertService.baseUrl(prefs).trimEnd('/')
+        val liveTarget = if (prefs.role == Prefs.ROLE_STAFF) "server" else "phones"
+        val liveId = "w${System.currentTimeMillis()}"
+        var live: LiveSender? = null
+        val livePend = ShortArray(WALKIE_LIVE_CHUNK_SAMPLES)
+        var livePendN = 0
+
         try {
             rec.startRecording()
             while (walkieRecording && sessionToken == token) {
@@ -610,6 +619,25 @@ class VoiceOrderController(
                     if (elapsed >= WALKIE_NO_SPEECH_TIMEOUT_MS) break
                 }
 
+                if (speechDetected && liveBase.isNotEmpty()) {
+                    if (live == null) {
+                        val ls = LiveSender(liveBase, liveId, liveTarget, prefs.role)
+                        live = ls
+                        onSelfAudioIdSent(liveId)
+                        ls.begin()
+                        // 말 시작 직전 소리부터(약 0.3초 앞) 한 번에 보내고, 이후 조각 단위로 이어서 보낸다
+                        val from = (rawSamples.size - WALKIE_CHUNK_SAMPLES * 8).coerceAtLeast(0)
+                        val first = ShortArray(rawSamples.size - from) { rawSamples[from + it] }
+                        ls.push(liveBytes(first, first.size))
+                    } else {
+                        for (i in 0 until n) livePend[livePendN++] = chunk[i]
+                        if (livePendN >= WALKIE_LIVE_CHUNK_SAMPLES - WALKIE_CHUNK_SAMPLES) {
+                            live.push(liveBytes(livePend, livePendN))
+                            livePendN = 0
+                        }
+                    }
+                }
+
                 if (elapsed >= WALKIE_MAX_MS) break
             }
         } catch (e: Exception) {
@@ -620,6 +648,27 @@ class VoiceOrderController(
             runCatching { rec.stop() }
             runCatching { rec.release() }
             main.post { stopBluetoothMic() }
+        }
+
+        // 온에어로 보내던 중이었으면 남은 조각을 마저 보내고 방송을 닫는다
+        val lv = live
+        if (lv != null) {
+            if (livePendN > 0) lv.push(liveBytes(livePend, livePendN))
+            lv.finish()
+            lv.await(6_000L)
+            if (lv.startOk) {
+                val destLabel = if (prefs.role == Prefs.ROLE_STAFF) "홀" else "주방"
+                val ackMsg = "${destLabel}에 전달했습니다."
+                main.post {
+                    logFn("워키토키 온에어(${prefs.role}→$liveTarget, 조각 ${lv.sentChunks}개)")
+                    if (sessionToken == token && state == State.LISTENING) {
+                        setState(State.IDLE, "${destLabel} 온에어 전달 완료")
+                        say(ackMsg)
+                    }
+                }
+                return
+            }
+            logFn("워키토키 온에어 연결 실패 → 녹음 전송으로 전환")
         }
 
         if (sessionToken != token) return
@@ -667,6 +716,66 @@ class VoiceOrderController(
         main.post {
             if (state == State.LISTENING && sessionToken == token) {
                 uploadWalkieWav(wavBytes, durationSec)
+            }
+        }
+    }
+
+    /** 온에어 조각용: 16비트 PCM(리틀엔디언) 바이트로, 작은 목소리를 위해 2배 키움(넘치면 잘라냄) */
+    private fun liveBytes(src: ShortArray, len: Int): ByteArray {
+        val out = ByteArray(len * 2)
+        for (i in 0 until len) {
+            val v = (src[i] * 2).coerceIn(-32767, 32767)
+            out[i * 2] = (v and 0xFF).toByte()
+            out[i * 2 + 1] = ((v shr 8) and 0xFF).toByte()
+        }
+        return out
+    }
+
+    /** 온에어 송신기: 포스기에 방송을 열고(start) 조각을 순서대로 올리고(chunk) 닫는다(end). 별도 스레드에서 차례로 보냄 */
+    private inner class LiveSender(val base: String, val id: String, val to: String, val from: String) {
+        private val queue = java.util.concurrent.LinkedBlockingQueue<ByteArray>()
+        private val poison = ByteArray(0)
+        private val done = java.util.concurrent.CountDownLatch(1)
+        @Volatile var startOk = false
+        @Volatile var sentChunks = 0
+
+        fun begin() { thread(name = "walkie-live-send", isDaemon = true) { run() } }
+        fun push(b: ByteArray) { queue.offer(b) }
+        fun finish() { queue.offer(poison) }
+        fun await(ms: Long) { runCatching { done.await(ms, java.util.concurrent.TimeUnit.MILLISECONDS) } }
+
+        private fun post(url: String, body: ByteArray?): Boolean = runCatching {
+            val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                doOutput = true
+                setFixedLengthStreamingMode(body?.size ?: 0)
+                connectTimeout = 2500
+                readTimeout = 3000
+            }
+            try {
+                conn.outputStream.use { if (body != null) it.write(body); it.flush() }
+                conn.responseCode in 200..299
+            } finally {
+                conn.disconnect()
+            }
+        }.getOrDefault(false)
+
+        private fun run() {
+            try {
+                val qi = URLEncoder.encode(id, "UTF-8")
+                val ok0 = post("$base/api/walkie/live/start?id=$qi&to=${URLEncoder.encode(to, "UTF-8")}&from=${URLEncoder.encode(from, "UTF-8")}", null)
+                if (!ok0) return
+                startOk = true
+                var seq = 0
+                while (true) {
+                    val b = queue.take()
+                    if (b === poison) break
+                    val url = "$base/api/walkie/live/chunk?id=$qi&seq=$seq"
+                    if (post(url, b) || post(url, b)) { seq++; sentChunks = seq }
+                }
+                if (!post("$base/api/walkie/live/end?id=$qi", null)) post("$base/api/walkie/live/end?id=$qi", null)
+            } finally {
+                done.countDown()
             }
         }
     }
