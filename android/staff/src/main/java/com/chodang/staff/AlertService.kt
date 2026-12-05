@@ -75,6 +75,11 @@ class AlertService : Service() {
     private var tts: TextToSpeech? = null
     @Volatile private var ttsReady = false
     private var mediaPlayer: MediaPlayer? = null
+    @Volatile private var hasMicFgsType = false
+    @Volatile private var voiceCmdBusy = false
+    @Volatile private var micFocusHeld = false
+    @Volatile private var legacyFocusHeld = false
+    @Volatile private var activeChimeTrack: AudioTrack? = null
     lateinit var voiceOrder: VoiceOrderController
         private set
 
@@ -101,10 +106,13 @@ class AlertService : Service() {
             ctx = this,
             prefs = prefs,
             speakFn = { msg, onDone -> speak(msg, playChime = false, onDone = onDone, local = true) },
-            stopSpeakFn = { stopSpeaking() },
+            stopSpeakFn = { stopLocalVoiceOnly() },
             logFn = { msg -> sendLog(msg) },
             onSelfBroadcastSent = { sentText -> markSelfBroadcast(sentText) },
-            onSelfAudioIdSent = { clipId -> markSelfAudioId(clipId) }
+            onSelfAudioIdSent = { clipId -> markSelfAudioId(clipId) },
+            setVoiceBusyFn = { busy -> setVoiceCmdBusy(busy) },
+            setMicFocusHeldFn = { held -> setMicFocusHeld(held) },
+            ensureMicFgsFn = { ensureMicFgsIfNeeded() }
         )
         voiceOrder.syncActivation()
         running = true
@@ -116,16 +124,33 @@ class AlertService : Service() {
         if (Build.VERSION.SDK_INT >= 34) {
             val hasMic = checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) ==
                 android.content.pm.PackageManager.PERMISSION_GRANTED
-            val fgsType = if (prefs.isVoiceCmdActive && hasMic) {
+            val wantMic = prefs.isVoiceCmdActive && hasMic
+            val fgsType = if (wantMic) {
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
             } else {
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
             }
-            runCatching { startForeground(1, n, fgsType) }
-                .onFailure { startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE) }
+            val micOk = runCatching { startForeground(1, n, fgsType); wantMic }
+                .getOrElse {
+                    runCatching { startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE) }
+                    false
+                }
+            hasMicFgsType = micOk
         } else {
+            hasMicFgsType = true
             startForeground(1, n)
         }
+    }
+
+    fun ensureMicFgsIfNeeded(): Boolean {
+        if (Build.VERSION.SDK_INT >= 34 && !hasMicFgsType) {
+            val hasMic = checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) ==
+                android.content.pm.PackageManager.PERMISSION_GRANTED
+            if (hasMic && prefs.isVoiceCmdActive) {
+                startForegroundSafe(status.ifEmpty { "알림 받는 중" })
+            }
+        }
+        return hasMicFgsType
     }
 
     fun syncRoleAndVoice() {
@@ -201,7 +226,9 @@ class AlertService : Service() {
     }
     private class LiveSession(val uid: String) {
         @Volatile var cancelled = false
+        @Volatile var released = false
         @Volatile var track: AudioTrack? = null
+        val lock = Object()
     }
     @Volatile private var liveSession: LiveSession? = null
     private val main = Handler(Looper.getMainLooper())
@@ -212,8 +239,7 @@ class AlertService : Service() {
     @Volatile private var currentUtteranceId: String? = null
     @Volatile private var lastSelfBroadcastText: String = ""
     @Volatile private var lastSelfBroadcastAt: Long = 0L
-    @Volatile private var lastSelfAudioId: String = ""
-    @Volatile private var lastSelfAudioAt: Long = 0L
+    private val lastSelfAudioIds = LinkedHashMap<String, Long>(16, 0.75f, false)
     private var ttsErrors = 0
 
     private fun markSelfBroadcast(text: String) {
@@ -221,9 +247,32 @@ class AlertService : Service() {
         lastSelfBroadcastAt = System.currentTimeMillis()
     }
 
+    @Synchronized
     private fun markSelfAudioId(id: String) {
-        lastSelfAudioId = id.trim()
-        lastSelfAudioAt = System.currentTimeMillis()
+        val k = id.trim()
+        if (k.isEmpty()) return
+        val now = System.currentTimeMillis()
+        val it = lastSelfAudioIds.entries.iterator()
+        while (it.hasNext()) {
+            if (now - it.next().value >= 30_000L) it.remove()
+        }
+        lastSelfAudioIds[k] = now
+        while (lastSelfAudioIds.size > 10) {
+            val firstKey = lastSelfAudioIds.keys.firstOrNull() ?: break
+            lastSelfAudioIds.remove(firstKey)
+        }
+    }
+
+    @Synchronized
+    private fun isSelfAudioId(id: String): Boolean {
+        val k = id.trim()
+        if (k.isEmpty()) return false
+        val now = System.currentTimeMillis()
+        val it = lastSelfAudioIds.entries.iterator()
+        while (it.hasNext()) {
+            if (now - it.next().value >= 30_000L) it.remove()
+        }
+        return lastSelfAudioIds.containsKey(k)
     }
     private val speakWatchdog = Runnable {
         if (speaking) {
@@ -250,13 +299,74 @@ class AlertService : Service() {
                 return@post
             }
             val item = SpeakItem(text, playChime, onDone, local = local, urgent = urgent)
-            if (urgent) {
-                val idx = speakQueue.indexOfFirst { !it.isWalkie && !it.urgent }.let { if (it < 0) speakQueue.size else it }
+            if (local) {
+                val cur = currentItem
+                if (speaking && cur != null && !cur.local) {
+                    main.removeCallbacks(speakWatchdog)
+                    currentUtteranceId = null
+                    currentOnDone = null
+                    releasePlayer()
+                    runCatching { tts?.stop() }
+                    speakQueue.addFirst(cur)
+                    speaking = false
+                    currentItem = null
+                }
+                val idx = speakQueue.indexOfFirst { !it.local }.let { if (it < 0) speakQueue.size else it }
+                speakQueue.add(idx, item)
+            } else if (urgent) {
+                val idx = speakQueue.indexOfFirst { !it.isWalkie && !it.urgent && !it.local }.let { if (it < 0) speakQueue.size else it }
                 speakQueue.add(idx, item)
             } else {
                 speakQueue.addLast(item)
             }
             if (!speaking) drainSpeak()
+        }
+    }
+
+    fun setVoiceCmdBusy(busy: Boolean) {
+        main.post {
+            voiceCmdBusy = busy
+            if (busy) {
+                val cur = currentItem
+                if (speaking && cur != null && !cur.local) {
+                    main.removeCallbacks(speakWatchdog)
+                    currentUtteranceId = null
+                    currentOnDone = null
+                    releasePlayer()
+                    runCatching { tts?.stop() }
+                    speakQueue.addFirst(cur)
+                    speaking = false
+                    currentItem = null
+                }
+            } else {
+                if (!speaking && speakQueue.isNotEmpty()) drainSpeak()
+            }
+        }
+    }
+
+    fun setMicFocusHeld(held: Boolean) {
+        main.post {
+            micFocusHeld = held
+            if (held) requestSpeechFocus()
+            else if (!speaking) releaseFocus()
+        }
+    }
+
+    fun stopLocalVoiceOnly() {
+        main.post {
+            speakQueue.removeAll { it.local }
+            val cur = currentItem
+            if (speaking && cur != null && cur.local) {
+                main.removeCallbacks(speakWatchdog)
+                currentUtteranceId = null
+                currentOnDone = null
+                releasePlayer()
+                runCatching { tts?.stop() }
+                speaking = false
+                currentItem = null
+                if (!micFocusHeld) releaseFocus()
+                if (!voiceCmdBusy && speakQueue.isNotEmpty()) drainSpeak()
+            }
         }
     }
 
@@ -274,9 +384,9 @@ class AlertService : Service() {
 
     private fun enqueueWalkie(walkie: SpeakItem) {
         main.post {
-            val lead = speakQueue.indexOfFirst { !it.isWalkie }.let { if (it < 0) speakQueue.size else it }
+            val lead = speakQueue.indexOfFirst { !it.local && !it.isWalkie }.let { if (it < 0) speakQueue.size else it }
             val cur = currentItem
-            if (speaking && cur != null && !cur.isWalkie) {
+            if (!voiceCmdBusy && speaking && cur != null && !cur.isWalkie && !cur.local) {
                 main.removeCallbacks(speakWatchdog)
                 currentUtteranceId = null
                 currentOnDone = null
@@ -288,7 +398,7 @@ class AlertService : Service() {
                 drainSpeak()
             } else {
                 speakQueue.add(lead, walkie)
-                if (!speaking) drainSpeak()
+                if (!speaking && !voiceCmdBusy) drainSpeak()
             }
         }
     }
@@ -309,16 +419,17 @@ class AlertService : Service() {
     private fun drainSpeak() {
         main.removeCallbacks(speakWatchdog)
         releasePlayer()
-        if (!running || speakQueue.isEmpty()) {
+        val nextIdx = if (voiceCmdBusy) speakQueue.indexOfFirst { it.local } else 0
+        if (!running || nextIdx < 0 || nextIdx >= speakQueue.size) {
             speaking = false
             currentItem = null
             currentOnDone = null
             currentUtteranceId = null
-            releaseFocus()
+            if (!micFocusHeld) releaseFocus()
             return
         }
         speaking = true
-        val item = speakQueue.removeFirst()
+        val item = speakQueue.removeAt(nextIdx)
         currentItem = item
         val next = item.text
         currentOnDone = item.onDone
@@ -410,11 +521,17 @@ class AlertService : Service() {
 
     private fun requestSpeechFocus() {
         val am = getSystemService(AudioManager::class.java)
-        if (Build.VERSION.SDK_INT >= 26 && focus == null) {
-            focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
-                .setAudioAttributes(navAttrs)
-                .build()
-            am.requestAudioFocus(focus!!)
+        if (Build.VERSION.SDK_INT >= 26) {
+            if (focus == null) {
+                focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
+                    .setAudioAttributes(navAttrs)
+                    .build()
+                am.requestAudioFocus(focus!!)
+            }
+        } else if (!legacyFocusHeld) {
+            @Suppress("DEPRECATION")
+            val rc = am.requestAudioFocus(null, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
+            if (rc == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) legacyFocusHeld = true
         }
     }
 
@@ -604,6 +721,7 @@ class AlertService : Service() {
                 val pre = java.io.ByteArrayOutputStream()
                 var lastDataAt = System.currentTimeMillis()
                 var ended = false
+                var cancelledStop = false
                 while (!ses.cancelled && !ended) {
                     val r = pullLive(base, liveId, from)
                     val now = System.currentTimeMillis()
@@ -612,6 +730,11 @@ class AlertService : Service() {
                         Thread.sleep(150)
                         continue
                     }
+                    if (r.cancelled) {
+                        cancelledStop = true
+                        ses.cancelled = true
+                        break
+                    }
                     from = r.next
                     if (r.data.isNotEmpty()) {
                         lastDataAt = now
@@ -619,6 +742,8 @@ class AlertService : Service() {
                             pre.write(r.data)
                             if (pre.size() >= 6_400 || r.ended) {
                                 track.play(); started = true
+                                val intro = buildLivePreamblePcm(rate)
+                                track.write(intro, 0, intro.size); written += intro.size
                                 val b = pre.toByteArray()
                                 track.write(b, 0, b.size); written += b.size
                             }
@@ -630,12 +755,14 @@ class AlertService : Service() {
                     }
                     if (r.ended) ended = true
                 }
-                if (!ses.cancelled && !started && pre.size() > 0) {
+                if (!cancelledStop && !ses.cancelled && !started && pre.size() > 0) {
                     track.play(); started = true
+                    val intro = buildLivePreamblePcm(rate)
+                    track.write(intro, 0, intro.size); written += intro.size
                     val b = pre.toByteArray()
                     track.write(b, 0, b.size); written += b.size
                 }
-                if (!ses.cancelled && started) {
+                if (!cancelledStop && !ses.cancelled && started) {
                     val frames = written / 2
                     val limit = System.currentTimeMillis() + 4_000L
                     while (!ses.cancelled && track.playbackHeadPosition < frames && System.currentTimeMillis() < limit) Thread.sleep(40)
@@ -643,16 +770,44 @@ class AlertService : Service() {
             } catch (e: Exception) {
                 if (!ses.cancelled) sendLog("워키토키 온에어 재생 오류: ${e.message}")
             } finally {
-                runCatching { track?.stop() }
-                runCatching { track?.release() }
+                synchronized(ses.lock) {
+                    ses.released = true
+                    runCatching { track?.stop() }
+                    runCatching { track?.release() }
+                    ses.track = null
+                }
             }
             main.post {
-                if (!ses.cancelled && running && currentUtteranceId == uid) afterSpeak()
+                if (running && currentUtteranceId == uid) afterSpeak()
             }
         }
     }
 
-    private class LivePull(val next: Int, val ended: Boolean, val data: ByteArray)
+    /** 온에어 시작 전 1음 짧은 알림음 + 0.12초 무음(16kHz PCM 16bit 모노) 생성 (블루투스 이어폰 깨우기 겸용) */
+    private fun buildLivePreamblePcm(rate: Int): ByteArray {
+        val wakeSamples = (rate * 0.14).toInt()
+        val toneSamples = (rate * 0.14).toInt()
+        val gapSamples = (rate * 0.12).toInt()
+        val total = wakeSamples + toneSamples + gapSamples
+        val out = ByteArray(total * 2)
+        for (i in 0 until wakeSamples) {
+            val s = (Math.sin(2.0 * Math.PI * 200.0 * i / rate) * 0.002 * Short.MAX_VALUE).toInt().toShort()
+            out[i * 2] = (s.toInt() and 0xFF).toByte()
+            out[i * 2 + 1] = ((s.toInt() ushr 8) and 0xFF).toByte()
+        }
+        for (i in 0 until toneSamples) {
+            val t = i.toDouble() / rate
+            val env = minOf(1.0, t / 0.01) * Math.exp(-t * 14.0)
+            val v = (Math.sin(2.0 * Math.PI * 880.0 * t) + 0.2 * Math.sin(4.0 * Math.PI * 880.0 * t)) * env * 0.28
+            val s = (v.coerceIn(-1.0, 1.0) * Short.MAX_VALUE).toInt().toShort()
+            val idx = wakeSamples + i
+            out[idx * 2] = (s.toInt() and 0xFF).toByte()
+            out[idx * 2 + 1] = ((s.toInt() ushr 8) and 0xFF).toByte()
+        }
+        return out
+    }
+
+    private class LivePull(val next: Int, val ended: Boolean, val data: ByteArray, val cancelled: Boolean = false)
 
     private fun pullLive(base: String, liveId: String, from: Int): LivePull? = runCatching {
         val conn = (URL("$base/api/walkie/live/pull?id=${URLEncoder.encode(liveId, "UTF-8")}&from=$from").openConnection() as HttpURLConnection).apply {
@@ -668,16 +823,27 @@ class AlertService : Service() {
             if (b.size < 5) return@runCatching null
             val next = ((b[0].toInt() and 0xFF) shl 24) or ((b[1].toInt() and 0xFF) shl 16) or
                 ((b[2].toInt() and 0xFF) shl 8) or (b[3].toInt() and 0xFF)
-            LivePull(next, b[4].toInt() == 1, b.copyOfRange(5, b.size))
+            val flag = b[4].toInt() and 0xFF
+            LivePull(next, flag >= 1, b.copyOfRange(5, b.size), cancelled = (flag == 2))
         } finally {
             conn.disconnect()
         }
     }.getOrNull()
 
+    private fun releaseChimeTrack() {
+        val ct = activeChimeTrack ?: return
+        activeChimeTrack = null
+        runCatching { ct.stop() }
+        runCatching { ct.release() }
+    }
+
     private fun releasePlayer() {
+        releaseChimeTrack()
         liveSession?.let { s ->
             s.cancelled = true
-            runCatching { s.track?.release() }
+            synchronized(s.lock) {
+                if (!s.released) runCatching { s.track?.pause(); s.track?.flush() }
+            }
         }
         liveSession = null
         mediaPlayer?.let { mp ->
@@ -688,10 +854,15 @@ class AlertService : Service() {
     }
 
     private fun releaseFocus() {
+        if (micFocusHeld) return
         val am = getSystemService(AudioManager::class.java)
         if (Build.VERSION.SDK_INT >= 26) {
             focus?.let { runCatching { am.abandonAudioFocusRequest(it) } }
             focus = null
+        } else if (legacyFocusHeld) {
+            @Suppress("DEPRECATION")
+            runCatching { am.abandonAudioFocus(null) }
+            legacyFocusHeld = false
         }
     }
 
@@ -703,11 +874,13 @@ class AlertService : Service() {
      */
     private fun playChime(): Long {
         val style = prefs.chimeStyle
-        if (style == "off") return 0L
-
         val rate = 44100
         val buf: DoubleArray
-        if (style == "xylophone") {
+        if (style == "off") {
+            // 알림음 '끔'이라도 블루투스 이어폰 슬립을 깨우는 0.35초 극미세 톤을 먼저 흘려 TTS 첫 글자 잘림 방지
+            val total = (0.35 * rate).toInt()
+            buf = DoubleArray(total) { i -> Math.sin(2 * Math.PI * 200 * i / rate) * 0.002 }
+        } else if (style == "xylophone") {
             val lead = 0.40
             val notes = listOf(523.25, 659.25, 783.99, 1046.50) // C5 E5 G5 C6
             val step = 0.16
@@ -757,6 +930,7 @@ class AlertService : Service() {
 
         val pcm = ShortArray(buf.size) { (buf[it].coerceIn(-1.0, 1.0) * Short.MAX_VALUE).toInt().toShort() }
         return runCatching {
+            releaseChimeTrack()
             val track = AudioTrack.Builder()
                 .setAudioAttributes(navAttrs)
                 .setAudioFormat(
@@ -770,9 +944,15 @@ class AlertService : Service() {
                 .setBufferSizeInBytes(pcm.size * 2)
                 .build()
             track.write(pcm, 0, pcm.size)
+            activeChimeTrack = track
             track.play()
             val ms = buf.size * 1000L / rate
-            main.postDelayed({ runCatching { track.release() } }, ms + 500)
+            main.postDelayed({
+                if (activeChimeTrack === track) {
+                    activeChimeTrack = null
+                    runCatching { track.release() }
+                }
+            }, ms + 500)
             ms
         }.getOrDefault(0L)
     }
@@ -874,9 +1054,7 @@ class AlertService : Service() {
                         // KDS 모드 기기(주방 화면)에서는 워키토키 생음성은 재생하지 않음 (그 밖의 방송은 직원과 똑같이 받음)
                         if (audioId.isNotEmpty() && prefs.deviceMode == ModeSwitch.KDS) continue
                         if (audioId.isNotEmpty()) {
-                            if (audioId == lastSelfAudioId &&
-                                System.currentTimeMillis() - lastSelfAudioAt < 30_000L
-                            ) {
+                            if (isSelfAudioId(audioId)) {
                                 continue
                             }
                             if (item.optBoolean("live", false)) {
@@ -952,7 +1130,8 @@ class AlertService : Service() {
                 (prefs.role == Prefs.ROLE_OWNER && target == "owner")
         }
         return when (prefs.role) {
-            Prefs.ROLE_SERVER -> target == "server" || target == "all" || kind == "tabletfail"
+            Prefs.ROLE_SERVER -> target == "server" || kind == "tabletfail" ||
+                (target == "all" && (kind == "cast" || item.optString("audioId", "").isNotEmpty()))
             // 사장님 모드: 주방·직원 방송 + 서버(홀) 방송("n번 테이블 음식 나왔습니다" 등)도 함께 들음
             Prefs.ROLE_OWNER -> target == "owner" ||
                 ((target == "all" || target == "phones" || target == "server") && prefs.ownerHears(kind))

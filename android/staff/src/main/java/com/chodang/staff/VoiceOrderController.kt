@@ -49,7 +49,10 @@ class VoiceOrderController(
     private val logFn: (String) -> Unit,
     private val onSelfBroadcastSent: (String) -> Unit = {},
     private val onSelfAudioIdSent: (String) -> Unit = {},
-    private val onStateChanged: (StateInfo) -> Unit = {}
+    private val onStateChanged: (StateInfo) -> Unit = {},
+    private val setVoiceBusyFn: (Boolean) -> Unit = {},
+    private val setMicFocusHeldFn: (Boolean) -> Unit = {},
+    private val ensureMicFgsFn: () -> Boolean = { true }
 ) {
     companion object {
         private const val AUTO_SEND_DELAY_MS = 1_500L
@@ -91,8 +94,20 @@ class VoiceOrderController(
     private var sessionToken = 0
     private var lastKeyAt = 0L
     private var scoActive = false
+    private var lastScoStoppedAt = 0L
+    private var lastSilentPulseAt = 0L
     @Volatile private var walkieRecording = false
     @Volatile private var activeAudioRecord: AudioRecord? = null
+    @Volatile private var activeLiveSender: LiveSender? = null
+
+    private val walkieWatchdog = Runnable {
+        if (walkieRecording) {
+            logFn("워키토키 녹음 안전 타임아웃(22초) → 녹음 종료")
+            walkieRecording = false
+            activeAudioRecord?.let { runCatching { it.stop() } }
+            stopBluetoothMic()
+        }
+    }
 
     private val autoConfirmRunnable = Runnable {
         if (state == State.CONFIRMING && pendingAction != null) {
@@ -116,9 +131,36 @@ class VoiceOrderController(
     /** 서버 모드이거나, 주방/사장 모드에서 '이어폰 음성 명령'을 켠 경우에만 MediaSession 활성화 */
     fun syncActivation() {
         main.post {
-            if (prefs.on && prefs.isVoiceCmdActive) activateMediaSession()
-            else deactivateMediaSession()
+            if (prefs.on && prefs.isVoiceCmdActive) {
+                if (mediaSession == null) activateMediaSession()
+                else if (state == State.IDLE) reclaimMediaSession()
+            } else {
+                deactivateMediaSession()
+            }
         }
+    }
+
+    private fun reclaimMediaSession() {
+        val s = mediaSession ?: return
+        val now = System.currentTimeMillis()
+        if (now - lastSilentPulseAt < 10_000L) return
+        lastSilentPulseAt = now
+        runCatching {
+            val pb = PlaybackState.Builder()
+                .setActions(
+                    PlaybackState.ACTION_PLAY or
+                        PlaybackState.ACTION_PAUSE or
+                        PlaybackState.ACTION_PLAY_PAUSE or
+                        PlaybackState.ACTION_STOP or
+                        PlaybackState.ACTION_SKIP_TO_NEXT or
+                        PlaybackState.ACTION_SKIP_TO_PREVIOUS
+                )
+                .setState(PlaybackState.STATE_PLAYING, 0L, 1.0f)
+                .build()
+            s.setPlaybackState(pb)
+            s.isActive = true
+        }
+        playSilentPulse()
     }
 
     fun destroy() {
@@ -156,10 +198,24 @@ class VoiceOrderController(
     fun onPrevAction() = onWalkieAction()
 
     private fun setState(next: State, text: String, summary: String = "") {
+        val prev = state
         state = next
         val info = StateInfo(next, text, summary)
         lastInfo = info
         onStateChanged(info)
+        if (next == State.IDLE) {
+            setMicFocusHeldFn(false)
+            val elapsed = System.currentTimeMillis() - lastScoStoppedAt
+            val busyReleaseDelay = if (lastScoStoppedAt > 0L && elapsed < 600L) (600L - elapsed) + 120L else 0L
+            if (busyReleaseDelay > 0L) {
+                main.postDelayed({ if (state == State.IDLE) setVoiceBusyFn(false) }, busyReleaseDelay)
+            } else {
+                setVoiceBusyFn(false)
+            }
+            if (prev != State.IDLE && prefs.on && prefs.isVoiceCmdActive) reclaimMediaSession()
+        } else {
+            setVoiceBusyFn(true)
+        }
     }
 
     private fun activateMediaSession() {
@@ -256,6 +312,10 @@ class VoiceOrderController(
         if (g.isEmpty()) return
         if ((g to c) in orderBinds()) onOrderAction()
         else if ((g to c) in walkieBinds()) onWalkieAction()
+        else if (c > 1) {
+            if ((g to 1) in orderBinds()) onOrderAction()
+            else if ((g to 1) in walkieBinds()) onWalkieAction()
+        }
     }
 
     // ---- 버튼 학습: 사용자가 이어폰 버튼을 누르면 종류와 누른 횟수를 알려 줌 ----
@@ -341,6 +401,7 @@ class VoiceOrderController(
 
         val prompt = when (prefs.role) {
             Prefs.ROLE_STAFF -> "홀에 전할 말을 말씀하세요."
+            Prefs.ROLE_OWNER -> "전체에 전할 말을 말씀하세요."
             else -> "주방에 전할 말을 말씀하세요."
         }
         setState(State.PROMPTING, "워키토키 안내 중… ($prompt)")
@@ -361,6 +422,8 @@ class VoiceOrderController(
         pendingAction = null
         listenMode = ListenMode.WALKIE
 
+        ensureMicFgsFn()
+        setMicFocusHeldFn(true)
         setState(State.LISTENING, "워키토키 마이크 연결 중… 말씀해 주세요")
         val btUsed = startBluetoothMic()
         val delayMs = if (btUsed) 480L else 120L
@@ -369,9 +432,15 @@ class VoiceOrderController(
             playCueTone(high = true)
             main.postDelayed({
                 if (state != State.LISTENING || sessionToken != token) return@postDelayed
-                val dest = if (prefs.role == Prefs.ROLE_STAFF) "홀" else "주방"
+                val dest = when (prefs.role) {
+                    Prefs.ROLE_STAFF -> "홀"
+                    Prefs.ROLE_OWNER -> "전체"
+                    else -> "주방"
+                }
                 setState(State.LISTENING, "워키토키 녹음 중… ($dest 생음성 전달 · 말 끝나면 자동 전송)")
                 walkieRecording = true
+                main.removeCallbacks(walkieWatchdog)
+                main.postDelayed(walkieWatchdog, 22_000L)
                 thread(name = "walkie-rec", isDaemon = true) {
                     recordWalkieAudio(token)
                 }
@@ -388,6 +457,8 @@ class VoiceOrderController(
         listenMode = mode
         val token = preserveToken ?: ++sessionToken
 
+        ensureMicFgsFn()
+        setMicFocusHeldFn(true)
         setState(State.LISTENING, "이어폰 마이크 연결 중… 말씀해 주세요")
 
         val btUsed = startBluetoothMic()
@@ -573,8 +644,13 @@ class VoiceOrderController(
 
         // 실시간(온에어) 전송: 말이 시작되면 바로 방송을 열고, 말하는 동안 0.16초 조각씩 계속 보낸다
         val liveBase = AlertService.baseUrl(prefs).trimEnd('/')
-        val liveTarget = if (prefs.role == Prefs.ROLE_STAFF) "server" else "phones"
-        val liveId = "w${System.currentTimeMillis()}"
+        val liveTarget = when (prefs.role) {
+            Prefs.ROLE_STAFF -> "server"
+            Prefs.ROLE_OWNER -> "all"
+            else -> "phones"
+        }
+        val devSuffix = prefs.deviceId.takeLast(4).ifEmpty { "0000" }
+        val liveId = "w${System.currentTimeMillis()}_$devSuffix"
         var live: LiveSender? = null
         val livePend = ShortArray(WALKIE_LIVE_CHUNK_SAMPLES)
         var livePendN = 0
@@ -623,6 +699,7 @@ class VoiceOrderController(
                     if (live == null) {
                         val ls = LiveSender(liveBase, liveId, liveTarget, prefs.role)
                         live = ls
+                        activeLiveSender = ls
                         onSelfAudioIdSent(liveId)
                         ls.begin()
                         // 말 시작 직전 소리부터(약 0.3초 앞) 한 번에 보내고, 이후 조각 단위로 이어서 보낸다
@@ -647,37 +724,50 @@ class VoiceOrderController(
             activeAudioRecord = null
             runCatching { rec.stop() }
             runCatching { rec.release() }
-            main.post { stopBluetoothMic() }
+            main.post {
+                main.removeCallbacks(walkieWatchdog)
+                stopBluetoothMic()
+            }
         }
 
-        // 온에어로 보내던 중이었으면 남은 조각을 마저 보내고 방송을 닫는다
+        val wasCancelled = sessionToken != token || live?.cancelled == true
+        // 온에어로 보내던 중이었으면 남은 조각을 마저 보내고 방송을 닫는다 (취소 시에는 잔여 조각 생략)
         val lv = live
+        activeLiveSender = null
         if (lv != null) {
+            if (wasCancelled) {
+                if (!lv.cancelled) lv.cancel()
+                return
+            }
             if (livePendN > 0) lv.push(liveBytes(livePend, livePendN))
             lv.finish()
             lv.await(6_000L)
-            if (lv.startOk) {
-                val destLabel = if (prefs.role == Prefs.ROLE_STAFF) "홀" else "주방"
+            if (lv.startOk && !lv.failed && lv.endOk && !lv.cancelled) {
+                val destLabel = when (prefs.role) {
+                    Prefs.ROLE_STAFF -> "홀"
+                    Prefs.ROLE_OWNER -> "전체"
+                    else -> "주방"
+                }
                 val ackMsg = "${destLabel}에 전달했습니다."
                 main.post {
                     logFn("워키토키 온에어(${prefs.role}→$liveTarget, 조각 ${lv.sentChunks}개)")
                     if (sessionToken == token && state == State.LISTENING) {
                         setState(State.IDLE, "${destLabel} 온에어 전달 완료")
-                        say(ackMsg)
+                        sayAfterBtRelease(ackMsg)
                     }
                 }
                 return
             }
-            logFn("워키토키 온에어 연결 실패 → 녹음 전송으로 전환")
+            logFn("워키토키 온에어 연결 실패/중단 → 녹음 파일 전송으로 전환")
         }
 
-        if (sessionToken != token) return
+        if (wasCancelled || sessionToken != token) return
 
         if (!speechDetected || speechChunks < 4 || rawSamples.isEmpty()) {
             main.post {
                 if (state == State.LISTENING && sessionToken == token) {
                     setState(State.IDLE, "전달할 음성이 들리지 않았습니다")
-                    say("전달할 말을 못 들었습니다.")
+                    sayAfterBtRelease("전달할 말을 못 들었습니다.")
                 }
             }
             return
@@ -689,7 +779,7 @@ class VoiceOrderController(
             main.post {
                 if (state == State.LISTENING && sessionToken == token) {
                     setState(State.IDLE, "녹음이 너무 짧습니다")
-                    say("전달할 말을 못 들었습니다.")
+                    sayAfterBtRelease("전달할 말을 못 들었습니다.")
                 }
             }
             return
@@ -737,11 +827,16 @@ class VoiceOrderController(
         private val poison = ByteArray(0)
         private val done = java.util.concurrent.CountDownLatch(1)
         @Volatile var startOk = false
+        @Volatile var failed = false
+        @Volatile var endOk = false
+        @Volatile var cancelled = false
         @Volatile var sentChunks = 0
 
         fun begin() { thread(name = "walkie-live-send", isDaemon = true) { run() } }
-        fun push(b: ByteArray) { queue.offer(b) }
+        fun push(b: ByteArray) { if (!cancelled && !failed) queue.offer(b) }
         fun finish() { queue.offer(poison) }
+        fun cancel() { cancelled = true; queue.clear(); queue.offer(poison) }
+        fun abort() { failed = true; queue.clear(); queue.offer(poison) }
         fun await(ms: Long) { runCatching { done.await(ms, java.util.concurrent.TimeUnit.MILLISECONDS) } }
 
         private fun post(url: String, body: ByteArray?): Boolean = runCatching {
@@ -764,16 +859,25 @@ class VoiceOrderController(
             try {
                 val qi = URLEncoder.encode(id, "UTF-8")
                 val ok0 = post("$base/api/walkie/live/start?id=$qi&to=${URLEncoder.encode(to, "UTF-8")}&from=${URLEncoder.encode(from, "UTF-8")}", null)
-                if (!ok0) return
+                if (!ok0) { failed = true; return }
                 startOk = true
                 var seq = 0
-                while (true) {
+                while (!cancelled && !failed) {
                     val b = queue.take()
-                    if (b === poison) break
+                    if (b === poison || cancelled || failed) break
                     val url = "$base/api/walkie/live/chunk?id=$qi&seq=$seq"
-                    if (post(url, b) || post(url, b)) { seq++; sentChunks = seq }
+                    if (post(url, b) || post(url, b)) {
+                        seq++; sentChunks = seq
+                    } else {
+                        failed = true
+                        break
+                    }
                 }
-                if (!post("$base/api/walkie/live/end?id=$qi", null)) post("$base/api/walkie/live/end?id=$qi", null)
+                if (cancelled || failed) {
+                    post("$base/api/walkie/live/end?id=$qi&cancelled=1", null)
+                } else {
+                    endOk = post("$base/api/walkie/live/end?id=$qi", null) || post("$base/api/walkie/live/end?id=$qi", null)
+                }
             } finally {
                 done.countDown()
             }
@@ -825,9 +929,11 @@ class VoiceOrderController(
         }
         val (target, ackMsg, destLabel) = when (prefs.role) {
             Prefs.ROLE_STAFF -> Triple("server", "홀에 전달했습니다.", "홀")
+            Prefs.ROLE_OWNER -> Triple("all", "전체에 전달했습니다.", "전체")
             else -> Triple("phones", "주방에 전달했습니다.", "주방")
         }
-        val clipId = "w${System.currentTimeMillis()}"
+        val devSuffix = prefs.deviceId.takeLast(4).ifEmpty { "0000" }
+        val clipId = "w${System.currentTimeMillis()}_$devSuffix"
         onSelfAudioIdSent(clipId)
         val durLabel = "%.1f초".format(java.util.Locale.US, durationSec)
         setState(State.SENDING, "${destLabel}에 생음성 전달 중… ($durLabel)")
@@ -837,11 +943,11 @@ class VoiceOrderController(
                 if (ok) {
                     logFn("워키토키 생음성(${prefs.role}→$target, $durLabel, ${wavBytes.size / 1024}KB)")
                     setState(State.IDLE, "${destLabel} 생음성 전달 완료 ($durLabel)")
-                    say(ackMsg)
+                    sayAfterBtRelease(ackMsg)
                 } else {
                     logFn("워키토키 생음성 전송 실패(${prefs.role}→$target)")
                     setState(State.IDLE, "워키토키 전송 실패")
-                    say("전달에 실패했습니다. 포스기 연결을 확인해 주세요.")
+                    sayAfterBtRelease("전달에 실패했습니다. 포스기 연결을 확인해 주세요.")
                 }
             }
         }
@@ -1114,22 +1220,42 @@ class VoiceOrderController(
         }
     }.getOrNull()
 
+    private fun sayAfterBtRelease(msg: String, onDone: (() -> Unit)? = null) {
+        val elapsed = System.currentTimeMillis() - lastScoStoppedAt
+        val waitMs = if (lastScoStoppedAt > 0L && elapsed < 600L) 600L - elapsed else 0L
+        if (waitMs > 0L) main.postDelayed({ say(msg, onDone) }, waitMs)
+        else say(msg, onDone)
+    }
+
     private fun cancelInternal(silent: Boolean) {
         main.removeCallbacks(autoConfirmRunnable)
         main.removeCallbacks(listenTimeout)
+        main.removeCallbacks(walkieWatchdog)
         sessionToken++
         pendingAction = null
+        activeLiveSender?.cancel()
+        activeLiveSender = null
         cleanupRecognition()
         setState(State.IDLE, "대기 중 · 1번 클릭: 주문/완료 · 길게 누르기: 워키토키")
         if (!silent) {
             stopSpeakFn()
-            playCueTone(high = false)
-            say("취소.")
+            val elapsed = System.currentTimeMillis() - lastScoStoppedAt
+            val waitMs = if (lastScoStoppedAt > 0L && elapsed < 600L) 600L - elapsed else 0L
+            if (waitMs > 0L) {
+                main.postDelayed({
+                    playCueTone(high = false)
+                    say("취소.")
+                }, waitMs)
+            } else {
+                playCueTone(high = false)
+                say("취소.")
+            }
         }
     }
 
     private fun cleanupRecognition() {
         main.removeCallbacks(listenTimeout)
+        main.removeCallbacks(walkieWatchdog)
         walkieRecording = false
         activeAudioRecord?.let { r ->
             runCatching { r.stop() }
@@ -1173,6 +1299,7 @@ class VoiceOrderController(
     private fun stopBluetoothMic() {
         if (!scoActive) return
         scoActive = false
+        lastScoStoppedAt = System.currentTimeMillis()
         runCatching {
             if (Build.VERSION.SDK_INT >= 31) {
                 am.clearCommunicationDevice()

@@ -87,6 +87,7 @@ class KdsServer(
     private class LiveStream(val id: String) {
         val chunks = ArrayList<ByteArray>()
         @Volatile var ended = false
+        @Volatile var cancelled = false
         val created = System.currentTimeMillis()
     }
     private val liveStreams = LinkedHashMap<String, LiveStream>()
@@ -750,11 +751,17 @@ class KdsServer(
             }
             method == "POST" && path == "/api/walkie/live/end" -> {
                 val lid = q("id")?.trim().orEmpty()
+                val cancelled = q("cancelled") == "1"
                 var n = -1
                 synchronized(liveLock) {
-                    liveStreams[lid]?.let { it.ended = true; n = it.chunks.size; liveLock.notifyAll() }
+                    liveStreams[lid]?.let {
+                        if (cancelled) it.cancelled = true
+                        it.ended = true
+                        n = it.chunks.size
+                        liveLock.notifyAll()
+                    }
                 }
-                if (n >= 0) Diag.add("워키토키 온에어 끝 [$lid] 조각 $n 개 (약 ${n * 160 / 1000.0}초)")
+                if (n >= 0) Diag.add("워키토키 온에어 ${if (cancelled) "취소" else "끝"} [$lid] 조각 $n 개 (약 ${n * 160 / 1000.0}초)")
                 send(sock, 200, "application/json", "{\"ok\":${n >= 0}}".toByteArray())
             }
             method == "GET" && path == "/api/walkie/live/pull" -> {
@@ -775,7 +782,12 @@ class KdsServer(
                         }
                         val next = st.chunks.size
                         out.write(byteArrayOf((next ushr 24).toByte(), (next ushr 16).toByte(), (next ushr 8).toByte(), next.toByte()))
-                        out.write(if (st.ended && from >= next) 1 else 0)
+                        val flag = when {
+                            st.cancelled -> 2
+                            st.ended && from >= next -> 1
+                            else -> 0
+                        }
+                        out.write(flag)
                         for (i in from until next) out.write(st.chunks[i])
                     }
                 }
