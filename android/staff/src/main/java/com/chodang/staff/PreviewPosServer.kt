@@ -57,8 +57,10 @@ object PreviewPosServer {
     private var ttsRate = 1.2f
     private var todaySales = 1_845_000L
 
+    private data class RicePot(var amt: Double, var sold: Int = 0, var placeholder: Boolean = false)
+
     private val soups = linkedMapOf<String, SoupState>()
-    private val ricePots = mutableListOf<Double>()
+    private val ricePots = mutableListOf<RicePot>()
     private val riceCooking = mutableListOf<Long>()
     private var riceDoneAt = 0L
     private val todos = mutableListOf<TodoItem>()
@@ -157,7 +159,7 @@ object PreviewPosServer {
         )
         // 공기밥: 1.6솥 남음 (지금 솥 55% + 방금 취사완료 100% 3분 지남) + 1솥 취사 중(24분 남음)
         ricePots.clear()
-        ricePots += listOf(9.4, 17.0)
+        ricePots += listOf(RicePot(9.4, 8, false), RicePot(17.0, 0, false))
         riceCooking.clear()
         riceCooking += (now + 24 * 60_000L)
         riceDoneAt = now - 3 * 60_000L
@@ -260,23 +262,37 @@ object PreviewPosServer {
                 }
                 send(s, 200, "application/json; charset=utf-8", soupJson(true).toByteArray())
             }
-            method == "POST" && path == "/api/soup/rice_done" -> {
+            method == "POST" && path == "/api/soup/rice_delete" -> {
+                val idx = q("i")?.toIntOrNull() ?: -1
                 val ok = synchronized(lock) {
-                    if (riceCooking.isEmpty()) false
+                    if (idx !in ricePots.indices) false
                     else {
-                        val prevPots = ricePots.toList()
-                        val prevCook = riceCooking.toList()
-                        val prevDone = riceDoneAt
+                        val prevPots = ricePots.map { it.copy() }
                         undoSnapshots["rice"] = {
                             ricePots.clear(); ricePots.addAll(prevPots)
-                            riceCooking.clear(); riceCooking.addAll(prevCook)
-                            riceDoneAt = prevDone
                         }
-                        riceCooking.removeAt(0)
-                        ricePots.add(17.0)
-                        riceDoneAt = System.currentTimeMillis()
+                        ricePots.removeAt(idx)
+                        if (ricePots.isEmpty()) ricePots.add(RicePot(0.0, 0, true))
                         true
                     }
+                }
+                send(s, 200, "application/json; charset=utf-8", soupJson(ok).toByteArray())
+            }
+            method == "POST" && path == "/api/soup/rice_done" -> {
+                val ok = synchronized(lock) {
+                    val prevPots = ricePots.map { it.copy() }
+                    val prevCook = riceCooking.toList()
+                    val prevDone = riceDoneAt
+                    undoSnapshots["rice"] = {
+                        ricePots.clear(); ricePots.addAll(prevPots)
+                        riceCooking.clear(); riceCooking.addAll(prevCook)
+                        riceDoneAt = prevDone
+                    }
+                    if (riceCooking.isNotEmpty()) riceCooking.removeAt(0)
+                    ricePots.removeAll { it.placeholder && it.amt <= 0.001 }
+                    ricePots.add(RicePot(17.0, 0, false))
+                    riceDoneAt = System.currentTimeMillis()
+                    true
                 }
                 send(s, 200, "application/json; charset=utf-8", soupJson(ok).toByteArray())
             }
@@ -285,17 +301,19 @@ object PreviewPosServer {
                 val ok = synchronized(lock) {
                     if (pots < 0.0 || pots > 20.0) false
                     else {
-                        val prevPots = ricePots.toList()
+                        val prevPots = ricePots.map { it.copy() }
                         undoSnapshots["rice"] = {
                             ricePots.clear(); ricePots.addAll(prevPots)
                         }
+                        val oldEmpties = ricePots.filter { !it.placeholder && it.amt <= 0.001 }.map { it.copy() }
                         val tenths = (pots * 10).roundToInt()
                         val full = tenths / 10
                         val rem = tenths % 10
                         ricePots.clear()
-                        if (rem > 0) ricePots.add(rem / 10.0 * 17.0)
-                        repeat(full) { ricePots.add(17.0) }
-                        if (ricePots.isEmpty()) ricePots.add(0.0)
+                        ricePots.addAll(oldEmpties)
+                        if (rem > 0) ricePots.add(RicePot(rem / 10.0 * 17.0))
+                        repeat(full) { ricePots.add(RicePot(17.0)) }
+                        if (ricePots.isEmpty()) ricePots.add(RicePot(0.0, 0, true))
                         true
                     }
                 }
@@ -371,14 +389,12 @@ object PreviewPosServer {
         if (pct !in 0..100) return false
         if (key == "rice") {
             if (idx !in ricePots.indices) return false
-            val prevPots = ricePots.toList()
+            val prevPots = ricePots.map { it.copy() }
             undoSnapshots["rice"] = {
                 ricePots.clear(); ricePots.addAll(prevPots)
             }
-            ricePots[idx] = 17.0 * pct / 100.0
-            if (pct == 0 && ricePots.size > 1) {
-                ricePots.removeAt(idx)
-            }
+            ricePots[idx].amt = 17.0 * pct / 100.0
+            ricePots[idx].placeholder = false
             return true
         }
         val st = soups[key] ?: return false
@@ -466,7 +482,7 @@ object PreviewPosServer {
 
         // 공기밥 카드
         val perPot = 17
-        val remainBowls = ricePots.sum()
+        val remainBowls = ricePots.sumOf { it.amt }
         val cookingMins = riceCooking.map { kotlin.math.ceil(((it - now) / 60_000.0).coerceAtLeast(1.0)).toInt() }
         val doneMin = if (riceDoneAt > 0L && now >= riceDoneAt) ((now - riceDoneAt) / 60_000L).toInt() else -1
         val cookerPhase = when {
@@ -479,6 +495,19 @@ object PreviewPosServer {
             "warming" -> "보온중"
             else -> "대기중"
         }
+        val usedTodayBowls = ricePots.sumOf { it.sold }.coerceAtLeast(8)
+        val potDetails = JSONArray()
+        ricePots.forEachIndexed { idx, rp ->
+            potDetails.put(
+                JSONObject()
+                    .put("i", idx)
+                    .put("pct", (rp.amt / perPot * 100.0).roundToInt().coerceIn(0, 100))
+                    .put("bowls", rp.amt.roundToInt().coerceAtLeast(0))
+                    .put("sold", rp.sold)
+                    .put("placeholder", rp.placeholder)
+            )
+        }
+        val advLow = remainBowls < 14 && riceCooking.isEmpty()
         val riceObj = JSONObject()
             .put("key", "rice")
             .put("kind", "rice")
@@ -492,21 +521,30 @@ object PreviewPosServer {
             .put("weekend", false)
             .put("avgBowls", 68)
             .put("avgPots", 4.0)
+            .put("usedToday", usedTodayBowls)
+            .put("usedPots", (usedTodayBowls.toDouble() / perPot * 10.0).roundToInt() / 10.0)
             .put("cookerPhase", cookerPhase)
             .put("cookerStatus", cookerStatus)
             .put("cookerCooking", cookerPhase == "cooking")
             .put("cookerSince", if (cookerPhase == "warming") riceDoneAt else 0L)
             .put("cookerRemainMin", if (cookerPhase == "cooking") cookingMins.first() else -1)
             .put("cookerWarmMin", if (cookerPhase == "warming") doneMin else -1)
+            .put("cookerUpdatedAt", now)
             .put("remain", remainBowls.roundToInt())
             .put("potsNow", (remainBowls / perPot * 10.0).roundToInt() / 10.0)
-            .put("pots", JSONArray(ricePots.map { (it / perPot * 100.0).roundToInt().coerceIn(0, 100) }))
+            .put("pots", JSONArray(ricePots.map { (it.amt / perPot * 100.0).roundToInt().coerceIn(0, 100) }))
+            .put("potBowls", JSONArray(ricePots.map { it.amt.roundToInt().coerceAtLeast(0) }))
+            .put("potDetails", potDetails)
+            .put("pendingOrders", 0)
             .put("cooking", JSONArray(cookingMins))
             .put("riceDoneAt", riceDoneAt)
             .put("riceDoneMin", doneMin)
             .put("toClose", 38)
             .put("runOut", if (remainBowls < 14) 28 else 55)
-            .put("low", remainBowls < 14 && riceCooking.isEmpty())
+            .put("low", advLow)
+            .put("adviceLevel", if (advLow) "warn" else "ok")
+            .put("adviceSay", if (advLow) "지금 지으세요" else "밥 나올 때까지 버틸 수 있어요")
+            .put("adviceWhy", "솥에 ${remainBowls.roundToInt()}공기")
             .put("closed", false)
         arr.put(riceObj)
 

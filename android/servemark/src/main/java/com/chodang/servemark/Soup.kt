@@ -37,6 +37,9 @@ class Soup(context: Context) {
     /** 바트 하나 (size "1/4"/"1/2", 용량, 남은 양, 몇 번째 배치) */
     data class Vat(val size: String, val cap: Double, var amt: Double, val batch: Int)
 
+    /** 밥솥 하나 (남은 공기, 실제 포스 판매 차감량, 빈 솥 자리표시 여부) */
+    data class RicePot(var amt: Double, var sold: Double = 0.0, var placeholder: Boolean = false)
+
     companion object {
         const val RICE = "rice"
         const val UNDO_MS = 15_000L
@@ -143,7 +146,8 @@ class Soup(context: Context) {
                 .putBoolean("alerted_rice", false)
                 .putLong("rice_done_at", 0L).putBoolean("rice_stir_reminded", false)
             if (prefs.contains("rice_pots")) {
-                ed.putString("rice_pots", JSONArray(riceAmts().filter { it > 0.001 }.ifEmpty { listOf(0.0) }).toString())
+                val carried = ricePotList().filter { it.amt > 0.001 }.map { RicePot(it.amt, 0.0, false) }
+                ed.putString("rice_pots", encodeRicePots(carried.ifEmpty { listOf(RicePot(0.0, 0.0, true)) }))
             }
             ed.apply()
         }
@@ -292,24 +296,46 @@ class Soup(context: Context) {
         prefs.edit().putString("vats_$key", JSONArray(keep.map { JSONArray().put(it.size).put(it.cap).put(it.amt).put(it.batch) }).toString()).apply()
     }
 
-    private fun riceAmts(): MutableList<Double> = runCatching {
-        val a = JSONArray(prefs.getString("rice_pots", "[]")); (0 until a.length()).map { a.getDouble(it) }.toMutableList()
+    private fun ricePotList(): MutableList<RicePot> = runCatching {
+        val a = JSONArray(prefs.getString("rice_pots", "[]"))
+        (0 until a.length()).map { idx ->
+            val obj = a.optJSONObject(idx)
+            if (obj != null) {
+                RicePot(
+                    amt = obj.optDouble("amt", 0.0),
+                    sold = obj.optDouble("sold", 0.0),
+                    placeholder = obj.optBoolean("placeholder", false)
+                )
+            } else {
+                RicePot(amt = a.optDouble(idx, 0.0), sold = 0.0, placeholder = false)
+            }
+        }.toMutableList()
     }.getOrDefault(mutableListOf())
 
-    /** 오늘 지은 솥을 순서대로 저장. 다 쓴 빈 솥(0)도 지우지 않고 남겨 둠 → 오늘 몇 솥이 나갔는지 보임 (날이 바뀌면 초기화) */
-    private fun saveRice(list: List<Double>) {
-        val keep = list.map { if (it > 0.001) it else 0.0 }.ifEmpty { listOf(0.0) }
-        prefs.edit().putString("rice_pots", JSONArray(keep).toString()).apply()
+    private fun encodeRicePots(list: List<RicePot>): String {
+        val keep = list.map {
+            val cleanAmt = if (it.amt > 0.001) it.amt else 0.0
+            RicePot(cleanAmt, it.sold.coerceAtLeast(0.0), it.placeholder && cleanAmt <= 0.001)
+        }.ifEmpty { listOf(RicePot(0.0, 0.0, placeholder = true)) }
+        val arr = JSONArray()
+        keep.forEach {
+            arr.put(JSONObject().put("amt", it.amt).put("sold", it.sold).put("placeholder", it.placeholder))
+        }
+        return arr.toString()
+    }
+
+    private fun riceAmts(): MutableList<Double> = ricePotList().map { it.amt }.toMutableList()
+
+    /** 오늘 지은 솥을 순서대로 저장. 다 쓴 빈 솥(0)도 지우지 않고 남겨 둠 → 오늘 몇 솥이 나갔는지 보임 */
+    private fun saveRicePots(list: List<RicePot>) {
+        prefs.edit().putString("rice_pots", encodeRicePots(list)).apply()
     }
 
     /**
-     * 새 솥을 더하기 위한 목록. 빈 솥은 그대로 두되, 하루 시작할 때 만든 자리표시용 빈 솥([0.0], 아직 한 공기도 안 나감)은 지움.
+     * 새 솥을 더하기 위한 목록. 실제 쓴 빈 솥은 남기고, 자리표시용 빈 솥(placeholder)만 제거.
      */
-    private fun riceAmtsForAdd(): MutableList<Double> {
-        val a = riceAmts()
-        if (a.size == 1 && a[0] <= 0.001 && prefs.getFloat("rice_used", 0f) <= 0.001f) a.clear()
-        return a
-    }
+    private fun ricePotsForAdd(): MutableList<RicePot> =
+        ricePotList().apply { removeAll { it.placeholder && it.amt <= 0.001 } }
 
     /** 주문은 들어왔는데 아직 서빙완료가 안 돼서 잔량에서 안 빠진 공기밥 (나가야 할 밥) */
     private fun pendingRice(): Int =
@@ -412,8 +438,19 @@ class Soup(context: Context) {
         if (!started(key)) return
         if (key == RICE) {
             ensureRiceDay(System.currentTimeMillis())
-            val a = riceAmts(); take(a, a.map { maxOf(it, rice().perPot.toDouble()) }, n.toDouble()); saveRice(a)
-            prefs.edit().putFloat("rice_used", prefs.getFloat("rice_used", 0f) + n).apply()
+            val pots = ricePotList()
+            val before = pots.map { it.amt }
+            val a = before.toMutableList()
+            take(a, a.map { maxOf(it, rice().perPot.toDouble()) }, n.toDouble())
+            pots.forEachIndexed { idx, rp ->
+                val diff = before[idx] - a[idx]
+                if (diff > 0.0001) rp.sold += diff
+                else if (diff < -0.0001) rp.sold = (rp.sold + diff).coerceAtLeast(0.0)
+                rp.amt = a[idx]
+                if (rp.amt > 0.001) rp.placeholder = false
+            }
+            saveRicePots(pots)
+            prefs.edit().putFloat("rice_used", (prefs.getFloat("rice_used", 0f) + n).coerceAtLeast(0f)).apply()
             Diag.add("공기밥 ${if (n > 0) "$n" else "취소 ${-n}"} ($why) → ${a.sum().roundToInt()}공기 남음")
             checkRice(System.currentTimeMillis())
             return
@@ -463,7 +500,7 @@ class Soup(context: Context) {
             val existing = activeCooking(now)
             snapshot(key)
             if (!started(RICE)) {
-                prefs.edit().putString("rice_pots", "[0.0]").putString("rice_day", t)
+                prefs.edit().putString("rice_pots", encodeRicePots(listOf(RicePot(0.0, 0.0, placeholder = true)))).putString("rice_day", t)
                     .putFloat("rice_used", 0f).putLong("rice_start", now)
                     .putString("rice_cook", JSONArray(existing).toString())
                     .putString("rice_cook_day", t)
@@ -528,8 +565,8 @@ class Soup(context: Context) {
         val c = cooking()
         val hadCooking = c.isNotEmpty()
         if (hadCooking) c.removeAt(0)
-        val a = riceAmtsForAdd()
-        a += rice().perPot.toDouble()
+        val pots = ricePotsForAdd()
+        pots += RicePot(rice().perPot.toDouble(), 0.0, false)
         val prevPhase = rawCookerPhase(now)
         val ed = prefs.edit().putString("rice_cook", JSONArray(c).toString())
             .putString("rice_cook_day", t)
@@ -544,9 +581,9 @@ class Soup(context: Context) {
             ed.putLong("cooker_phase_since", now)
         }
         ed.apply()
-        saveRice(a)
+        saveRicePots(pots)
         val tag = if (hadCooking) "플러그" else "플러그 단독"
-        Diag.add("공기밥 취사 완료($tag) → ${a.sum().roundToInt()}공기 남음 · 밥 젓기 1차 방송")
+        Diag.add("공기밥 취사 완료($tag) → ${pots.sumOf { it.amt }.roundToInt()}공기 남음 · 밥 젓기 1차 방송")
         announce?.invoke(RICE_DONE_SAY)
         checkRice(now)
         return true
@@ -557,11 +594,12 @@ class Soup(context: Context) {
         if (!started(key) || pct !in 0..100) return false
         if (key == RICE) {
             ensureRiceDay(System.currentTimeMillis())
-            val a = riceAmts(); if (i !in a.indices) return false
+            val pots = ricePotList(); if (i !in pots.indices) return false
             snapshot(key)
-            a[i] = rice().perPot * pct / 100.0
-            if (pct > 0 || a.size == 1) prefs.edit().putString("rice_pots", JSONArray(a).toString()).apply() else saveRice(a)
-            Diag.add("공기밥 ${i + 1}번째 솥 ${pct}% 로 고침 → ${riceAmts().sum().roundToInt()}공기")
+            pots[i].amt = rice().perPot * pct / 100.0
+            pots[i].placeholder = false
+            saveRicePots(pots)
+            Diag.add("공기밥 ${i + 1}번째 솥 ${pct}% 로 고침 → ${pots.sumOf { it.amt }.roundToInt()}공기")
             checkRice(System.currentTimeMillis())
             return true
         }
@@ -579,14 +617,32 @@ class Soup(context: Context) {
      * 솥 수 맞추기 (0.1 단위, 하루 중 언제든). 나머지 솥이 있으면 그게 '지금' 솥.
      * 처음이면 그때부터 셈 시작, 이미 세는 중이면 남은 밥만 맞춤(짓는 중인 밥·오늘 판매 기록은 그대로).
      */
+    /** 실수로 만든 공기밥 솥을 목록에서 삭제 (오늘 판매량은 유지하고 빈 솥 수에서만 제외) */
+    @Synchronized fun deleteRicePot(i: Int): Boolean {
+        if (!started(RICE)) return false
+        val now = System.currentTimeMillis()
+        ensureRiceDay(now)
+        val pots = ricePotList()
+        if (i !in pots.indices) return false
+        snapshot(RICE)
+        val removed = pots.removeAt(i)
+        saveRicePots(pots)
+        Diag.add("공기밥 ${i + 1}번째 솥 삭제 (남은=${"%.1f".format(removed.amt)}, 판매=${"%.1f".format(removed.sold)}) → ${pots.sumOf { it.amt }.roundToInt()}공기")
+        checkRice(now)
+        return true
+    }
+
     @Synchronized fun riceStart(pots: Double): Boolean {
         if (pots < 0 || pots > 20) return false
         snapshot(RICE)
         val now = System.currentTimeMillis(); val per = rice().perPot.toDouble()
         val tenths = (pots * 10).roundToInt()
         val full = tenths / 10; val rem = tenths % 10
-        val a = (if (rem > 0) listOf(rem / 10.0 * per) else emptyList()) + List(full) { per }
-        if (!started(RICE)) {
+        val newPots = (if (rem > 0) listOf(RicePot(rem / 10.0 * per)) else emptyList()) + List(full) { RicePot(per) }
+        val oldEmpties = if (started(RICE)) {
+            ensureRiceDay(now)
+            ricePotList().filter { !it.placeholder && it.amt <= 0.001 }
+        } else {
             val t = today(now)
             val keepCook = if (prefs.getString("rice_cook_day", "") == t) {
                 cooking().filter { it > now }
@@ -597,8 +653,10 @@ class Soup(context: Context) {
                 .putString("rice_cook", JSONArray(keepCook).toString())
                 .putString("rice_cook_day", t)
                 .putBoolean("alerted_rice", false).apply()
-        } else ensureRiceDay(now)
-        saveRice(a)
+            emptyList()
+        }
+        val combined = oldEmpties + newPots
+        saveRicePots(combined.ifEmpty { listOf(RicePot(0.0, 0.0, placeholder = true)) })
         Diag.add("공기밥 솥 수 맞춤: ${"%.1f".format(tenths / 10.0)}솥")
         checkRice(now)
         return true
@@ -715,8 +773,8 @@ class Soup(context: Context) {
         val done = c.filter { it <= now }
         if (done.isNotEmpty()) {
             c.removeAll(done)
-            val a = riceAmtsForAdd()
-            repeat(done.size) { a += rice().perPot.toDouble() }
+            val pots = ricePotsForAdd()
+            repeat(done.size) { pots += RicePot(rice().perPot.toDouble(), 0.0, false) }
             prefs.edit().putString("rice_cook", JSONArray(c).toString())
                 .putLong("rice_done_at", now)
                 .putBoolean("rice_stir_reminded", false)
@@ -726,8 +784,8 @@ class Soup(context: Context) {
                 .putLong("cooker_status_at", now)
                 .putString("cooker_status_day", today(now))
                 .apply()
-            saveRice(a)
-            Diag.add("공기밥 다 지음 → ${a.sum().roundToInt()}공기 남음 · 밥 젓기 1차 방송")
+            saveRicePots(pots)
+            Diag.add("공기밥 다 지음 → ${pots.sumOf { it.amt }.roundToInt()}공기 남음 · 밥 젓기 1차 방송")
             announce?.invoke(RICE_DONE_SAY)
         }
         val doneAt = prefs.getLong("rice_done_at", 0L)
@@ -811,7 +869,8 @@ class Soup(context: Context) {
             .put("cookerWarmMin", cs.warmMin)
             .put("cookerUpdatedAt", cUpdatedAt)
         if (started(RICE)) {
-            val a = riceAmts()
+            val potList = ricePotList()
+            val a = potList.map { it.amt }
             val pl = plan(now)
             val doneAt = if (cs.phase == PHASE_WARMING) cs.sinceAt else 0L
             val doneMin = if (cs.phase == PHASE_WARMING) cs.warmMin else -1
@@ -824,6 +883,15 @@ class Soup(context: Context) {
                 .put("riceDoneAt", doneAt).put("riceDoneMin", doneMin)
                 .put("pendingOrders", pendingRice())
                 .put("potBowls", JSONArray(a.map { it.roundToInt().coerceAtLeast(0) }))
+                .put("potDetails", JSONArray().apply {
+                    potList.forEachIndexed { idx, rp ->
+                        put(JSONObject().put("i", idx)
+                            .put("pct", (rp.amt / rc.perPot * 100).roundToInt().coerceIn(0, 100))
+                            .put("bowls", rp.amt.roundToInt().coerceAtLeast(0))
+                            .put("sold", rp.sold.roundToInt().coerceAtLeast(0))
+                            .put("placeholder", rp.placeholder))
+                    }
+                })
                 .put("toClose", pl.toClose.roundToInt()).put("runOut", pl.runOut).put("low", pl.low)
                 .put("closed", minuteOfDay(now) >= rc.closeMin)
             val (lv, say, why) = riceAdvice(now, a.sum(), pl, cs, rc)

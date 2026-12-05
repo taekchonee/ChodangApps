@@ -576,6 +576,10 @@ class KdsServer(
                 }
                 send(sock, 200, "application/json; charset=utf-8", soupJsonWithStats().replaceFirst("{", "{\"ok\":$ok,").toByteArray())
             }
+            method == "POST" && path == "/api/soup/rice_delete" -> {
+                val ok = q("i")?.toIntOrNull()?.let { soup.deleteRicePot(it) } ?: false
+                send(sock, 200, "application/json; charset=utf-8", soupJsonWithStats().replaceFirst("{", "{\"ok\":$ok,").toByteArray())
+            }
             method == "POST" && path == "/api/rice/start" -> {
                 val ok = q("pots")?.toDoubleOrNull()?.let { soup.riceStart(it) } ?: false
                 send(sock, 200, "application/json; charset=utf-8", soupJsonWithStats().replaceFirst("{", "{\"ok\":$ok,").toByteArray())
