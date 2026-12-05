@@ -58,6 +58,7 @@ class MainActivity : Activity() {
 
     // 3-column KPI strip
     private lateinit var kpiPhonesVal: TextView
+    private var kpiPhonesCard: View? = null
     private lateinit var kpiQueueVal: TextView
     private lateinit var kpiKdsAddr: TextView
     private lateinit var kpiKdsHint: TextView
@@ -337,6 +338,7 @@ class MainActivity : Activity() {
                 if (left > 0) leftMargin = dp(left)
             }
         }
+        kpiPhonesCard = c1
         row.addView(c1, lp(0))
         row.addView(c2, lp(10))
         row.addView(c3, lp(10))
@@ -735,6 +737,7 @@ class MainActivity : Activity() {
         // 3-Column KPI
         val phones = svc?.announcer?.phonesOnline() ?: 0
         kpiPhonesVal.text = "${phones}대"
+        kpiPhonesCard?.setOnClickListener { showPhoneList() }
         kpiPhonesVal.setTextColor(if (phones > 0) UiKit.C.primary else UiKit.C.textMuted)
 
         val queue = svc?.queue ?: emptyList()
@@ -884,6 +887,17 @@ class MainActivity : Activity() {
             else if (latest <= cur) toast("최신 버전입니다 (버전 $cur)")
             else u.install { toast(it) }
         }
+    }
+
+    /** 직원 폰 목록 펼쳐 보기 (보기만 가능. 이름 정하기·삭제는 사장님 폰에서) */
+    private fun showPhoneList() {
+        val lines = ServeService.instance?.announcer?.phoneLines().orEmpty()
+        val msg = if (lines.isEmpty()) "아직 연결된 직원 폰이 없어요" else lines.joinToString("\n")
+        AlertDialog.Builder(this)
+            .setTitle("직원 폰 목록")
+            .setMessage(msg + "\n\n이름 정하기·삭제는 사장님 폰에서 해요.")
+            .setPositiveButton("닫기", null)
+            .show()
     }
 
     private fun toast(m: String) = Toast.makeText(this, m, Toast.LENGTH_LONG).show()

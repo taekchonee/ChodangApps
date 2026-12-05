@@ -255,7 +255,7 @@ class KdsServer(
         // 2) 방송을 받는 폰(직원·KDS·사장님 폰)
         val phones = announcer.phonesOnline()
         chips.put(chip("phones", "직원 폰 ${phones}대", if (phones == 0) "bad" else "ok",
-            if (phones == 0) "방송을 받고 있는 폰이 없어요" else ""))
+            if (phones == 0) "방송을 받고 있는 폰이 없어요" else unnamedNote(announcer.unnamedOnline())))
 
         // 3) 손님 태블릿
         val th = tablet?.healthJson(now)
@@ -525,7 +525,7 @@ class KdsServer(
                 sock.soTimeout = 40_000
                 val since = q("since")?.toLongOrNull() ?: -1L
                 val ip = sock.inetAddress?.hostAddress ?: "?"
-                val res = announcer.poll(since, ip, 25_000)
+                val res = announcer.poll(since, ip, 25_000, q("dev").orEmpty(), q("role").orEmpty())
                 res.put("rate", getTtsRate().toDouble())
                 send(sock, 200, "application/json; charset=utf-8", res.toString().toByteArray())
             }
@@ -762,7 +762,19 @@ class KdsServer(
                 if (found) send(sock, 200, "application/octet-stream", out.toByteArray())
                 else send(sock, 404, "text/plain", "live not found".toByteArray())
             }
-            method == "GET" && path == "/api/walkie/clip" -> {
+            method == "GET" && path == "/api/phones" ->
+            send(sock, 200, "application/json; charset=utf-8", org.json.JSONObject().put("phones", announcer.phonesJson()).toString().toByteArray())
+        method == "POST" && path == "/api/phones/delete" -> {
+            announcer.forgetPhone(q("dev").orEmpty())
+            Diag.add("직원 폰 목록에서 지움")
+            send(sock, 200, "application/json", "{\"ok\":true}".toByteArray())
+        }
+        method == "POST" && path == "/api/phones/name" -> {
+            announcer.setPhoneName(q("dev").orEmpty(), q("name").orEmpty())
+            Diag.add("직원 폰 이름 설정: ${q("name").orEmpty().take(20)}")
+            send(sock, 200, "application/json", "{\"ok\":true}".toByteArray())
+        }
+        method == "GET" && path == "/api/walkie/clip" -> {
                 val clipId = q("id")?.trim().orEmpty()
                 val bytes = if (clipId.isNotEmpty()) synchronized(walkieClips) { walkieClips[clipId] } else null
                 if (bytes != null) send(sock, 200, "audio/wav", bytes)
@@ -1025,6 +1037,8 @@ go.onclick=()=>send(t.value);
         table.all { it.isDigit() } -> "${table}번 테이블"
         else -> "${table} 테이블"
     }
+
+    private fun unnamedNote(n: Int): String = if (n > 0) "이름 없는 폰 ${n}대 (사장님 폰에서 이름 정하기)" else ""
 
     private fun formatTableReadyMsg(table: String): String = when {
         table.startsWith("포장") -> "${formatTablePrefix(table)} 음식 나왔습니다."

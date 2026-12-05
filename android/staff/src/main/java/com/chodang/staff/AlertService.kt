@@ -818,7 +818,7 @@ class AlertService : Service() {
             val roleLabel = if (prefs.isServerMode) "서빙 알림" else "주방 알림"
             set(if (viaLte) "$roleLabel 받는 중 (LTE)" else "$roleLabel 받는 중")
             try {
-                val j = get("$base/api/announce?since=$since", 35_000)
+                val j = get("$base/api/announce?since=$since&dev=${URLEncoder.encode(prefs.deviceId, "UTF-8")}&role=${URLEncoder.encode(prefs.role, "UTF-8")}", 35_000)
                 if (j.has("rate")) {
                     val srvRate = j.optDouble("rate", -1.0).toFloat()
                     if (srvRate in 0.5f..2.0f && kotlin.math.abs(srvRate - prefs.rate) >= 0.05f) {
@@ -997,6 +997,13 @@ class Prefs(ctx: Context) {
             role = if (v) ROLE_OWNER else if (role == ROLE_SERVER) ROLE_SERVER else ROLE_STAFF
         }
     val isServerMode: Boolean get() = role == ROLE_SERVER
+
+    /** 이 폰의 고유 번호 (처음 한 번 만들어 저장). 포스기가 이름을 이 번호로 기억한다 */
+    val deviceId: String get() {
+        var v = p.getString("deviceId", "") ?: ""
+        if (v.isEmpty()) { v = java.util.UUID.randomUUID().toString().replace("-", "").take(16); p.edit().putString("deviceId", v).apply() }
+        return v
+    }
     /** 기기별 개인 설정: 신규주문 메뉴 축약 읽기 (다른 기기에 영향 없음) */
     val hasAnnounceMenuPref: Boolean get() = p.contains("announceMenu")
     var announceMenu: Boolean get() = p.getBoolean("announceMenu", false); set(v) = p.edit().putBoolean("announceMenu", v).apply()

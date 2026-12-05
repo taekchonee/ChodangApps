@@ -63,11 +63,15 @@ class Announcer(context: Context) {
     private val lock = Object()
     private var seq = 0L
     private val log = ArrayDeque<LogEntry>()
-    private val phones = mutableMapOf<String, Long>()
+    /** 직원 폰 기록: 폰 고유번호(dev, 없으면 IP) → 마지막 확인 시각·역할·IP. 이름은 사장님 폰이 정해서 따로 저장 */
+    private class PhoneSeen(val ip: String, val role: String, var at: Long)
+    private val seenPhones = LinkedHashMap<String, PhoneSeen>()
+    private val namePrefs = context.applicationContext.getSharedPreferences("phone_names", Context.MODE_PRIVATE)
+    private val ONLINE_MS = 90_000L
 
     /** 직원 폰이 기다리는 요청: since 이후 문장을 돌려주고, 없으면 최대 waitMs 동안 기다림 */
-    fun poll(since: Long, ip: String, waitMs: Long): JSONObject = synchronized(lock) {
-        phones[ip] = System.currentTimeMillis()
+    fun poll(since: Long, ip: String, waitMs: Long, dev: String = "", role: String = ""): JSONObject = synchronized(lock) {
+        touchPhone(dev, ip, role)
         // 처음 붙었거나 포스기 앱이 다시 시작돼 번호가 줄었으면 → 지금 번호만 알려 줌(지난 방송은 다시 안 읽음)
         if (since < 0 || since > seq) return JSONObject().put("seq", seq).put("items", JSONArray())
         val end = System.currentTimeMillis() + waitMs
@@ -76,7 +80,7 @@ class Announcer(context: Context) {
             if (left <= 0) break
             lock.wait(left)
         }
-        phones[ip] = System.currentTimeMillis()
+        touchPhone(dev, ip, role)
         val items = JSONArray()
         log.filter { it.seq > since }.forEach {
             val obj = JSONObject().put("seq", it.seq).put("text", it.text).put("target", it.target)
@@ -89,10 +93,72 @@ class Announcer(context: Context) {
         JSONObject().put("seq", seq).put("items", items)
     }
 
+    private fun touchPhone(dev: String, ip: String, role: String) {
+        val key = dev.ifEmpty { ip }
+        if (key.isEmpty()) return
+        val now = System.currentTimeMillis()
+        val cur = seenPhones[key]
+        if (cur != null) { seenPhones.remove(key); cur.at = now; seenPhones[key] = PhoneSeen(ip, role.ifEmpty { cur.role }, now) }
+        else seenPhones[key] = PhoneSeen(ip, role, now)
+        while (seenPhones.size > 60) seenPhones.remove(seenPhones.keys.first())
+    }
+
     /** 최근 1분 30초 안에 붙어 있던 직원 폰 수 */
     fun phonesOnline(): Int = synchronized(lock) {
         val now = System.currentTimeMillis()
-        phones.values.count { now - it < 90_000 }
+        seenPhones.values.count { now - it.at < ONLINE_MS }
+    }
+
+    /** 사장님 폰 화면용 목록: 온라인 먼저, 이름 없는 폰 표시 */
+    fun phonesJson(): JSONArray = synchronized(lock) {
+        val now = System.currentTimeMillis()
+        val arr = JSONArray()
+        seenPhones.entries.sortedWith(compareBy({ now - it.value.at >= ONLINE_MS }, { nameOf(it.key).isEmpty() })).forEach { (dev, v) ->
+            arr.put(JSONObject()
+                .put("dev", dev)
+                .put("name", nameOf(dev))
+                .put("role", v.role)
+                .put("ip", v.ip)
+                .put("online", now - v.at < ONLINE_MS)
+                .put("secAgo", (now - v.at) / 1000))
+        }
+        arr
+    }
+
+    fun nameOf(dev: String): String = namePrefs.getString(dev, "") ?: ""
+
+    /** 폰을 목록에서 지움 (이름도 함께 지움). 그 폰이 다시 연결되면 '이름 없음'으로 다시 나타난다 */
+    fun forgetPhone(dev: String) {
+        if (dev.isEmpty()) return
+        synchronized(lock) {
+            namePrefs.edit().remove(dev).apply()
+            seenPhones.remove(dev)
+        }
+    }
+
+    /** 서빙 매니저 화면용 요약 줄 (이름 · 온라인 · 역할) */
+    fun phoneLines(): List<String> {
+        val arr = phonesJson()
+        return (0 until arr.length()).map { i ->
+            val o = arr.getJSONObject(i)
+            val name = o.optString("name").ifEmpty { "이름 없음" }
+            val role = when (o.optString("role")) { "owner" -> "사장님"; "server" -> "홀"; "staff" -> "주방"; else -> "" }
+            val state = if (o.optBoolean("online")) "온라인" else "오프라인 · ${o.optLong("secAgo") / 60}분 전"
+            listOf(name, role, state).filter { it.isNotEmpty() }.joinToString(" · ")
+        }
+    }
+
+    fun setPhoneName(dev: String, name: String) {
+        if (dev.isEmpty()) return
+        val clean = name.trim().take(20)
+        if (clean.isEmpty()) namePrefs.edit().remove(dev).apply()
+        else namePrefs.edit().putString(dev, clean).apply()
+    }
+
+    /** 온라인인데 이름이 없는 폰 수 (이름 정해 줘야 할 폰) */
+    fun unnamedOnline(): Int = synchronized(lock) {
+        val now = System.currentTimeMillis()
+        seenPhones.entries.count { now - it.value.at < ONLINE_MS && nameOf(it.key).isEmpty() }
     }
 
     /** 문장 그대로 방송: phones=직원 폰, mini=홈미니(KDS 태블릿 BT + HA 웹훅), target=all|mini|phones|owner|server */

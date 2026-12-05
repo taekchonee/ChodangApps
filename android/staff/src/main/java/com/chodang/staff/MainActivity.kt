@@ -1045,6 +1045,13 @@ class MainActivity : Activity() {
             initiallyExpanded = false
         ) { body ->
 
+            // 직원 폰 이름·온라인 상태 (사장님 모드 전용)
+            if (prefs.lteEnabled) {
+                val phoneBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+                body.addView(phoneBox)
+                buildPhoneNamesSection(phoneBox)
+            }
+
             // LTE 설정은 사장님 모드에서만 보임 (직원 기기에는 아예 표시하지 않음, 모드 전환 시 applyRole 에서 다시 맞춤)
             val lteBox = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
@@ -1503,6 +1510,120 @@ class MainActivity : Activity() {
     }
 
     /** 사장님 PIN 확인. PIN 은 포스기에 한 개만 저장(없으면 새로 정하기). 한 번 맞히면 5분 동안은 다시 묻지 않음 */
+    /** 사장님 폰 전용: 직원 폰 목록(온라인·이름)을 보여 주고, 눌러서 이름을 정한다 */
+    private fun buildPhoneNamesSection(box: LinearLayout) {
+        box.addView(UiKit.text(this, "직원 폰 이름 · 온라인 상태", 14.5f, UiColors.TEXT_PRIMARY, bold = true))
+        box.addView(
+            UiKit.text(this, "이름은 이 사장님 폰에서만 정합니다. 오프라인 폰은 워키토키가 닿지 않아요.", 12.5f, UiColors.TEXT_SECONDARY).apply {
+                setPadding(0, dp(3), 0, dp(8))
+            }
+        )
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        box.addView(list)
+        box.addView(
+            UiKit.button(this, "목록 새로고침", UiKit.ButtonStyle.SECONDARY, minHeightDp = 44) { loadPhoneList(list) }.apply {
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) }
+            }
+        )
+        box.addView(UiKit.divider(this, marginV = 16))
+        loadPhoneList(list)
+    }
+
+    private fun loadPhoneList(list: LinearLayout) {
+        val base = AlertService.baseUrl(prefs).trimEnd('/')
+        list.removeAllViews()
+        if (base.isEmpty()) {
+            list.addView(UiKit.text(this, "포스기 연결이 없어요", 13f, UiColors.TEXT_SECONDARY))
+            return
+        }
+        thread {
+            val arr = runCatching {
+                val conn = (URL("$base/api/phones").openConnection() as HttpURLConnection).apply { connectTimeout = 2500; readTimeout = 3500 }
+                try { JSONObject(conn.inputStream.bufferedReader().readText()).getJSONArray("phones") } finally { conn.disconnect() }
+            }.getOrNull()
+            runOnUiThread {
+                list.removeAllViews()
+                if (arr == null) {
+                    list.addView(UiKit.text(this, "목록을 못 가져왔어요. 포스기 연결을 확인해 주세요.", 13f, UiColors.TEXT_SECONDARY))
+                    return@runOnUiThread
+                }
+                if (arr.length() == 0) list.addView(UiKit.text(this, "아직 연결된 직원 폰이 없어요", 13f, UiColors.TEXT_SECONDARY))
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    val dev = o.optString("dev")
+                    val name = o.optString("name")
+                    val online = o.optBoolean("online")
+                    val secAgo = o.optLong("secAgo")
+                    val roleTxt = when (o.optString("role")) { "owner" -> "사장님"; "server" -> "홀"; "staff" -> "주방"; else -> "" }
+                    val state = if (online) "● 온라인" else "○ 오프라인 · ${if (secAgo < 60) "방금" else "${secAgo / 60}분 전"}"
+                    val label = if (name.isEmpty()) "이름 없음 (눌러서 정하기)" else name
+                    val text = listOf(state, label, roleTxt).filter { it.isNotEmpty() }.joinToString(" · ")
+                    list.addView(
+                        UiKit.button(this, text, UiKit.ButtonStyle.SECONDARY, minHeightDp = 48) {
+                            requirePin({ askPhoneName(dev, name, list) })
+                        }.apply {
+                            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) }
+                        }
+                    )
+                }
+            }
+        }
+    }
+
+    private fun askPhoneName(dev: String, current: String, list: LinearLayout) {
+        val input = android.widget.EditText(this).apply {
+            setText(current)
+            setSingleLine(true)
+            hint = "예: 홀 1번 폰, 주방 민지"
+            setSelection(text.length)
+        }
+        android.app.AlertDialog.Builder(this)
+            .setTitle("이 폰의 이름")
+            .setMessage("비우면 이름이 지워져요.")
+            .setView(input)
+            .setPositiveButton("저장") { _, _ ->
+                val name = input.text.toString().trim()
+                val base = AlertService.baseUrl(prefs).trimEnd('/')
+                thread {
+                    val ok = runCatching {
+                        val url = "$base/api/phones/name?dev=${URLEncoder.encode(dev, "UTF-8")}&name=${URLEncoder.encode(name, "UTF-8")}"
+                        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                            requestMethod = "POST"; connectTimeout = 2500; readTimeout = 3500
+                        }
+                        try { conn.responseCode in 200..299 } finally { conn.disconnect() }
+                    }.getOrDefault(false)
+                    runOnUiThread {
+                        toast(if (ok) "이름을 저장했어요" else "저장하지 못했어요. 포스기 연결을 확인해 주세요")
+                        if (ok) loadPhoneList(list)
+                    }
+                }
+            }
+            .setNegativeButton("취소", null)
+            .setNeutralButton("목록에서 삭제") { _, _ ->
+                android.app.AlertDialog.Builder(this)
+                    .setTitle("이 폰을 목록에서 지울까요?")
+                    .setMessage("퇴사했거나 폰을 바꾼 경우에 지워요. 이름도 함께 지워져요. 그 폰이 다시 켜지면 '이름 없음'으로 다시 나타나요.")
+                    .setPositiveButton("삭제") { _, _ ->
+                        val base = AlertService.baseUrl(prefs).trimEnd('/')
+                        thread {
+                            val ok = runCatching {
+                                val conn = (URL("$base/api/phones/delete?dev=${URLEncoder.encode(dev, "UTF-8")}").openConnection() as HttpURLConnection).apply {
+                                    requestMethod = "POST"; connectTimeout = 2500; readTimeout = 3500
+                                }
+                                try { conn.responseCode in 200..299 } finally { conn.disconnect() }
+                            }.getOrDefault(false)
+                            runOnUiThread {
+                                toast(if (ok) "목록에서 지웠어요" else "지우지 못했어요. 포스기 연결을 확인해 주세요")
+                                if (ok) loadPhoneList(list)
+                            }
+                        }
+                    }
+                    .setNegativeButton("취소", null)
+                    .show()
+            }
+            .show()
+    }
+
     private fun requirePin(onOk: () -> Unit, onCancel: () -> Unit = {}) {
         if (System.currentTimeMillis() < pinUnlockedUntil) { onOk(); return }
         val base = AlertService.baseUrl(prefs).trimEnd('/')
