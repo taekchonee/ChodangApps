@@ -30,36 +30,68 @@ jobs:
         with:
           gradle-version: "8.14.3"
 
+      - name: 변경 범위 확인
+        id: scope
+        run: |
+          BEFORE="${{ github.event.before }}"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] || [ -z "$BEFORE" ] || [ "$BEFORE" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
+            echo "app=true" >> "$GITHUB_OUTPUT"
+            echo "servemark=true" >> "$GITHUB_OUTPUT"
+            echo "staff=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          CHANGED=$(git diff --name-only "$BEFORE" "$GITHUB_SHA")
+          echo "Changed files:"
+          echo "$CHANGED"
+          if echo "$CHANGED" | grep -qE '^(android/(build\.gradle\.kts|settings\.gradle\.kts|gradle\.properties|gradle/|.*\.(jks|keystore))|\.github/workflows/build-apk\.yml)'; then
+            echo "app=true" >> "$GITHUB_OUTPUT"
+            echo "servemark=true" >> "$GITHUB_OUTPUT"
+            echo "staff=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          APP=false; SERVEMARK=false; STAFF=false
+          if echo "$CHANGED" | grep -q '^android/app/'; then APP=true; fi
+          if echo "$CHANGED" | grep -q '^android/servemark/'; then SERVEMARK=true; fi
+          if echo "$CHANGED" | grep -q '^android/staff/'; then STAFF=true; fi
+          echo "app=$APP" >> "$GITHUB_OUTPUT"
+          echo "servemark=$SERVEMARK" >> "$GITHUB_OUTPUT"
+          echo "staff=$STAFF" >> "$GITHUB_OUTPUT"
+
       - name: APK 빌드
-        run: gradle -p android assembleRelease --no-daemon
+        if: steps.scope.outputs.app == 'true' || steps.scope.outputs.servemark == 'true' || steps.scope.outputs.staff == 'true'
+        run: |
+          TASKS=""
+          if [ "${{ steps.scope.outputs.app }}" = "true" ]; then TASKS="$TASKS :app:assembleRelease"; fi
+          if [ "${{ steps.scope.outputs.servemark }}" = "true" ]; then TASKS="$TASKS :servemark:assembleRelease"; fi
+          if [ "${{ steps.scope.outputs.staff }}" = "true" ]; then TASKS="$TASKS :staff:assembleRelease"; fi
+          gradle -p android $TASKS --no-daemon
 
       - name: 파일 이름 정리
         run: |
-          cp android/app/build/outputs/apk/release/app-release.apk led-sign.apk
-          cp android/servemark/build/outputs/apk/release/servemark-release.apk serve-mark.apk
-          cp android/kds/build/outputs/apk/release/kds-release.apk kitchen.apk
-          cp android/staff/build/outputs/apk/release/staff-release.apk staff-alert.apk
-          cp android/tablet/build/outputs/apk/release/tablet-release.apk tablet-menu.apk
+          if [ "${{ steps.scope.outputs.app }}" = "true" ]; then cp android/app/build/outputs/apk/release/app-release.apk led-sign.apk; fi
+          if [ "${{ steps.scope.outputs.servemark }}" = "true" ]; then cp android/servemark/build/outputs/apk/release/servemark-release.apk serve-mark.apk; fi
+          if [ "${{ steps.scope.outputs.staff }}" = "true" ]; then cp android/staff/build/outputs/apk/release/staff-release.apk staff-alert.apk; fi
           c() { echo $((100 + $(git rev-list --count HEAD -- "android/$1"))); }
           echo "{\"led-sign\": $(c app), \"serve-mark\": $(c servemark), \"kitchen\": $(c kds), \"staff-alert\": $(c staff), \"tablet-menu\": $(c tablet)}" > version.json
           cat version.json
           cp config/settings.json settings.json
+          cp config/recipes.json recipes.json
           cp config/kds.html kds.html
           # 태블릿 화면·메뉴판은 포스기 서빙 앱이 릴리스에서 받아 씀 (앱 재설치 없이 메뉴·문구 수정)
           cp config/tablet.html tablet.html
           cp config/tablet-menu.json tablet-menu.json
-          # 직원 앱 화면도 포스기 서빙 표시 앱이 릴리스에서 받아 직원 폰에 내려줌 (서빙 앱 재설치 없이 반영)
+          # 직원 앱 화면도 포스기 서빙매니저 앱이 릴리스에서 받아 직원 폰에 내려줌 (서빙 앱 재설치 없이 반영)
           cp config/staff.html staff.html
 
       - uses: actions/upload-artifact@v4
+        if: steps.scope.outputs.app == 'true' || steps.scope.outputs.servemark == 'true' || steps.scope.outputs.staff == 'true'
         with:
           name: led-sign-apk
+          if-no-files-found: ignore
           path: |
             led-sign.apk
             serve-mark.apk
-            kitchen.apk
             staff-alert.apk
-            tablet-menu.apk
 
       - name: 다운로드용 릴리스에 올리기
         env:
@@ -71,4 +103,8 @@ jobs:
               --title "LED 간판 앱 (최신)" \
               --notes "포스기에서 led-sign.apk 를 내려받아 설치하세요."
           fi
-          gh release upload "$TAG" led-sign.apk serve-mark.apk kitchen.apk staff-alert.apk tablet-menu.apk version.json settings.json kds.html tablet.html tablet-menu.json staff.html --clobber
+          FILES=(version.json settings.json recipes.json kds.html tablet.html tablet-menu.json staff.html)
+          for f in led-sign.apk serve-mark.apk staff-alert.apk; do
+            if [ -f "$f" ]; then FILES+=("$f"); fi
+          done
+          gh release upload "$TAG" "${FILES[@]}" --clobber
