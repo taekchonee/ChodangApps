@@ -53,6 +53,16 @@ class StaffBridge(
     private var sendingReqId: String? = null
     private var partsLeft = 0
     private var partFailed = false
+    private val smsWatchdog = Runnable {
+        val reqId = sendingReqId
+        if (sendingKey != null && reqId != null) {
+            sendingKey = null
+            sendingReqId = null
+            partsLeft = 0
+            partFailed = false
+            resolveCb(reqId, false, "문자 발송 응답 시간이 초과(45초)되었습니다. 발송 내역을 확인해 주세요.")
+        }
+    }
 
     // 연락처 가져오기 콜백
     private var contactReqId: String? = null
@@ -70,6 +80,7 @@ class StaffBridge(
             if (k != i.getStringExtra("key")) return
             if (resultCode != Activity.RESULT_OK) partFailed = true
             if (--partsLeft > 0) return
+            main.removeCallbacks(smsWatchdog)
             val reqId = sendingReqId
             sendingKey = null
             sendingReqId = null
@@ -108,6 +119,7 @@ class StaffBridge(
     }
 
     fun destroy() {
+        main.removeCallbacks(smsWatchdog)
         if (!registered) return
         runCatching { act.unregisterReceiver(sentReceiver) }
         runCatching { act.unregisterReceiver(changedReceiver) }
@@ -400,9 +412,12 @@ class StaffBridge(
                 sendingReqId = reqId
                 partsLeft = parts.size
                 partFailed = false
+                main.removeCallbacks(smsWatchdog)
+                main.postDelayed(smsWatchdog, 45_000L)
                 Toast.makeText(act, "문자 보내는 중…", Toast.LENGTH_SHORT).show()
                 sms.sendMultipartTextMessage(phone.replace(Regex("[^0-9]"), ""), null, parts, sent, null)
             } catch (e: Exception) {
+                main.removeCallbacks(smsWatchdog)
                 sendingKey = null
                 sendingReqId = null
                 resolveCb(reqId, false, "발송 오류: ${e.message}")

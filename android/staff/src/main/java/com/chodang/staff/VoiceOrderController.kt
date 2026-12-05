@@ -529,6 +529,7 @@ class VoiceOrderController(
 
                 logFn("음성인식 후보(${prefs.role}): ${list.take(3).joinToString(" / ")}")
                 var firstErr = "명령을 이해하지 못했습니다."
+                var firstFatalErr: String? = null
                 var fatalErr: String? = null
                 // 후보 4개를 모두 해석해서, 같은 결과가 여러 후보에서 나오면 그쪽을 고른다 (1순위 후보에 가장 큰 점수)
                 val scored = LinkedHashMap<String, Pair<PendingAction, Int>>()
@@ -538,7 +539,10 @@ class VoiceOrderController(
                         is VoiceOrderParser.VoiceCommand.Cook -> PendingAction.Cook(cmd.cook)
                         is VoiceOrderParser.VoiceCommand.Checkout -> PendingAction.Checkout(cmd.checkout)
                         is VoiceOrderParser.VoiceCommand.Error -> {
-                            if (idx == 0) firstErr = cmd.message
+                            if (idx == 0) {
+                                firstErr = cmd.message
+                                if (cmd.fatal) firstFatalErr = cmd.message
+                            }
                             if (cmd.fatal && fatalErr == null) fatalErr = cmd.message
                             null
                         }
@@ -551,8 +555,8 @@ class VoiceOrderController(
                 }
                 val ranked: List<PendingAction> = scored.values.sortedByDescending { it.second }.map { it.first }
                 val parsedAction: PendingAction? = ranked.firstOrNull()
-                if (fatalErr != null && parsedAction == null) {
-                    val msg = fatalErr!!
+                if (firstFatalErr != null || (fatalErr != null && parsedAction == null)) {
+                    val msg = firstFatalErr ?: fatalErr!!
                     logFn("음성명령 차단: $msg")
                     setState(State.IDLE, msg)
                     sayAfterBtRelease(msg)

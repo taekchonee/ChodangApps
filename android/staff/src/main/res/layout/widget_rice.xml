@@ -32,7 +32,7 @@
                 android:maxLines="1"
                 android:text="공기밥"
                 android:textColor="#64748B"
-                android:textSize="11sp"
+                android:textSize="12sp"
                 android:textStyle="bold" />
 
             <TextView
@@ -45,12 +45,12 @@
                 android:includeFontPadding="false"
                 android:maxLines="1"
                 android:paddingStart="6dp"
-                android:paddingTop="1dp"
+                android:paddingTop="2dp"
                 android:paddingEnd="6dp"
-                android:paddingBottom="1dp"
+                android:paddingBottom="2dp"
                 android:text=""
                 android:textColor="#B45309"
-                android:textSize="9.5sp"
+                android:textSize="12sp"
                 android:textStyle="bold"
                 android:visibility="gone" />
         </LinearLayout>
@@ -78,7 +78,7 @@
             android:maxLines="1"
             android:text="1.6솥 · 실시간"
             android:textColor="#64748B"
-            android:textSize="10sp" />
+            android:textSize="12sp" />
     </LinearLayout>
 
     <ImageView
@@ -93,11 +93,11 @@
 
     <ImageView
         android:id="@+id/widget_refresh_btn"
-        android:layout_width="32dp"
-        android:layout_height="32dp"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
         android:background="@drawable/widget_refresh_bg"
         android:contentDescription="새로고침"
-        android:padding="7dp"
+        android:padding="13dp"
         android:scaleType="fitCenter"
         android:src="@drawable/ic_refresh" />
 </LinearLayout>

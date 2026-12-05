@@ -76,6 +76,8 @@ object VoiceOrderParser {
     /** 계산 명령: 포스에서 그 테이블을 누르고 '카드(간편결제)' 버튼까지 누른다 */
     data class ParsedCheckout(val table: String, val raw: String) {
         fun toJson(): JSONObject = JSONObject().put("table", table).put("raw", raw)
+        fun spokenTable(): String = formatTable(table, short = false)
+        fun shortTable(): String = formatTable(table, short = true)
         fun spokenSummary(): String = "${formatTable(table, short = true)} 계산"
         fun shortSummary(): String = spokenSummary()
     }

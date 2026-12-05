@@ -82,8 +82,8 @@ class BluetoothAudioGuard(
                     return
                 } else if (state == BluetoothProfile.STATE_DISCONNECTED) {
                     if (isBusinessDay() && isBusinessHours() && shouldSendMiniAlert()) {
-                        handler.post { onBanner(true, "매장 홈미니 블루투스 연결 끊김 · 터치해 재연결") }
-                        sendDisconnectAlerts("영업 중 주방 태블릿과 매장 홈미니 블루투스 연결이 끊어졌습니다. 확인해 주세요.")
+                        handler.post { onBanner(true, "주방 스피커 블루투스 연결 끊김 · 터치해 재연결") }
+                        sendDisconnectAlerts("영업 중 주방 태블릿과 주방 스피커 블루투스 연결이 끊어졌습니다. 확인해 주세요.")
                     }
                 }
             }
@@ -233,15 +233,15 @@ class BluetoothAudioGuard(
             other != null -> {
                 emitStatus(BtStatus("other", safeDeviceName(other).ifEmpty { "다른 블루투스 기기" }))
                 if (notifyIfDisconnected && isBusinessDay() && isBusinessHours() && shouldSendMiniAlert()) {
-                    handler.post { onBanner(true, "매장 홈미니 블루투스 연결 끊김 · 터치해 재연결") }
-                    sendDisconnectAlerts("영업 중 주방 태블릿과 매장 홈미니 블루투스 연결이 끊어졌습니다. 확인해 주세요.")
+                    handler.post { onBanner(true, "주방 스피커 블루투스 연결 끊김 · 터치해 재연결") }
+                    sendDisconnectAlerts("영업 중 주방 태블릿과 주방 스피커 블루투스 연결이 끊어졌습니다. 확인해 주세요.")
                 }
             }
             else -> {
                 emitStatus(BtStatus("disconnected", targetName))
                 if (notifyIfDisconnected && isBusinessDay() && isBusinessHours() && shouldSendMiniAlert()) {
-                    handler.post { onBanner(true, "매장 홈미니 블루투스 연결 끊김 · 터치해 재연결") }
-                    sendDisconnectAlerts("영업 중 주방 태블릿과 매장 홈미니 블루투스 연결이 끊어졌습니다. 확인해 주세요.")
+                    handler.post { onBanner(true, "주방 스피커 블루투스 연결 끊김 · 터치해 재연결") }
+                    sendDisconnectAlerts("영업 중 주방 태블릿과 주방 스피커 블루투스 연결이 끊어졌습니다. 확인해 주세요.")
                 }
             }
         }
@@ -258,9 +258,9 @@ class BluetoothAudioGuard(
         val proxy = a2dp
         val mini = findHomeMini()
         if (proxy == null || mini == null) {
-            handler.post { onBanner(true, "매장 홈미니 블루투스 연결 실패 (페어링 확인 필요)") }
+            handler.post { onBanner(true, "주방 스피커 블루투스 연결 실패 (페어링 확인 필요)") }
             emitStatus(BtStatus("disconnected", "매장주방홈미니"))
-            sendDisconnectAlerts("매장 홈미니 블루투스 연결에 실패했습니다. 태블릿 블루투스 페어링을 확인해 주세요.")
+            sendDisconnectAlerts("주방 스피커 블루투스 연결에 실패했습니다. 태블릿 블루투스 페어링을 확인해 주세요.")
             return
         }
         val miniName = safeDeviceName(mini).ifEmpty { "매장주방홈미니" }
@@ -312,9 +312,9 @@ class BluetoothAudioGuard(
                 } else {
                     emitStatus(BtStatus("disconnected", miniName))
                 }
-                handler.post { onBanner(true, "매장 홈미니 블루투스 연결 끊김 · 터치해 재연결") }
-                sendLog("블루투스 홈미니 연결 실패 ($reason)")
-                sendDisconnectAlerts("매장 홈미니 블루투스 연결에 실패했습니다. 태블릿 연결 상태를 확인해 주세요.")
+                handler.post { onBanner(true, "주방 스피커 블루투스 연결 끊김 · 터치해 재연결") }
+                sendLog("블루투스 주방 스피커 연결 실패 ($reason)")
+                sendDisconnectAlerts("주방 스피커 블루투스 연결에 실패했습니다. 태블릿 연결 상태를 확인해 주세요.")
             }
         }
     }

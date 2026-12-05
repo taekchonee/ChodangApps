@@ -105,6 +105,8 @@
             </intent-filter>
         </receiver>
 
+        <receiver android:name=".InstallResultReceiver" android:exported="false" />
+
         <!-- 내장 발주에이전트 예약 발송 -->
         <receiver android:name=".balju.BaljuScheduledSend$Receiver" android:exported="false" />
 

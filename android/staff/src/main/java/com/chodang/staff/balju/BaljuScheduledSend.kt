@@ -41,10 +41,17 @@ object BaljuScheduledSend {
         am(ctx).cancel(fireIntent(ctx))
     }
 
-    /** 알람 등록 (부팅 후에도 호출) */
+    /** 알람 등록 (부팅 후에도 호출). sending 상태가 2분 이상 고착되었으면 실패 복구 */
     fun arm(ctx: Context) {
         val j = get(ctx) ?: return
-        if (j.optBoolean("sending") || j.optBoolean("failed")) return
+        if (j.optBoolean("sending")) {
+            val sendingAt = j.optLong("sendingAt", 0L)
+            if (sendingAt == 0L || System.currentTimeMillis() - sendingAt > 2 * 60_000L) {
+                fail(ctx, "예약 문자 발송 응답 시간이 초과(2분)되었습니다.")
+            }
+            return
+        }
+        if (j.optBoolean("failed") || j.optBoolean("sheetFailed")) return
         val at = j.optLong("at")
         if (at < System.currentTimeMillis() - 60_000L) {
             BaljuDailyAlarm.notify(
@@ -121,7 +128,15 @@ object BaljuScheduledSend {
 
         private fun fire(ctx: Context) {
             val j = get(ctx) ?: return
-            if (j.optBoolean("sending")) return
+            if (j.optBoolean("sending")) {
+                val sendingAt = j.optLong("sendingAt", 0L)
+                if (sendingAt > 0L && System.currentTimeMillis() - sendingAt <= 2 * 60_000L) return
+                j.put("sending", false)
+            }
+            if (j.optBoolean("smsSent") && j.optBoolean("sheetFailed")) {
+                retrySheetOnly(ctx, j)
+                return
+            }
             try {
                 if (!BaljuSms.granted(ctx)) {
                     fail(ctx, "SMS·전화 권한이 없어요. 앱을 열어 권한을 허용해 주세요.")
@@ -141,11 +156,34 @@ object BaljuScheduledSend {
                     )
                 }
                 j.put("sending", true)
+                j.put("sendingAt", System.currentTimeMillis())
                 save(ctx, j)
                 BaljuNet.prefs(ctx).edit().putInt("schedParts", parts.size).putBoolean("schedFailed", false).apply()
                 sms.sendMultipartTextMessage(j.optString("to").replace(Regex("[^0-9]"), ""), null, parts, sent, null)
             } catch (e: Exception) {
                 fail(ctx, "발송 오류: ${e.message}")
+            }
+        }
+
+        private fun retrySheetOnly(ctx: Context, j: JSONObject) {
+            j.put("sending", true)
+            j.put("sendingAt", System.currentTimeMillis())
+            save(ctx, j)
+            thread(name = "balju-sheet-retry", isDaemon = true) {
+                try {
+                    BaljuNet.request(ctx, j.optString("kind"), body = j.optJSONObject("body"))
+                    BaljuNet.prefs(ctx).edit().remove("sched").remove("schedParts").remove("schedFailed").apply()
+                    BaljuDailyAlarm.notify(ctx, BaljuDailyAlarm.NOTIF_SCHED_OK, "예약 발주 완료", "${j.optString("name")} 시트 기록을 완료했어요.")
+                } catch (e: Exception) {
+                    runCatching {
+                        j.put("sending", false)
+                        j.put("sheetFailed", true)
+                        j.put("sheetErr", e.message ?: "시트 기록 실패")
+                        save(ctx, j)
+                    }
+                    BaljuDailyAlarm.notify(ctx, BaljuDailyAlarm.NOTIF_SCHED_ERR, "시트 기록 재시도 실패", "문자는 이미 보냈습니다. 시트 기록만 다시 눌러 주세요: ${e.message}")
+                }
+                ctx.sendBroadcast(Intent(ACTION_CHANGED).setPackage(ctx.packageName))
             }
         }
 
@@ -163,15 +201,22 @@ object BaljuScheduledSend {
             val j = get(ctx) ?: return
             val pr = receiver.goAsync()
             thread(name = "balju-sched-log", isDaemon = true) {
-                var text = "${j.optString("name")}에 ${timeLabel(j.optLong("at"))} 예약 문자를 보냈어요."
+                val baseText = "${j.optString("name")}에 ${timeLabel(j.optLong("at"))} 예약 문자를 보냈어요."
                 try {
                     BaljuNet.request(ctx, j.optString("kind"), body = j.optJSONObject("body"))
-                    text += "\n시트에도 기록했어요."
+                    BaljuNet.prefs(ctx).edit().remove("sched").remove("schedParts").remove("schedFailed").apply()
+                    BaljuDailyAlarm.notify(ctx, BaljuDailyAlarm.NOTIF_SCHED_OK, "예약 발주 완료", "$baseText\n시트에도 기록했어요.")
                 } catch (e: Exception) {
-                    text += "\n시트 기록은 실패했어요: ${e.message}"
+                    runCatching {
+                        j.put("sending", false)
+                        j.put("failed", false)
+                        j.put("smsSent", true)
+                        j.put("sheetFailed", true)
+                        j.put("sheetErr", e.message ?: "시트 오류")
+                        save(ctx, j)
+                    }
+                    BaljuDailyAlarm.notify(ctx, BaljuDailyAlarm.NOTIF_SCHED_ERR, "예약 문자 완료 · 시트 기록 실패", "$baseText\n시트 기록은 실패했어요: ${e.message}\n앱의 발주 탭에서 [시트만 다시 기록]을 눌러 주세요.")
                 }
-                BaljuNet.prefs(ctx).edit().remove("sched").remove("schedParts").remove("schedFailed").apply()
-                BaljuDailyAlarm.notify(ctx, BaljuDailyAlarm.NOTIF_SCHED_OK, "예약 발주 완료", text)
                 ctx.sendBroadcast(Intent(ACTION_CHANGED).setPackage(ctx.packageName))
                 pr.finish()
             }

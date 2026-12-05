@@ -57,6 +57,8 @@ class MainActivity : Activity() {
         const val EXTRA_OPEN_TAB = "openTab"
         const val EXTRA_BALJU_REFRESH = "baljuRefresh"
         private const val LOCAL_FALLBACK_URL = "file:///android_asset/staff.html"
+        private const val REQ_BACKUP_EXPORT = 7301
+        private const val REQ_BACKUP_IMPORT = 7302
     }
 
     private lateinit var prefs: Prefs
@@ -74,8 +76,11 @@ class MainActivity : Activity() {
     private var roleApply: ((String) -> Unit)? = null
     private var modeWrap: View? = null
     private var statusTopInset = 0
-    /** 고급 설정 안의 LTE 접속 칸 묶음 (사장님 모드에서만 보임) */
+    /** 고급 설정 안의 LTE 접속·직원 폰 관리 칸 묶음 (사장님 모드에서만 보임) */
     private var lteBoxView: View? = null
+    private var phoneBoxView: View? = null
+    private var phoneListView: LinearLayout? = null
+    private var pendingBackupExportJson: String? = null
     private lateinit var settingsBarWrap: View
     private lateinit var settingsScroll: ScrollView
 
@@ -336,6 +341,7 @@ class MainActivity : Activity() {
         if (requestCode == 202) {
             val granted = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
             if (granted) {
+                AlertService.instance?.ensureMicFgsIfNeeded()
                 AlertService.instance?.syncRoleAndVoice()
                 toast("마이크 권한 허용됨 · 이어폰 버튼 1회(클릭/길게 누르기)로 음성 명령 가능")
             } else {
@@ -387,6 +393,38 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_BACKUP_EXPORT && resultCode == RESULT_OK) {
+            val uri = data?.data
+            val payload = pendingBackupExportJson
+            pendingBackupExportJson = null
+            if (uri != null && !payload.isNullOrEmpty()) {
+                thread {
+                    val ok = runCatching {
+                        contentResolver.openOutputStream(uri)?.use { it.write(payload.toByteArray(Charsets.UTF_8)) } != null
+                    }.getOrDefault(false)
+                    handler.post { toast(if (ok) "포스기 설정 백업 파일을 저장했어요" else "백업 파일 저장에 실패했어요") }
+                }
+            }
+            return
+        }
+        if (requestCode == REQ_BACKUP_IMPORT && resultCode == RESULT_OK) {
+            val uri = data?.data
+            if (uri != null) {
+                thread {
+                    val raw = runCatching {
+                        contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.readText()
+                    }.getOrNull().orEmpty()
+                    handler.post {
+                        if (raw.isBlank() || runCatching { JSONObject(raw) }.isFailure) {
+                            toast("올바른 포스기 백업 파일(.json)이 아닙니다")
+                            return@post
+                        }
+                        confirmRestoreBackup(raw)
+                    }
+                }
+            }
+            return
+        }
         if (::bridge.isInitialized) bridge.onActivityResult(requestCode, resultCode, data)
     }
 
@@ -482,7 +520,7 @@ class MainActivity : Activity() {
     }
 
     private fun updateSalesPill(total: Long) {
-        if (total > 0L) {
+        if (prefs.role == Prefs.ROLE_OWNER && total > 0L) {
             salesPill.text = "%.1f만".format(Locale.US, total / 10000.0)
             salesPill.visibility = View.VISIBLE
         } else {
@@ -522,6 +560,9 @@ class MainActivity : Activity() {
         webView.visibility = if (on) View.GONE else View.VISIBLE
         applyModeBarInset()
         refreshSetupCard()
+        if (on && prefs.lteEnabled) {
+            phoneListView?.let { loadPhoneList(it) }
+        }
         val base = activeBaseUrl()
         if (on && base.isNotEmpty()) {
             thread {
@@ -702,9 +743,9 @@ class MainActivity : Activity() {
             minimumHeight = dp(48)
         }
         val voiceToggleTxt = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        voiceToggleTxt.addView(UiKit.text(this, "이어폰 음성 명령 사용 (TWS)", 14f, UiColors.TEXT_PRIMARY, bold = true))
+        voiceToggleTxt.addView(UiKit.text(this, "이어폰 음성 명령 사용", 14f, UiColors.TEXT_PRIMARY, bold = true))
         voiceToggleTxt.addView(
-            UiKit.text(this, "주방에서 이어폰을 낀 폰만 켜세요 (주방 태블릿은 OFF 유지)", 11.5f, UiColors.TEXT_SECONDARY).apply {
+            UiKit.text(this, "주방에서 이어폰을 낀 폰만 켜세요 (주방 태블릿은 OFF 유지)", 12.5f, UiColors.TEXT_SECONDARY).apply {
                 setPadding(0, dp(2), dp(8), 0)
             }
         )
@@ -720,11 +761,11 @@ class MainActivity : Activity() {
             setPadding(0, dp(4), 0, 0)
         }
         val voiceTitle = UiKit.text(this, "", 13.5f, UiColors.TEXT_PRIMARY, bold = true)
-        val voiceHint = UiKit.text(this, "", 12f, UiColors.TEXT_SECONDARY).apply {
+        val voiceHint = UiKit.text(this, "", 12.5f, UiColors.TEXT_SECONDARY).apply {
             setPadding(0, dp(4), 0, dp(10))
             setLineSpacing(0f, 1.3f)
         }
-        val voiceTestBtn = UiKit.button(this, "주문·완료 시험", UiKit.ButtonStyle.TONAL_PRIMARY, minHeightDp = 48, textSizeSp = 13f) {
+        val voiceTestBtn = UiKit.button(this, "주문·완료 바로 실행", UiKit.ButtonStyle.TONAL_PRIMARY, minHeightDp = 48, textSizeSp = 13f) {
             if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
                 requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 202)
                 toast("먼저 마이크 권한을 허용해 주세요")
@@ -734,11 +775,12 @@ class MainActivity : Activity() {
             if (svc == null) {
                 toast("먼저 상단 알림을 켜 주세요")
             } else {
+                svc.ensureMicFgsIfNeeded()
                 svc.syncRoleAndVoice()
                 svc.voiceOrder.onOrderAction()
             }
         }
-        val walkieTestBtn = UiKit.button(this, "워키토키 시험", UiKit.ButtonStyle.SECONDARY, minHeightDp = 48, textSizeSp = 13f) {
+        val walkieTestBtn = UiKit.button(this, "워키토키 바로 실행", UiKit.ButtonStyle.SECONDARY, minHeightDp = 48, textSizeSp = 13f) {
             if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
                 requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 202)
                 toast("먼저 마이크 권한을 허용해 주세요")
@@ -748,6 +790,7 @@ class MainActivity : Activity() {
             if (svc == null) {
                 toast("먼저 상단 알림을 켜 주세요")
             } else {
+                svc.ensureMicFgsIfNeeded()
                 svc.syncRoleAndVoice()
                 svc.voiceOrder.onWalkieAction()
             }
@@ -811,7 +854,7 @@ class MainActivity : Activity() {
         btnRow.addView(UiKit.button(this, "워키토키 버튼 등록", UiKit.ButtonStyle.SECONDARY, minHeightDp = 48, textSizeSp = 13f) { learnBtn(true) },
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(8) })
         voiceDetailWrap.addView(btnRow)
-        voiceDetailWrap.addView(UiKit.button(this, "버튼을 기본값으로", UiKit.ButtonStyle.OUTLINE, minHeightDp = 44, textSizeSp = 13f) {
+        voiceDetailWrap.addView(UiKit.button(this, "버튼을 기본값으로", UiKit.ButtonStyle.OUTLINE, minHeightDp = 48, textSizeSp = 13f) {
             prefs.btnOrder = ""; prefs.btnWalkie = ""; renderBtnInfo(); toast("기본 버튼으로 되돌렸어요")
         }.apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) } })
         renderBtnInfo()
@@ -875,6 +918,13 @@ class MainActivity : Activity() {
             prefs.role = nextRole
             modeBar?.setSelected(modeIndexOf(nextRole))
             lteBoxView?.visibility = if (prefs.lteEnabled) View.VISIBLE else View.GONE
+            phoneBoxView?.visibility = if (prefs.lteEnabled) View.VISIBLE else View.GONE
+            if (prefs.lteEnabled) {
+                phoneListView?.let { loadPhoneList(it) }
+            }
+            if (nextRole != Prefs.ROLE_OWNER) {
+                salesPill.visibility = View.GONE
+            }
             renderKindsPanel()
             roleDesc.text = roleDescription(nextRole)
             renderVoicePanel()
@@ -977,13 +1027,13 @@ class MainActivity : Activity() {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
             }
-            rateHeader.addView(UiKit.text(this, "음성 속도 (폰 · 주방 스피커 공통)", 14.5f, UiColors.TEXT_PRIMARY, bold = true), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            rateHeader.addView(UiKit.text(this, "음성 속도 (직원·사장님 폰)", 14.5f, UiColors.TEXT_PRIMARY, bold = true), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             rateText = UiKit.badge(this, "", UiColors.PRIMARY_SOFT_BG, UiColors.PRIMARY_PRESSED, UiColors.PRIMARY_LIGHT)
             rateHeader.addView(rateText)
             voiceCard.addView(rateHeader)
 
             voiceCard.addView(
-                UiKit.text(this, "변경하면 이 폰(AI·기본 음성)과 주방 스피커·다른 직원 폰까지 같은 속도로 맞춰집니다.", 12f, UiColors.TEXT_SECONDARY).apply {
+                UiKit.text(this, "변경하면 이 폰(AI·기본 음성)과 다른 직원 폰의 말하기 속도가 맞춰집니다.", 12.5f, UiColors.TEXT_SECONDARY).apply {
                     setPadding(0, dp(3), 0, dp(8))
                     setLineSpacing(0f, 1.25f)
                 }
@@ -1002,7 +1052,7 @@ class MainActivity : Activity() {
                         val next = prefs.rate
                         val base = activeBaseUrl()
                         if (base.isEmpty()) {
-                            toast("이 폰에 %.1f배 적용됨 (포스 연결 시 스피커에도 반영)".format(Locale.US, next))
+                            toast("이 폰에 %.1f배 적용됨 (포스 연결 시 다른 폰에도 반영)".format(Locale.US, next))
                             return
                         }
                         thread {
@@ -1010,7 +1060,7 @@ class MainActivity : Activity() {
                                 JSONObject(http("POST", "$base/api/tts/rate?rate=%.2f".format(Locale.US, next))).optBoolean("ok")
                             }.getOrDefault(false)
                             handler.post {
-                                if (ok) toast("음성 속도 %.1f배 적용 (폰 · 주방 스피커 공통)".format(Locale.US, next))
+                                if (ok) toast("음성 속도 %.1f배 적용 (직원·사장님 폰)".format(Locale.US, next))
                                 else toast("이 폰에만 %.1f배 적용됨 (포스기 업데이트 필요)".format(Locale.US, next))
                             }
                         }
@@ -1045,14 +1095,16 @@ class MainActivity : Activity() {
             initiallyExpanded = false
         ) { body ->
 
-            // 직원 폰 이름·온라인 상태 (사장님 모드 전용)
-            if (prefs.lteEnabled) {
-                val phoneBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-                body.addView(phoneBox)
-                buildPhoneNamesSection(phoneBox)
+            // 직원 폰 이름·온라인 상태 (시작 모드와 무관하게 항상 만들어 applyRole 시 표시/숨김 전환)
+            val phoneBox = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                visibility = if (prefs.lteEnabled) View.VISIBLE else View.GONE
             }
+            phoneBoxView = phoneBox
+            body.addView(phoneBox)
+            buildPhoneNamesSection(phoneBox)
 
-            // LTE 설정은 사장님 모드에서만 보임 (직원 기기에는 아예 표시하지 않음, 모드 전환 시 applyRole 에서 다시 맞춤)
+            // LTE·PIN·백업 설정은 사장님 모드에서만 보임 (직원 기기에는 표시하지 않음)
             val lteBox = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 visibility = if (prefs.lteEnabled) View.VISIBLE else View.GONE
@@ -1088,6 +1140,39 @@ class MainActivity : Activity() {
                 )
 
                 lteBox.addView(UiKit.divider(this, marginV = 16))
+
+                lteBox.addView(UiKit.text(this, "사장님 보안 · 포스기 설정 백업", 14.5f, UiColors.TEXT_PRIMARY, bold = true))
+                lteBox.addView(
+                    UiKit.text(this, "PIN을 바꾸거나, 포스기의 품절·레시피·태블릿·발주 설정을 파일로 저장·복원합니다.", 12.5f, UiColors.TEXT_SECONDARY).apply {
+                        setPadding(0, dp(3), 0, dp(10))
+                    }
+                )
+                lteBox.addView(
+                    UiKit.button(this, "사장님 PIN 변경", UiKit.ButtonStyle.OUTLINE, minHeightDp = 48) {
+                        openChangePinDialog()
+                    }
+                )
+                val backupRow = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                        topMargin = dp(8)
+                    }
+                }
+                backupRow.addView(
+                    UiKit.button(this, "포스기 백업 저장", UiKit.ButtonStyle.TONAL_PRIMARY, minHeightDp = 48, textSizeSp = 13.5f) {
+                        exportPosBackup()
+                    },
+                    LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                )
+                backupRow.addView(
+                    UiKit.button(this, "포스기 백업 복원", UiKit.ButtonStyle.SECONDARY, minHeightDp = 48, textSizeSp = 13.5f) {
+                        importPosBackup()
+                    },
+                    LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(8) }
+                )
+                lteBox.addView(backupRow)
+
+                lteBox.addView(UiKit.divider(this, marginV = 16))
             }
 
             body.addView(UiKit.text(this, "기기 권한 · 절전 설정", 14.5f, UiColors.TEXT_PRIMARY, bold = true))
@@ -1113,7 +1198,7 @@ class MainActivity : Activity() {
             )
             body.addView(permRow)
             body.addView(
-                UiKit.text(this, "삼성 폰: 배터리 → '제한 없음'으로 설정해야 화면이 꺼져도 계속 알림을 받습니다.", 12f, UiColors.TEXT_MUTED).apply {
+                UiKit.text(this, "삼성 폰: 배터리 → '제한 없음'으로 설정해야 화면이 꺼져도 계속 알림을 받습니다.", 12.5f, UiColors.TEXT_MUTED).apply {
                     setPadding(0, dp(6), 0, 0)
                     setLineSpacing(0f, 1.3f)
                 }
@@ -1157,7 +1242,7 @@ class MainActivity : Activity() {
             )
 
             val verName = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrDefault("?")
-            body.addView(UiKit.text(this, "앱 버전 v$verName · 하이브리드 UI 자동 갱신 지원", 12f, UiColors.TEXT_MUTED).apply {
+            body.addView(UiKit.text(this, "앱 버전 v$verName · 하이브리드 UI 자동 갱신 지원", 12.5f, UiColors.TEXT_MUTED).apply {
                 setPadding(0, dp(8), 0, 0)
             })
 
@@ -1174,7 +1259,7 @@ class MainActivity : Activity() {
                     this,
                     "• 매장 포스기의 주방 안내와 국·공기밥 남은 양만 받아 음성으로 읽어 줍니다.\n" +
                         "• 안내할 때만 다른 앱 소리를 잠깐 멈추고 끝나면 원래대로 돌아갑니다.\n" +
-                        "• 발주 탭에서 문자를 보낼 때만 SMS·전화 권한을 요청하며, 위치·마이크·카메라 권한은 요구하지 않습니다.",
+                        "• 발주 탭에서 문자를 보낼 때만 SMS·전화 권한을 요청하고, 음성 명령·워키토키를 쓸 때만 마이크 권한을 요청하며, 위치·카메라 권한은 요구하지 않습니다.",
                     12.5f,
                     UiColors.TEXT_SECONDARY
                 ).apply {
@@ -1314,7 +1399,7 @@ class MainActivity : Activity() {
                     true
                 }.getOrDefault(false)
                 handler.post {
-                    if (ok) toast("연결 확인 완료 · 홈미니와 폰에서 소리를 확인하세요")
+                    if (ok) toast("연결 확인 완료 · 주방 스피커와 폰에서 소리를 확인하세요")
                     else toast("방송 전송에 실패했습니다")
                 }
             } else {
@@ -1519,14 +1604,15 @@ class MainActivity : Activity() {
             }
         )
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        phoneListView = list
         box.addView(list)
         box.addView(
-            UiKit.button(this, "목록 새로고침", UiKit.ButtonStyle.SECONDARY, minHeightDp = 44) { loadPhoneList(list) }.apply {
+            UiKit.button(this, "목록 새로고침", UiKit.ButtonStyle.SECONDARY, minHeightDp = 48) { loadPhoneList(list) }.apply {
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) }
             }
         )
         box.addView(UiKit.divider(this, marginV = 16))
-        loadPhoneList(list)
+        if (prefs.lteEnabled) loadPhoneList(list)
     }
 
     private fun loadPhoneList(list: LinearLayout) {
@@ -1558,14 +1644,26 @@ class MainActivity : Activity() {
                     val model = o.optString("model")
                     val state = if (online) "● 온라인" else "○ 오프라인 · ${if (secAgo < 60) "방금" else "${secAgo / 60}분 전"}"
                     val label = if (name.isEmpty()) "이름 없음 (눌러서 정하기)" else name
-                    val text = listOf(state, label, roleTxt, model).filter { it.isNotEmpty() }.joinToString(" · ")
-                    val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-                    row.addView(
-                        UiKit.button(this, text, UiKit.ButtonStyle.SECONDARY, minHeightDp = 48) {
-                            requirePin({ askPhoneName(dev, name, list) })
-                        },
-                        LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 3f)
-                    )
+                    val line1 = "$state · $label"
+                    val line2 = listOf(roleTxt, model).filter { it.isNotEmpty() }.joinToString(" · ").ifEmpty { "기기 정보 없음" }
+                    val card = LinearLayout(this).apply {
+                        orientation = LinearLayout.VERTICAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        minimumHeight = dp(48)
+                        setPadding(dp(12), dp(8), dp(12), dp(8))
+                        background = UiKit.rippleBg(UiColors.BG_SUBTLE, UiColors.BORDER_SUBTLE, dp(1), dpF(12f), UiColors.RIPPLE_LIGHT)
+                        isClickable = true
+                        isFocusable = true
+                        setOnClickListener { requirePin({ askPhoneName(dev, name, online, list) }) }
+                        addView(UiKit.text(this@MainActivity, line1, 13.5f, UiColors.TEXT_PRIMARY, bold = true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
+                        addView(UiKit.text(this@MainActivity, line2, 12.5f, UiColors.TEXT_SECONDARY).apply {
+                            maxLines = 1
+                            ellipsize = android.text.TextUtils.TruncateAt.END
+                            setPadding(0, dp(2), 0, 0)
+                        })
+                    }
+                    val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+                    row.addView(card, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 3f))
                     row.addView(
                         UiKit.button(this, "찾기", UiKit.ButtonStyle.SECONDARY, minHeightDp = 48) {
                             pingPhone(dev)
@@ -1592,7 +1690,7 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun askPhoneName(dev: String, current: String, list: LinearLayout) {
+    private fun askPhoneName(dev: String, current: String, online: Boolean, list: LinearLayout) {
         val input = android.widget.EditText(this).apply {
             setText(current)
             setSingleLine(true)
@@ -1622,9 +1720,14 @@ class MainActivity : Activity() {
             }
             .setNegativeButton("취소", null)
             .setNeutralButton("목록에서 삭제") { _, _ ->
+                val activeWarn = when {
+                    dev == prefs.deviceId -> "현재 사용 중인 이 폰입니다. 삭제해도 이 앱이 켜져 있으면 곧 다시 목록에 나타납니다.\n\n"
+                    online -> "지금 매장 포스기에 접속 중인 폰입니다. 삭제해도 그 폰이 켜져 있으면 곧 다시 목록에 나타납니다.\n\n"
+                    else -> ""
+                }
                 android.app.AlertDialog.Builder(this)
                     .setTitle("이 폰을 목록에서 지울까요?")
-                    .setMessage("퇴사했거나 폰을 바꾼 경우에 지워요. 이름도 함께 지워져요. 그 폰이 다시 켜지면 '이름 없음'으로 다시 나타나요.")
+                    .setMessage("${activeWarn}퇴사했거나 폰을 바꾼 경우에 지워요. 이름도 함께 지워져요.")
                     .setPositiveButton("삭제") { _, _ ->
                         val base = AlertService.baseUrl(prefs).trimEnd('/')
                         thread {
@@ -1720,12 +1823,34 @@ class MainActivity : Activity() {
             ctx = this,
             labels = listOf("주방", "홀", "KDS", "테이블오더", "사장님"),
             initialIndex = modeIndexOf(prefs.role),
-            heightDp = 44
+            heightDp = 48
         ) { idx ->
             val cur = modeIndexOf(prefs.role)
+            if (idx == cur) return@SegmentedControl
             when (idx) {
-                0 -> roleApply?.invoke(Prefs.ROLE_STAFF)
-                1 -> roleApply?.invoke(Prefs.ROLE_SERVER)
+                0, 1 -> {
+                    val targetRole = if (idx == 1) Prefs.ROLE_SERVER else Prefs.ROLE_STAFF
+                    val targetName = if (idx == 1) "홀" else "주방"
+                    val onLte = AlertService.status.contains("LTE") ||
+                        (prefs.lteEnabled && prefs.extHost.isNotBlank() && activeBaseUrl().contains(prefs.extHost.trim()))
+                    if (prefs.role == Prefs.ROLE_OWNER && onLte) {
+                        modeBar?.setSelected(cur)
+                        android.app.AlertDialog.Builder(this)
+                            .setTitle("⚠️ 외부(LTE)에서 사장님 모드 끄기")
+                            .setMessage("지금 매장 밖(LTE)으로 연결 중입니다.\n여기서 '${targetName}' 모드로 바꾸면 매장에 돌아가실 때까지 사장님 모드로 다시 전환할 수 없습니다.\n그래도 바꿀까요?")
+                            .setPositiveButton("바꾸기") { _, _ -> roleApply?.invoke(targetRole) }
+                            .setNegativeButton("유지", null)
+                            .show()
+                    } else {
+                        modeBar?.setSelected(cur)
+                        android.app.AlertDialog.Builder(this)
+                            .setTitle("${targetName} 모드로 바꿀까요?")
+                            .setMessage(if (idx == 1) "조리완료 알림과 홀 음성 주문을 받는 모드로 바뀝니다." else "신규·추가 주문과 국/밥 알림을 받는 주방 모드로 바뀝니다.")
+                            .setPositiveButton("바꾸기") { _, _ -> roleApply?.invoke(targetRole) }
+                            .setNegativeButton("취소", null)
+                            .show()
+                    }
+                }
                 2 -> { modeBar?.setSelected(cur); confirmModeSwitch(ModeSwitch.KDS) }
                 3 -> { modeBar?.setSelected(cur); confirmModeSwitch(ModeSwitch.MENU) }
                 else -> { modeBar?.setSelected(cur); requirePin({ modeBar?.setSelected(4); roleApply?.invoke(Prefs.ROLE_OWNER) }) }
@@ -1787,6 +1912,114 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun openChangePinDialog() {
+        val base = AlertService.baseUrl(prefs).trimEnd('/')
+        if (base.isEmpty()) { toast("포스기에 연결된 뒤에 변경할 수 있어요"); return }
+        thread {
+            val st = runCatching { JSONObject(http("GET", "$base/api/pin/status")) }.getOrNull()
+            handler.post {
+                if (st == null) { toast("포스기 PIN 상태를 확인하지 못했어요"); return@post }
+                val isSet = st.optBoolean("set")
+                val lock = st.optInt("lock", 0)
+                if (lock > 0) { toast("PIN 입력이 잠겨 있어요. ${lock}초 뒤에 다시 시도해 주세요"); return@post }
+                val oldField = pinField("현재 PIN 4자리")
+                val new1Field = pinField("새 PIN 4자리")
+                val new2Field = pinField("새 PIN 한 번 더")
+                val box = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(24), dp(8), dp(24), 0)
+                    if (isSet) addView(oldField)
+                    addView(new1Field)
+                    addView(new2Field)
+                }
+                android.app.AlertDialog.Builder(this)
+                    .setTitle(if (isSet) "사장님 PIN 변경" else "사장님 PIN 정하기")
+                    .setMessage(if (isSet) "현재 PIN과 새로 쓸 숫자 4자리를 입력하세요." else "사장님 PIN 4자리를 입력하세요.")
+                    .setView(box)
+                    .setPositiveButton("변경") { _, _ ->
+                        val oldPin = oldField.text.toString().filter { it.isDigit() }
+                        val n1 = new1Field.text.toString().filter { it.isDigit() }
+                        val n2 = new2Field.text.toString().filter { it.isDigit() }
+                        if (n1.length != 4 || n1 != n2) { toast("새 PIN은 같은 4자리 숫자여야 해요"); return@setPositiveButton }
+                        thread {
+                            val url = "$base/api/pin/set?pin=${URLEncoder.encode(n1, "UTF-8")}&old=${URLEncoder.encode(oldPin, "UTF-8")}"
+                            val r = runCatching { JSONObject(http("POST", url)) }.getOrNull()
+                            handler.post {
+                                if (r?.optBoolean("ok") == true) {
+                                    pinUnlockedUntil = System.currentTimeMillis() + 5 * 60_000L
+                                    toast("사장님 PIN을 변경했어요")
+                                } else {
+                                    toast(r?.optString("error")?.ifEmpty { null } ?: "PIN 변경에 실패했어요")
+                                }
+                            }
+                        }
+                    }
+                    .setNegativeButton("취소", null)
+                    .show()
+            }
+        }
+    }
+
+    private fun exportPosBackup() {
+        val base = AlertService.baseUrl(prefs).trimEnd('/')
+        if (base.isEmpty()) { toast("포스기에 연결된 뒤에 백업할 수 있어요"); return }
+        requirePin({
+            toast("포스기 설정을 가져오는 중…")
+            thread {
+                val json = runCatching { http("GET", "$base/api/backup/export") }.getOrNull()
+                handler.post {
+                    if (json.isNullOrBlank() || runCatching { JSONObject(json) }.isFailure) {
+                        toast("포스기 백업을 가져오지 못했어요 (포스기 업데이트 확인)")
+                        return@post
+                    }
+                    pendingBackupExportJson = json
+                    val today = java.text.SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(java.util.Date())
+                    val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = "application/json"
+                        putExtra(Intent.EXTRA_TITLE, "chodang-pos-backup-$today.json")
+                    }
+                    startActivityForResult(intent, REQ_BACKUP_EXPORT)
+                }
+            }
+        })
+    }
+
+    private fun importPosBackup() {
+        val base = AlertService.baseUrl(prefs).trimEnd('/')
+        if (base.isEmpty()) { toast("포스기에 연결된 뒤에 복원할 수 있어요"); return }
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+        }
+        startActivityForResult(intent, REQ_BACKUP_IMPORT)
+    }
+
+    private fun confirmRestoreBackup(rawJson: String) {
+        val base = AlertService.baseUrl(prefs).trimEnd('/')
+        if (base.isEmpty()) { toast("포스기에 연결된 뒤에 복원할 수 있어요"); return }
+        android.app.AlertDialog.Builder(this)
+            .setTitle("포스기 설정을 복원할까요?")
+            .setMessage("선택한 백업 파일로 품절·레시피·태블릿·PIN·발주 등 핵심 설정을 덮어씁니다.")
+            .setPositiveButton("복원") { _, _ ->
+                requirePin({
+                    toast("포스기에 백업을 복원하는 중…")
+                    thread {
+                        val res = runCatching { JSONObject(httpPostJson("$base/api/backup/import", rawJson)) }.getOrNull()
+                        handler.post {
+                            if (res?.optBoolean("ok") == true) {
+                                toast(res.optString("message").ifEmpty { "포스기 설정 복원 완료" })
+                            } else {
+                                toast(res?.optString("message")?.ifEmpty { null } ?: "백업 복원에 실패했어요")
+                            }
+                        }
+                    }
+                })
+            }
+            .setNegativeButton("취소", null)
+            .show()
+    }
+
     private fun http(method: String, url: String): String = (URL(url).openConnection() as HttpURLConnection).run {
         requestMethod = method
         connectTimeout = 2000
@@ -1794,6 +2027,21 @@ class MainActivity : Activity() {
         try {
             if (responseCode != 200) throw IllegalStateException("응답 $responseCode")
             inputStream.bufferedReader().readText()
+        } finally {
+            disconnect()
+        }
+    }
+
+    private fun httpPostJson(url: String, body: String): String = (URL(url).openConnection() as HttpURLConnection).run {
+        requestMethod = "POST"
+        doOutput = true
+        setRequestProperty("Content-Type", "application/json; charset=utf-8")
+        connectTimeout = 3000
+        readTimeout = 8000
+        try {
+            outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            if (responseCode !in 200..299) throw IllegalStateException("응답 $responseCode")
+            inputStream.bufferedReader(Charsets.UTF_8).readText()
         } finally {
             disconnect()
         }

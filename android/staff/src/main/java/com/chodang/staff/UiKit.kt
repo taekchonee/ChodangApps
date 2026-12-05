@@ -250,7 +250,7 @@ object UiKit {
                 layoutParams = LayoutParams(sz, sz).apply { rightMargin = dp(ctx, 5) }
             }
             label = TextView(ctx).apply {
-                textSize = 11.5f
+                textSize = 12.5f
                 typeface = Typeface.DEFAULT_BOLD
                 includeFontPadding = false
             }

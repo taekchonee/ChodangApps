@@ -178,6 +178,9 @@ class RiceWidgetProvider : AppWidgetProvider() {
 
         val potsArr = rice.optJSONArray("pots")
         val pots = mutableListOf<PotDraw>()
+        if (cookerPhase == "cooking") {
+            pots += PotDraw(pct = 0, cookingMin = remainMin)
+        }
         if (potsArr != null) {
             // 서버는 다 쓴 빈 솥도 목록에 남겨 주지만, 위젯은 자리가 좁아 밥이 남은 솥만 그림 (하나도 없으면 빈 솥 하나)
             for (i in 0 until potsArr.length()) {
@@ -185,9 +188,6 @@ class RiceWidgetProvider : AppWidgetProvider() {
                 if (pct > 0) pots += PotDraw(pct = pct)
             }
             if (pots.isEmpty() && potsArr.length() > 0) pots += PotDraw(pct = 0)
-        }
-        if (cookerPhase == "cooking") {
-            pots += PotDraw(pct = 0, cookingMin = remainMin)
         }
 
         return RiceState(
@@ -336,7 +336,13 @@ class RiceWidgetProvider : AppWidgetProvider() {
             views.setTextColor(R.id.widget_title, Color.parseColor("#B91C1C"))
             views.setViewVisibility(R.id.widget_badge, View.VISIBLE)
             views.setInt(R.id.widget_badge, "setBackgroundResource", R.drawable.widget_badge_low)
-            views.setTextViewText(R.id.widget_badge, if (compact) "지으세요" else "밥 지으세요")
+            val lowBadge = when {
+                state.remain <= 4 && isCooking -> if (compact) "즉석밥·취사" else "즉석밥 안내 · 취사"
+                state.remain <= 4 -> if (compact) "즉석밥 안내" else "즉석밥 · 밥 지으세요"
+                isCooking -> if (compact) "취사중" else "취사중 · 잔량 부족"
+                else -> if (compact) "지으세요" else "밥 지으세요"
+            }
+            views.setTextViewText(R.id.widget_badge, lowBadge)
             views.setTextColor(R.id.widget_badge, Color.parseColor("#B91C1C"))
             views.setTextViewText(R.id.widget_remain, "약 ${state.remain}공기")
             views.setTextViewTextSize(R.id.widget_remain, TypedValue.COMPLEX_UNIT_SP, remainSp)
@@ -345,6 +351,7 @@ class RiceWidgetProvider : AppWidgetProvider() {
                 isCooking && state.cookerRemainMin >= 0 -> "취사중 ${fmtCook(state.cookerRemainMin)} · $timeStr"
                 isCooking -> "취사중 · $timeStr"
                 isWarming -> "보온중 ${fmtWarm(state.cookerWarmMin)} · $timeStr"
+                state.remain <= 4 -> "즉석밥 안내 · ${"%.1f".format(Locale.US, state.potsNow)}솥 · $timeStr"
                 else -> "${"%.1f".format(Locale.US, state.potsNow)}솥 · $timeStr"
             }
             views.setTextViewText(R.id.widget_sub, sub)

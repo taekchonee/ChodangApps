@@ -68,7 +68,7 @@ class KdsActivity : Activity() {
             port,
             { host?.takeIf { !it.contains(':') } },
             onBanner = { show, text ->
-                btBannerText.text = text.ifEmpty { "매장 홈미니 블루투스 연결 끊김 · 터치해 재연결" }
+                btBannerText.text = text.ifEmpty { "주방 스피커 블루투스 연결 끊김 · 터치해 재연결" }
                 btBanner.visibility = if (show) View.VISIBLE else View.GONE
             },
             onStatus = { st ->
