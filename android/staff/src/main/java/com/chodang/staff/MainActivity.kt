@@ -1805,9 +1805,13 @@ class MainActivity : Activity() {
 /** 폰을 켜거나 앱이 업데이트되면 다시 시작 */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(c: Context, i: Intent) {
-        if (Prefs(c).deviceMode == "menu") return   // 손님 메뉴판 기기는 직원용 자동 시작을 하지 않음 (KDS·직원 기기는 시작)
-        if (Prefs(c).on) runCatching { AlertService.start(c) }
-        runCatching { BaljuDailyAlarm.schedule(c) }
-        runCatching { BaljuScheduledSend.arm(c) }
+        val p = Prefs(c)
+        if (p.deviceMode == ModeSwitch.MENU) return   // 손님 메뉴판 기기는 직원용 자동 시작을 하지 않음
+        if (p.deviceMode == ModeSwitch.KDS) p.on = true
+        if (p.on) runCatching { AlertService.start(c) }
+        if (p.deviceMode == ModeSwitch.STAFF) {
+            runCatching { BaljuDailyAlarm.schedule(c) }
+            runCatching { BaljuScheduledSend.arm(c) }
+        }
     }
 }

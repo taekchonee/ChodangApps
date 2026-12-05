@@ -194,7 +194,8 @@ class AlertService : Service() {
         val onDone: (() -> Unit)? = null,
         val audioClipId: String? = null,
         val local: Boolean = false,  // true 면 PC 음성 대신 폰 내장 음성으로 즉시 읽음 (음성명령 복창용)
-        val liveId: String? = null   // 워키토키 실시간(온에어) 방송 번호
+        val liveId: String? = null,  // 워키토키 실시간(온에어) 방송 번호
+        val urgent: Boolean = false  // 사장님 호출·태블릿 오류 등 긴급 방송 우선 삽입
     ) {
         val isWalkie: Boolean get() = audioClipId != null || liveId != null
     }
@@ -242,13 +243,19 @@ class AlertService : Service() {
      * → Tier 1 고급 AI 여성 음성(캐시/포스기 `/api/tts`) 또는 0ms Tier 2 내장 TTS 읽기
      * → 끝나면 다른 소리 원래대로 복귀. 여러 문장이 와도 하나씩 순서대로 재생.
      */
-    fun speak(text: String, playChime: Boolean = true, onDone: (() -> Unit)? = null, local: Boolean = false) {
+    fun speak(text: String, playChime: Boolean = true, onDone: (() -> Unit)? = null, local: Boolean = false, urgent: Boolean = false) {
         main.post {
             if (!isTtsReady()) {
                 onDone?.invoke()
                 return@post
             }
-            speakQueue.addLast(SpeakItem(text, playChime, onDone, local = local))
+            val item = SpeakItem(text, playChime, onDone, local = local, urgent = urgent)
+            if (urgent) {
+                val idx = speakQueue.indexOfFirst { !it.isWalkie && !it.urgent }.let { if (it < 0) speakQueue.size else it }
+                speakQueue.add(idx, item)
+            } else {
+                speakQueue.addLast(item)
+            }
             if (!speaking) drainSpeak()
         }
     }
@@ -815,7 +822,11 @@ class AlertService : Service() {
             if (lastOkAt > 0L && System.currentTimeMillis() - lastOkAt > 90_000L) since = -1L
             prefs.activeBase = base
             backoffMs = 15_000L
-            val roleLabel = if (prefs.isServerMode) "서빙 알림" else "주방 알림"
+            val roleLabel = when {
+                prefs.deviceMode == ModeSwitch.KDS -> "주방 화면 알림"
+                prefs.isServerMode -> "서빙 알림"
+                else -> "주방 알림"
+            }
             set(if (viaLte) "$roleLabel 받는 중 (LTE)" else "$roleLabel 받는 중")
             try {
                 val j = get("$base/api/announce?since=$since&dev=${URLEncoder.encode(prefs.deviceId, "UTF-8")}&role=${URLEncoder.encode(prefs.role, "UTF-8")}&model=${URLEncoder.encode(Build.MODEL, "UTF-8")}&mode=${URLEncoder.encode(prefs.deviceMode, "UTF-8")}", 35_000)
@@ -828,54 +839,65 @@ class AlertService : Service() {
                 val seq = j.optLong("seq", since)
                 val items = j.optJSONArray("items")
                 if (since >= 0 && items != null) {
-                    if (items.length() > 8) {
-                        sendLog("밀린 방송 ${items.length()}건 건너뜀")
-                    } else {
-                        for (i in 0 until items.length()) {
-                            val item = items.getJSONObject(i)
-                            val target = item.optString("target", "all")
-                            // "찾기" 방송: 번호가 맞는 폰 하나만 소리 낸다
-                            if (target.startsWith("dev:")) {
-                                if (target == "dev:" + prefs.deviceId) speak("이 폰입니다")
-                                continue
-                            }
-                            val shouldPlay = when (prefs.role) {
-                                Prefs.ROLE_SERVER -> target == "server"
-                                // 사장님 모드: 주방·직원 방송 + 서버(홀) 방송("n번 테이블 음식 나왔습니다" 등)도 함께 들음
-                                Prefs.ROLE_OWNER -> target == "owner" ||
-                                    ((target == "all" || target == "phones" || target == "server") && prefs.ownerHears(item.optString("kind", "")))
-                                else -> target == "all" || target == "phones"
-                            }
-                            if (!shouldPlay) continue
-                            val baseTxt = item.optString("text", "")
-                            val audioId = item.optString("audioId", "").trim()
-                            // KDS 모드 기기(주방 화면)에서는 워키토키 생음성은 재생하지 않음 (그 밖의 방송은 직원과 똑같이 받음)
-                            if (audioId.isNotEmpty() && prefs.deviceMode == "kds") continue
-                            if (audioId.isNotEmpty()) {
-                                if (audioId == lastSelfAudioId &&
-                                    System.currentTimeMillis() - lastSelfAudioAt < 30_000L
-                                ) {
-                                    continue
-                                }
-                                if (item.optBoolean("live", false)) {
-                                    playWalkieLive(audioId, baseTxt)
-                                    sendLog("워키토키 온에어 수신: $baseTxt ($audioId)")
-                                } else {
-                                    playWalkieAudio(audioId, baseTxt)
-                                    sendLog("워키토키 재생: $baseTxt ($audioId)")
-                                }
-                                continue
-                            }
-                            if (baseTxt.trim() == lastSelfBroadcastText &&
-                                System.currentTimeMillis() - lastSelfBroadcastAt < 12_000L
+                    var hasRiceEvent = false
+                    val matched = ArrayList<JSONObject>()
+                    for (i in 0 until items.length()) {
+                        val item = items.getJSONObject(i)
+                        val kind = item.optString("kind", "")
+                        if (kind == "rice") hasRiceEvent = true
+                        if (shouldPlayItem(item)) matched.add(item)
+                    }
+                    if (hasRiceEvent) {
+                        runCatching { RiceWidgetProvider.refreshAll(this) }
+                    }
+                    val playList = if (matched.size > 8) {
+                        val isImp: (JSONObject) -> Boolean = { it ->
+                            val t = it.optString("target", "all")
+                            val k = it.optString("kind", "")
+                            t.startsWith("dev:") || it.optBoolean("live", false) || t == "owner" || k == "tabletfail" || k == "ping"
+                        }
+                        val keepGeneral = matched.indices.filter { !isImp(matched[it]) }.takeLast(3).toSet()
+                        val filtered = matched.indices.filter { isImp(matched[it]) || it in keepGeneral }.map { matched[it] }
+                        sendLog("밀린 방송 ${matched.size}건 중 중요+${keepGeneral.size}건만 재생")
+                        filtered
+                    } else matched
+                    for (item in playList) {
+                        val target = item.optString("target", "all")
+                        val kind = item.optString("kind", "")
+                        // "찾기" 방송: 번호가 맞는 폰 하나만 소리 낸다
+                        if (target.startsWith("dev:")) {
+                            if (target == "dev:" + prefs.deviceId) speak("이 폰입니다", urgent = true)
+                            continue
+                        }
+                        val baseTxt = item.optString("text", "")
+                        val audioId = item.optString("audioId", "").trim()
+                        // KDS 모드 기기(주방 화면)에서는 워키토키 생음성은 재생하지 않음 (그 밖의 방송은 직원과 똑같이 받음)
+                        if (audioId.isNotEmpty() && prefs.deviceMode == ModeSwitch.KDS) continue
+                        if (audioId.isNotEmpty()) {
+                            if (audioId == lastSelfAudioId &&
+                                System.currentTimeMillis() - lastSelfAudioAt < 30_000L
                             ) {
                                 continue
                             }
-                            val fullTxt = item.optString("textWithMenu", "").trim()
-                            val txt = if (prefs.announceMenu && fullTxt.isNotEmpty()) fullTxt else baseTxt
-                            speak(txt)
-                            sendLog("방송 읽음: $txt")
+                            if (item.optBoolean("live", false)) {
+                                playWalkieLive(audioId, baseTxt)
+                                sendLog("워키토키 온에어 수신: $baseTxt ($audioId)")
+                            } else {
+                                playWalkieAudio(audioId, baseTxt)
+                                sendLog("워키토키 재생: $baseTxt ($audioId)")
+                            }
+                            continue
                         }
+                        if (baseTxt.trim() == lastSelfBroadcastText &&
+                            System.currentTimeMillis() - lastSelfBroadcastAt < 12_000L
+                        ) {
+                            continue
+                        }
+                        val fullTxt = item.optString("textWithMenu", "").trim()
+                        val txt = if (prefs.announceMenu && fullTxt.isNotEmpty()) fullTxt else baseTxt
+                        val isUrgent = target == "owner" || kind == "tabletfail" || kind == "ping"
+                        speak(txt, urgent = isUrgent)
+                        sendLog("방송 읽음: $txt")
                     }
                 }
                 since = seq
@@ -921,8 +943,25 @@ class AlertService : Service() {
         return found.get()
     }
 
+    private fun shouldPlayItem(item: JSONObject): Boolean {
+        val target = item.optString("target", "all")
+        val kind = item.optString("kind", "")
+        if (target.startsWith("dev:")) return target == "dev:" + prefs.deviceId
+        if (prefs.deviceMode == ModeSwitch.KDS) {
+            return target == "all" || target == "phones" ||
+                (prefs.role == Prefs.ROLE_OWNER && target == "owner")
+        }
+        return when (prefs.role) {
+            Prefs.ROLE_SERVER -> target == "server" || target == "all" || kind == "tabletfail"
+            // 사장님 모드: 주방·직원 방송 + 서버(홀) 방송("n번 테이블 음식 나왔습니다" 등)도 함께 들음
+            Prefs.ROLE_OWNER -> target == "owner" ||
+                ((target == "all" || target == "phones" || target == "server") && prefs.ownerHears(kind))
+            else -> target == "all" || target == "phones"
+        }
+    }
+
     private fun aliveBase(base: String) = runCatching {
-        val j = get("$base/api/announce?since=-1", 1500)
+        val j = get("$base/api/announce?since=-1&probe=1", 1500)
         j.has("seq") && j.has("items")
     }.getOrDefault(false)
 
@@ -954,7 +993,7 @@ class AlertService : Service() {
     }
 
     private fun notification(text: String): Notification {
-        val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        val open = PendingIntent.getActivity(this, 0, Intent(this, LauncherActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val b = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CH) else @Suppress("DEPRECATION") Notification.Builder(this)
         return b.setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
             .setContentTitle("초당예반")
@@ -1014,8 +1053,8 @@ class Prefs(ctx: Context) {
     var announceMenu: Boolean get() = p.getBoolean("announceMenu", false); set(v) = p.edit().putBoolean("announceMenu", v).apply()
     /** 직원/사장 모드에서 TWS 이어폰 음성 명령(조리완료 등) 사용 여부 (태블릿은 기본 OFF) */
     var voiceCmdEnabled: Boolean get() = p.getBoolean("voiceCmdEnabled", false); set(v) = p.edit().putBoolean("voiceCmdEnabled", v).apply()
-    /** 현재 기기에서 TWS 이어폰 음성 명령(MediaSession)을 켜야 하는지 */
-    val isVoiceCmdActive: Boolean get() = isServerMode || voiceCmdEnabled
+    /** 현재 기기에서 TWS 이어폰 음성 명령(MediaSession)을 켜야 하는지 (직원·서빙·사장님 전용 앱 모드에서만 활성) */
+    val isVoiceCmdActive: Boolean get() = deviceMode == ModeSwitch.STAFF && (isServerMode || voiceCmdEnabled)
     /** 이어폰 버튼 설정 (이 기기에만 저장). "" = 기본값, 아니면 "P:2" 처럼 버튼종류:누른 횟수 (P=재생/정지, N=다음곡, V=이전곡) */
     var btnOrder: String get() = p.getString("btnOrder", "") ?: ""; set(v) = p.edit().putString("btnOrder", v).apply()
     var btnWalkie: String get() = p.getString("btnWalkie", "") ?: ""; set(v) = p.edit().putString("btnWalkie", v).apply()

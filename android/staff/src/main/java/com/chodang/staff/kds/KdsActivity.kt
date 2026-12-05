@@ -404,8 +404,16 @@ class KdsActivity : Activity() {
                 Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, dp(20), dp(86)) })
         })
         handler.post(updateCheck)
-        host = prefs.getString("host", null)
-        if (host != null) open(host!!) else find()
+        host = prefs.getString("host", null)?.takeIf { !it.contains(':') || extTarget() != null }
+        if (host == null && prefs.contains("host")) {
+            prefs.edit().remove("host").apply()
+        }
+        if (host != null) {
+            open(host!!)
+            if (onWifi()) find(true)
+        } else {
+            find()
+        }
         handler.postDelayed(watchdog, 20_000)
         if (android.os.Build.VERSION.SDK_INT >= 31 && !btGuard.hasBtPermission()) {
             requestPermissions(arrayOf(android.Manifest.permission.BLUETOOTH_CONNECT), 101)
@@ -416,7 +424,9 @@ class KdsActivity : Activity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == 101 && btGuard.hasBtPermission()) btGuard.start()
+        if (requestCode == 101) {
+            if (btGuard.hasBtPermission()) btGuard.start() else btGuard.refreshStatus()
+        }
     }
 
     override fun onResume() {

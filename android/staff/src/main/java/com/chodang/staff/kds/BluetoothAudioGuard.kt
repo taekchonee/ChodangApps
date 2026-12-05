@@ -81,7 +81,7 @@ class BluetoothAudioGuard(
                     emitStatus(BtStatus("connecting", devName))
                     return
                 } else if (state == BluetoothProfile.STATE_DISCONNECTED) {
-                    if (isBusinessDay() && isBusinessHours()) {
+                    if (isBusinessDay() && isBusinessHours() && shouldSendMiniAlert()) {
                         handler.post { onBanner(true, "매장 홈미니 블루투스 연결 끊김 · 터치해 재연결") }
                         sendDisconnectAlerts("영업 중 주방 태블릿과 매장 홈미니 블루투스 연결이 끊어졌습니다. 확인해 주세요.")
                     }
@@ -181,11 +181,16 @@ class BluetoothAudioGuard(
         val min = cal.get(Calendar.MINUTE)
         val today = todayKey()
 
-        // 매 영업일(화~일) 아침 08:00 자동 연결 시도 (당일 1회)
-        if (hour == 8 && min < 5 && prefs.getString("last_0800_date", "") != today) {
-            prefs.edit().putString("last_0800_date", today).apply()
-            connectHomeMini(reason = "08:00 자동 연결")
-            return
+        // 매 영업일(화~일) 아침 08:00~09:00 자동 연결 시도 (a2dp 프록시 준비된 뒤 시도, 실패 시 2분 간격 재시도)
+        if (hour == 8 && prefs.getString("last_0800_date", "") != today) {
+            if (a2dp != null && shouldSendMiniAlert()) {
+                val lastTry = prefs.getLong("last_0800_try_at", 0L)
+                if (System.currentTimeMillis() - lastTry >= 120_000L) {
+                    prefs.edit().putLong("last_0800_try_at", System.currentTimeMillis()).apply()
+                    connectHomeMini(reason = "08:00 자동 연결")
+                    return
+                }
+            }
         }
 
         // 영업시간(09:00~15:00) 중 끊김 감시 + 그 외 시간도 상단 인디케이터 동기화
@@ -227,14 +232,14 @@ class BluetoothAudioGuard(
             }
             other != null -> {
                 emitStatus(BtStatus("other", safeDeviceName(other).ifEmpty { "다른 블루투스 기기" }))
-                if (notifyIfDisconnected && isBusinessDay() && isBusinessHours()) {
+                if (notifyIfDisconnected && isBusinessDay() && isBusinessHours() && shouldSendMiniAlert()) {
                     handler.post { onBanner(true, "매장 홈미니 블루투스 연결 끊김 · 터치해 재연결") }
                     sendDisconnectAlerts("영업 중 주방 태블릿과 매장 홈미니 블루투스 연결이 끊어졌습니다. 확인해 주세요.")
                 }
             }
             else -> {
                 emitStatus(BtStatus("disconnected", targetName))
-                if (notifyIfDisconnected && isBusinessDay() && isBusinessHours()) {
+                if (notifyIfDisconnected && isBusinessDay() && isBusinessHours() && shouldSendMiniAlert()) {
                     handler.post { onBanner(true, "매장 홈미니 블루투스 연결 끊김 · 터치해 재연결") }
                     sendDisconnectAlerts("영업 중 주방 태블릿과 매장 홈미니 블루투스 연결이 끊어졌습니다. 확인해 주세요.")
                 }
@@ -264,6 +269,9 @@ class BluetoothAudioGuard(
         thread(isDaemon = true, name = "kds-bt-connect") {
             val connected = runCatching { proxy.connectedDevices }.getOrDefault(emptyList())
             if (connected.any { isHomeMini(it) }) {
+                if (reason.startsWith("08:00")) {
+                    prefs.edit().putString("last_0800_date", todayKey()).apply()
+                }
                 handler.post { onBanner(false, "") }
                 emitStatus(BtStatus("mini", miniName))
                 return@thread
@@ -291,6 +299,9 @@ class BluetoothAudioGuard(
             val after = runCatching { proxy.connectedDevices }.getOrDefault(emptyList())
             val connectedMini = after.firstOrNull { isHomeMini(it) }
             if (connectedMini != null) {
+                if (reason.startsWith("08:00")) {
+                    prefs.edit().putString("last_0800_date", todayKey()).apply()
+                }
                 handler.post { onBanner(false, "") }
                 emitStatus(BtStatus("mini", safeDeviceName(connectedMini).ifEmpty { miniName }))
                 sendLog("블루투스 홈미니 연결 성공 ($reason)")
@@ -308,7 +319,13 @@ class BluetoothAudioGuard(
         }
     }
 
+    private fun shouldSendMiniAlert(): Boolean {
+        val role = com.chodang.staff.Prefs(ctx).role
+        return role != com.chodang.staff.Prefs.ROLE_OWNER && findHomeMini() != null
+    }
+
     private fun sendDisconnectAlerts(msg: String) {
+        if (!shouldSendMiniAlert()) return
         val now = System.currentTimeMillis()
         if (now - lastAlertAt < 15 * 60_000L) return
         lastAlertAt = now
