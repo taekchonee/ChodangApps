@@ -818,7 +818,7 @@ class AlertService : Service() {
             val roleLabel = if (prefs.isServerMode) "서빙 알림" else "주방 알림"
             set(if (viaLte) "$roleLabel 받는 중 (LTE)" else "$roleLabel 받는 중")
             try {
-                val j = get("$base/api/announce?since=$since&dev=${URLEncoder.encode(prefs.deviceId, "UTF-8")}&role=${URLEncoder.encode(prefs.role, "UTF-8")}&model=${URLEncoder.encode(Build.MODEL, "UTF-8")}", 35_000)
+                val j = get("$base/api/announce?since=$since&dev=${URLEncoder.encode(prefs.deviceId, "UTF-8")}&role=${URLEncoder.encode(prefs.role, "UTF-8")}&model=${URLEncoder.encode(Build.MODEL, "UTF-8")}&mode=${URLEncoder.encode(prefs.deviceMode, "UTF-8")}", 35_000)
                 if (j.has("rate")) {
                     val srvRate = j.optDouble("rate", -1.0).toFloat()
                     if (srvRate in 0.5f..2.0f && kotlin.math.abs(srvRate - prefs.rate) >= 0.05f) {

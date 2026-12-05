@@ -1554,7 +1554,7 @@ class MainActivity : Activity() {
                     val name = o.optString("name")
                     val online = o.optBoolean("online")
                     val secAgo = o.optLong("secAgo")
-                    val roleTxt = when (o.optString("role")) { "owner" -> "사장님"; "server" -> "홀"; "staff" -> "주방"; else -> "" }
+                    val roleTxt = if (o.optString("mode") == "kds") "KDS 화면" else when (o.optString("role")) { "owner" -> "사장님"; "server" -> "홀"; "staff" -> "주방"; else -> "" }
                     val model = o.optString("model")
                     val state = if (online) "● 온라인" else "○ 오프라인 · ${if (secAgo < 60) "방금" else "${secAgo / 60}분 전"}"
                     val label = if (name.isEmpty()) "이름 없음 (눌러서 정하기)" else name

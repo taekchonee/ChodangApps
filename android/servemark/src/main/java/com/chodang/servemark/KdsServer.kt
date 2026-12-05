@@ -525,7 +525,7 @@ class KdsServer(
                 sock.soTimeout = 40_000
                 val since = q("since")?.toLongOrNull() ?: -1L
                 val ip = sock.inetAddress?.hostAddress ?: "?"
-                val res = announcer.poll(since, ip, 25_000, q("dev").orEmpty(), q("role").orEmpty(), q("model").orEmpty())
+                val res = announcer.poll(since, ip, 25_000, q("dev").orEmpty(), q("role").orEmpty(), q("model").orEmpty(), q("mode").orEmpty())
                 res.put("rate", getTtsRate().toDouble())
                 send(sock, 200, "application/json; charset=utf-8", res.toString().toByteArray())
             }
