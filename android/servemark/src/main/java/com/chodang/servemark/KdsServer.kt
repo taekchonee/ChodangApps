@@ -200,7 +200,7 @@ class KdsServer(
 
     private fun stateJson(): String {
         refreshWeatherIfDue()
-        val obj = org.json.JSONObject(kitchen.json())
+        val obj = org.json.JSONObject(kitchen.json { tablet?.memoTexts(it).orEmpty() })
         obj.put("notice", todos.getNotice())
         obj.put("todos", org.json.JSONObject(todos.listJson()).optJSONArray("items") ?: org.json.JSONArray())
         obj.put("soup", org.json.JSONObject(soup.json()))
@@ -447,6 +447,7 @@ class KdsServer(
                 }
             }
             method == "POST" && path == "/api/cook" && id != null -> {
+                val latch = java.util.concurrent.CountDownLatch(1)
                 main.post {
                     val table = kitchen.cook(id, System.currentTimeMillis())
                     Diag.add("주방 조리완료: $id${if (table != null) " ($table)" else ""}")
@@ -455,7 +456,9 @@ class KdsServer(
                         announcer.say(msg, mini = false, phones = true, target = "server", kind = "ready")
                     }
                     onChange()
+                    latch.countDown()
                 }
+                runCatching { latch.await(1000, java.util.concurrent.TimeUnit.MILLISECONDS) }
                 send(sock, 200, "application/json", "{\"ok\":true}".toByteArray())
             }
             method == "POST" && path == "/api/cook_voice" -> {
@@ -518,7 +521,9 @@ class KdsServer(
                 }
             }
             method == "POST" && path == "/api/undo" && id != null -> {
-                main.post { kitchen.undo(id); Diag.add("주방 되돌리기: $id"); onChange() }
+                val latch = java.util.concurrent.CountDownLatch(1)
+                main.post { kitchen.undo(id); Diag.add("주방 되돌리기: $id"); onChange(); latch.countDown() }
+                runCatching { latch.await(1000, java.util.concurrent.TimeUnit.MILLISECONDS) }
                 send(sock, 200, "application/json", "{\"ok\":true}".toByteArray())
             }
             method == "GET" && path == "/api/announce" -> {

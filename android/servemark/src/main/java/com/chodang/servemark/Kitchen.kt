@@ -172,14 +172,16 @@ class Kitchen(context: Context) {
     var menuShort: (String) -> String = { RemoteConfig.menuShort(it) }
     private fun ev(key: String) { RemoteConfig.phrase(key).takeIf { it.isNotBlank() }?.let { announce?.invoke(it) } }
 
-    /** 묶음 조리 메뉴가 다른 테이블에서 이미 조리 대기 중이면 "제육 총 n개 입니다" 문구를 만든다 (n = KDS 묶음 조리 합계 = 대기 중인 수량 + 이번 수량) */
+    /** 묶음 조리 메뉴가 다른 테이블에서 이미 조리 대기 중이면 "제육 총 n개 입니다" 문구를 만든다 (n = KDS 묶음 조리 합계 = 전체 미조리 대기 합계) */
     private fun batchPhrases(table: String, added: Map<String, Int>): Map<String, String> {
         val out = LinkedHashMap<String, String>()
         added.forEach { (name, q) ->
             val b = BATCH.firstOrNull { name.contains(it) } ?: return@forEach
-            val waiting = tickets.filter { it.table != table && it.voided == 0L && it.served == 0L && it.cooked == 0L }
+            val otherWaiting = tickets.filter { it.table != table && it.voided == 0L && it.served == 0L && it.cooked == 0L }
                 .sumOf { t -> t.items.filterKeys { it.contains(b) }.values.sum() }
-            if (waiting > 0 && q > 0) out[name] = RemoteConfig.batchPhrase(b, waiting + q)
+            val totalWaiting = tickets.filter { it.voided == 0L && it.served == 0L && it.cooked == 0L }
+                .sumOf { t -> t.items.filterKeys { it.contains(b) }.values.sum() }
+            if (otherWaiting > 0 && q > 0 && totalWaiting > 0) out[name] = RemoteConfig.batchPhrase(b, totalWaiting)
         }
         return out
     }
@@ -233,12 +235,22 @@ class Kitchen(context: Context) {
     @Synchronized fun itemsOf(t: String): Map<String, Int> = lastItems[t] ?: emptyMap()
 
     /** 주방 화면용 JSON (서버 스레드에서 읽음) */
-    fun json(): String = snapshot.let {
+    fun json(memoLookup: ((String) -> List<String>)? = null): String = snapshot.let {
         val cfg = RemoteConfig.forKds()
-        JSONObject(it).put("now", System.currentTimeMillis()).put("cfg", cfg)
+        val root = JSONObject(it).put("now", System.currentTimeMillis()).put("cfg", cfg)
             .put("low", cfg.get("low")).put("extra", cfg.get("extra")).put("batch", cfg.get("batch"))
             .put("stats", statsJson())
-            .toString()
+        if (memoLookup != null) {
+            val arr = root.optJSONArray("tickets")
+            if (arr != null) {
+                for (i in 0 until arr.length()) {
+                    val tObj = arr.optJSONObject(i) ?: continue
+                    val lines = memoLookup(tObj.optString("table"))
+                    if (lines.isNotEmpty()) tObj.put("memo", JSONArray(lines))
+                }
+            }
+        }
+        root.toString()
     }
 
     // ---------------- 홀 화면을 읽고 반영 ----------------
@@ -303,6 +315,8 @@ class Kitchen(context: Context) {
         // 조리할 메뉴가 빠졌으면 → "메뉴변경 발생"
         if (needsCooking(removed)) ev("change")
         val live = tickets.filter { it.table == table && it.voided == 0L && it.served == 0L }
+        val open = live.lastOrNull { it.cooked == 0L }
+        val willMakeChangeCard = open == null && needsCooking(added) && needsCooking(removed)
         // 빠진 메뉴: 조리 전 티켓 먼저, 없으면 조리완료 티켓에서 빼고 취소선으로 남깁니다.
         removed.forEach { (k, q) ->
             var left = q
@@ -318,12 +332,13 @@ class Kitchen(context: Context) {
                     val d = minOf(a.qty, fromAdds); a.qty -= d; fromAdds -= d
                 }
                 t.adds.removeAll { it.qty <= 0 }
-                t.cancelled[k] = (t.cancelled[k] ?: 0) + take
-                t.cancelAt = now
+                if (!willMakeChangeCard || t.cooked == 0L) {
+                    t.cancelled[k] = (t.cancelled[k] ?: 0) + take
+                    t.cancelAt = now
+                }
                 left -= take
             }
         }
-        val open = live.lastOrNull { it.cooked == 0L }
         if (added.isNotEmpty()) {
             if (open != null) added.forEach { (k, q) ->
                 open.items[k] = (open.items[k] ?: 0) + q
@@ -337,8 +352,9 @@ class Kitchen(context: Context) {
                 }
             }
         }
-        // 조리 전 티켓에 조리할 메뉴가 하나도 안 남으면 → 전체 취소로 보여 줌
-        tickets.filter { it.voided == 0L && it.cooked == 0L && !needsCooking(it.items) }.forEach {
+        if (needsCooking(added)) batchCheck(table, added)
+        // 미서빙 티켓에 조리할 메뉴가 하나도 안 남으면 → 전체 취소로 보여 줌 (조리완료 후 서빙 전 포함)
+        tickets.filter { it.voided == 0L && it.served == 0L && !needsCooking(it.items) }.forEach {
             if (it.cancelled.isNotEmpty()) it.voided = now
         }
         tickets.removeAll { it.voided == 0L && it.cooked == 0L && !needsCooking(it.items) && it.cancelled.isEmpty() }
@@ -547,7 +563,18 @@ class Kitchen(context: Context) {
         tickets.any { it.table == table && it.cooked == 0L && it.voided == 0L && it.served == 0L && needsCooking(it.items) }
 
     @Synchronized fun undo(id: Long) {
-        tickets.firstOrNull { it.id == id && it.cooked > 0L }?.let { it.cooked = 0L; save() }
+        val t = tickets.firstOrNull { it.id == id && it.cooked > 0L } ?: return
+        val parent = tickets.firstOrNull {
+            it.id != t.id && it.table == t.table && it.voided == 0L && it.served == 0L && it.cooked == 0L && it.created == t.created
+        }
+        if (parent != null) {
+            t.items.forEach { (k, q) -> parent.items[k] = (parent.items[k] ?: 0) + q }
+            t.adds.forEach { a -> parent.adds += a }
+            tickets.remove(t)
+        } else {
+            t.cooked = 0L
+        }
+        save()
     }
 
     // ---------------- 저장 ----------------

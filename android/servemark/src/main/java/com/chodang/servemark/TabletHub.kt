@@ -381,6 +381,7 @@ class TabletHub(
     // ------------------------------------------------------------------
 
     @Synchronized fun memos(): List<Memo> = memos.values.toList()
+    @Synchronized fun memoTexts(table: String): List<String> = memos[table]?.lines.orEmpty()
     @Synchronized fun memoVersion(): Long = memoVersion
     @Synchronized fun ackMemo(table: String) {
         if (memos.remove(table) != null) { memoVersion++; Diag.add("요청사항 메모 확인: ${table}번") }
