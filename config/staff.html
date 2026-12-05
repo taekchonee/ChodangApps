@@ -1016,17 +1016,18 @@ input[type=range]{
 
   async function pollKitchen(force = false) {
     if (state.tab !== 'kitchen') return;
-    if (!state.alertOn && Bridge) {
-      showEmptyState(true, '주방 알림이 꺼져 있어요', '알림을 켜면 실시간 주문 방송과\n국·공기밥 남은 양을 바로 확인할 수 있어요.');
+    if (!apiBase() && !isHttpOrigin) {
+      if (!state.alertOn && Bridge) {
+        showEmptyState(true, '주방 알림이 꺼져 있어요', '알림을 켜면 실시간 주문 방송과\n국·공기밥 남은 양을 바로 확인할 수 있어요.');
+      } else {
+        showEmptyState(false, '매장 포스기와 연결을 기다리고 있어요', '매장 Wi-Fi 또는 LTE가 연결되면\n남은 양이 자동으로 표시됩니다.');
+      }
       $('soupList').innerHTML = '';
       state.soupSig = '';
       return;
     }
-    if (!apiBase() && !isHttpOrigin) {
-      showEmptyState(false, '매장 포스기와 연결을 기다리고 있어요', '매장 Wi-Fi 또는 LTE가 연결되면\n남은 양이 자동으로 표시됩니다.');
-      $('soupList').innerHTML = '';
-      state.soupSig = '';
-      return;
+    if (!state.alertOn && Bridge) {
+      showEmptyState(true, '알림 벨이 꺼져 있어요', '음성 방송은 울리지 않지만 아래에서 국·공기밥 잔량은 확인할 수 있습니다.');
     }
     try {
       const [soup, todos, notice] = await Promise.all([
@@ -1047,7 +1048,7 @@ input[type=range]{
         } else if (riceItem) {
           state.lastDashCooker = String(riceItem.cookerStatus || '').trim();
         }
-        $('emptyStateCard').classList.add('hidden');
+        if (state.alertOn || !Bridge) $('emptyStateCard').classList.add('hidden');
         if (Bridge && Bridge.updateSales) {
           Bridge.updateSales(Number(soup.stats && soup.stats.totalSales) || 0);
         }
@@ -2311,6 +2312,8 @@ input[type=range]{
 
   function openEditPctSheet(key, title, item, cap, rest, unit) {
     let pct = Math.round((Number(item.pct) || 0) / 5) * 5;
+    let serv = Number.isFinite(Number(item.serv)) ? Number(item.serv) : (cap * pct / 100);
+    const hasServStep = key !== 'rice' && cap > 0;
     const canDeletePot = key === 'rice' && item.idx >= 0;
     openSheet(title, '실제로 남은 양에 맞게 슬라이더나 버튼으로 조절해 주세요', (box, close) => {
       box.innerHTML = `
@@ -2324,6 +2327,10 @@ input[type=range]{
           <button class="btn btn-secondary btn-sm" data-add="10">+10%</button>
           <button class="btn btn-secondary btn-sm" data-set="100">가득</button>
         </div>
+        ${hasServStep ? `<div class="btn-row" style="margin-top:8px">
+          <button class="btn btn-tonal btn-sm" data-serv="-1">−1${unit}</button>
+          <button class="btn btn-tonal btn-sm" data-serv="1">+1${unit}</button>
+        </div>` : ''}
         <div class="btn-row" style="margin-top:16px">
           <button class="btn btn-outline" id="epCancel">취소</button>
           <button class="btn btn-primary grow-15" id="epSave">저장</button>
@@ -2332,19 +2339,28 @@ input[type=range]{
       const rng = box.querySelector('#epRange');
       const paint = () => {
         box.querySelector('#epPrev').innerHTML = `<div class="vessel-item">${vesselSvg({ ...item, pct, now: true }, true)}</div>`;
-        box.querySelector('#epBig').textContent = `${pct}%`;
-        const mine = cap * pct / 100;
+        box.querySelector('#epBig').textContent = hasServStep ? `${Math.round(serv)}${unit} (${pct}%)` : `${pct}%`;
+        const mine = hasServStep ? serv : (cap * pct / 100);
         box.querySelector('#epInfo').textContent = `이 용기 약 ${Math.round(mine)}${unit} · 전체 약 ${Math.round(rest + mine)}${unit}`;
         rng.value = pct;
       };
-      rng.oninput = () => { pct = Number(rng.value); paint(); };
-      box.querySelectorAll('[data-set]').forEach((b) => b.onclick = () => { pct = Number(b.dataset.set); paint(); });
-      box.querySelectorAll('[data-add]').forEach((b) => b.onclick = () => { pct = Math.max(0, Math.min(100, pct + Number(b.dataset.add))); paint(); });
+      rng.oninput = () => { pct = Number(rng.value); serv = cap * pct / 100; paint(); };
+      box.querySelectorAll('[data-set]').forEach((b) => b.onclick = () => { pct = Number(b.dataset.set); serv = cap * pct / 100; paint(); });
+      box.querySelectorAll('[data-add]').forEach((b) => b.onclick = () => { pct = Math.max(0, Math.min(100, pct + Number(b.dataset.add))); serv = cap * pct / 100; paint(); });
+      box.querySelectorAll('[data-serv]').forEach((b) => b.onclick = () => {
+        serv = Math.max(0, Math.min(cap, Math.round(serv) + Number(b.dataset.serv)));
+        pct = cap > 0 ? Math.round(serv / cap * 100) : 0;
+        paint();
+      });
       box.querySelector('#epCancel').onclick = close;
       box.querySelector('#epSave').onclick = () => {
         close();
         const label = title.includes('· ') ? title.split('· ')[1] : title;
-        postSoup(`/api/soup/set?key=${encodeURIComponent(key)}&i=${item.idx}&pct=${pct}`, key, `${label} ${pct}%로 보정`);
+        if (hasServStep) {
+          postSoup(`/api/soup/set?key=${encodeURIComponent(key)}&i=${item.idx}&serv=${serv.toFixed(1)}`, key, `${label} ${Math.round(serv)}${unit}로 보정`);
+        } else {
+          postSoup(`/api/soup/set?key=${encodeURIComponent(key)}&i=${item.idx}&pct=${pct}`, key, `${label} ${pct}%로 보정`);
+        }
       };
       const delPotBtn = box.querySelector('#epDeletePot');
       if (delPotBtn) {

@@ -650,6 +650,43 @@ class Soup(context: Context) {
         return true
     }
 
+    /** 직원이 실제 인분/공기 단위로 바트·솥 남은 양을 직접 보정 */
+    @Synchronized fun setServings(key: String, i: Int, serv: Double): Boolean {
+        if (!started(key)) return false
+        val now = System.currentTimeMillis()
+        if (key == RICE) {
+            ensureRiceDay(now)
+            val pots = ricePotList(); if (i !in pots.indices) return false
+            val maxBowls = rice().perPot.toDouble().coerceAtLeast(1.0)
+            snapshot(key)
+            pots[i].amt = serv.coerceIn(0.0, maxBowls)
+            pots[i].placeholder = false
+            saveRicePots(pots)
+            Diag.add("공기밥 ${i + 1}번째 솥 ${"%.1f".format(pots[i].amt)}공기로 고침 → ${pots.sumOf { it.amt }.roundToInt()}공기")
+            checkRice(now)
+            return true
+        }
+        val p = pots().firstOrNull { it.key == key } ?: return false
+        val v = vats(key); if (i !in v.indices) return false
+        snapshot(key)
+        v[i].amt = serv.coerceIn(0.0, v[i].cap)
+        saveVats(key, v)
+        Diag.add("${p.name} ${v[i].size} 바트 ${"%.1f".format(v[i].amt)}${p.unit}로 고침 → ${"%.1f".format(vats(key).sumOf { it.amt })}${p.unit}")
+        checkSoup(p)
+        return true
+    }
+
+    /** +1 / -1 인분(공기) 단위 보정 */
+    @Synchronized fun step(key: String, i: Int, delta: Int): Boolean {
+        if (!started(key)) return false
+        if (key == RICE) {
+            val pots = ricePotList(); if (i !in pots.indices) return false
+            return setServings(key, i, pots[i].amt + delta)
+        }
+        val v = vats(key); if (i !in v.indices) return false
+        return setServings(key, i, v[i].amt + delta)
+    }
+
     /**
      * 솥 수 맞추기 (0.1 단위, 하루 중 언제든). 나머지 솥이 있으면 그게 '지금' 솥.
      * 처음이면 그때부터 셈 시작, 이미 세는 중이면 남은 밥만 맞춤(짓는 중인 밥·오늘 판매 기록은 그대로).
@@ -816,6 +853,7 @@ class Soup(context: Context) {
             }
             open("miyeok")
             Diag.add("미역국 120분 조리 완료 → 바트 채움 + 가스밸브 차단 호출")
+            announce?.invoke("미역국 120분 조리가 완료되었습니다. 바트를 확인해 주세요")
             fireMiyeokDoneWebhook()
         }
     }
@@ -857,6 +895,12 @@ class Soup(context: Context) {
     @Volatile private var lastRiceOpenAt = 0L
     @Volatile private var lastAutoCookAt = 0L
 
+    private fun isNearClose(now: Long): Boolean {
+        val rc = rice()
+        val m = minuteOfDay(now)
+        return rc.closeMin > 0 && m >= rc.closeMin - 30 && m < rc.closeMin
+    }
+
     private fun checkRice(now: Long) {
         if (!started(RICE)) return
         val short = pendingRice() - riceAmts().sum()
@@ -872,11 +916,17 @@ class Soup(context: Context) {
         if (m < 8 * 60 || m >= rice().closeMin) return
         if (now - lastRiceOpenAt < 3 * 60_000L) return
         val low = plan(now).low
+        val nearClose = isNearClose(now)
         val alerted = prefs.getBoolean("alerted_rice", false)
         if (low && !alerted) {
             prefs.edit().putBoolean("alerted_rice", true).apply()
-            Diag.add("공기밥 부족 예상 → 방송")
-            if (rice().say.isNotBlank()) announce?.invoke(rice().say)
+            if (nearClose) {
+                Diag.add("공기밥 마감 임박 부족 → 즉석밥 안내")
+                announce?.invoke("마감 전이라 새 밥을 짓기엔 늦어요. 부족하면 즉석밥을 준비해 주세요")
+            } else {
+                Diag.add("공기밥 부족 예상 → 방송")
+                if (rice().say.isNotBlank()) announce?.invoke(rice().say)
+            }
         } else if (!low && alerted) prefs.edit().putBoolean("alerted_rice", false).apply()
     }
 
@@ -949,6 +999,7 @@ class Soup(context: Context) {
                     }
                 })
                 .put("toClose", pl.toClose.roundToInt()).put("runOut", pl.runOut).put("low", pl.low)
+                .put("nearClose", isNearClose(now))
                 .put("closed", minuteOfDay(now) >= rc.closeMin)
             val (lv, say, why) = riceAdvice(now, a.sum(), pl, cs, rc)
             o.put("adviceLevel", lv).put("adviceSay", say).put("adviceWhy", why)
@@ -986,6 +1037,7 @@ class Soup(context: Context) {
         }
         if (pl.runOut < 0) return Triple("ok", "오늘은 더 안 지어도 돼요", "$head\n마감까지 약 ${pl.toClose.roundToInt()}공기 필요")
         val dl = pl.runOut - rc.cookMin
+        if (dl <= 0 && isNearClose(now)) return Triple("warn", "마감 임박 · 부족하면 즉석밥 준비", "$head\n마감(${rc.close}) 전이라 새 밥 짓기는 늦고 약 ${pl.runOut}분 뒤 바닥 예상")
         if (dl <= 0) return Triple("danger", "지금 지으세요", "$head\n약 ${pl.runOut}분 뒤 바닥 · 밥 짓는 데 ${rc.cookMin}분")
         return Triple(if (dl <= 15) "warn" else "ok", "${hhmm(dl)}까지만 지으면 돼요", "$head\n약 ${pl.runOut}분 뒤 바닥 · 밥 짓는 데 ${rc.cookMin}분")
     }

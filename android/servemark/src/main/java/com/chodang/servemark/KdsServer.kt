@@ -590,8 +590,21 @@ class KdsServer(
             }
             method == "POST" && path == "/api/soup/set" -> {
                 val ok = run {
-                    val k = q("key"); val i = q("i")?.toIntOrNull(); val p = q("pct")?.toIntOrNull()
-                    if (k == null || i == null || p == null) false else soup.set(k, i, p)
+                    val k = q("key"); val i = q("i")?.toIntOrNull()
+                    val serv = q("serv")?.toDoubleOrNull(); val p = q("pct")?.toIntOrNull()
+                    when {
+                        k == null || i == null -> false
+                        serv != null -> soup.setServings(k, i, serv)
+                        p != null -> soup.set(k, i, p)
+                        else -> false
+                    }
+                }
+                send(sock, 200, "application/json; charset=utf-8", soupJsonWithStats().replaceFirst("{", "{\"ok\":$ok,").toByteArray())
+            }
+            method == "POST" && path == "/api/soup/step" -> {
+                val ok = run {
+                    val k = q("key"); val i = q("i")?.toIntOrNull(); val d = q("delta")?.toIntOrNull()
+                    if (k == null || i == null || d == null) false else soup.step(k, i, d)
                 }
                 send(sock, 200, "application/json; charset=utf-8", soupJsonWithStats().replaceFirst("{", "{\"ok\":$ok,").toByteArray())
             }
