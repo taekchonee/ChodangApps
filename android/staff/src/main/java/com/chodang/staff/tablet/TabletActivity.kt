@@ -63,6 +63,23 @@ class TabletActivity : Activity() {
     private val updater by lazy { com.chodang.staff.Updater(this, "staff-alert.apk") }
     private val prefs get() = getSharedPreferences("tablet", Context.MODE_PRIVATE)
     private var host: String? = null
+
+    /** 같은 와이파이 주소("192.168.0.9")면 8080 포트, 외부 주소("이름:포트")면 그대로 */
+    private fun baseOf(h: String): String = if (h.contains(':')) "http://$h" else "http://$h:$port"
+
+    /** 사장님 모드 기기에서만: 외부(LTE) 접속 주소 "호스트:포트" (설정이 없으면 null) */
+    private fun extTarget(): String? = runCatching {
+        val p = com.chodang.staff.Prefs(this)
+        if (p.lteEnabled && p.extHost.isNotBlank() && p.extPort > 0) "${p.extHost.trim()}:${p.extPort}" else null
+    }.getOrNull()
+
+    private fun onWifi(): Boolean = runCatching {
+        val cm = getSystemService(android.net.ConnectivityManager::class.java)
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork)
+        caps != null && caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)
+    }.getOrDefault(true)
+
+    private var extTick = 0
     @Volatile private var searching = false
     @Volatile private var pageLoaded = false
     private var failCount = 0
@@ -87,7 +104,10 @@ class TabletActivity : Activity() {
             thread {
                 val ok = h != null && (alive(h) || alive(h))
                 handler.post {
-                    if (ok) failCount = 0 else { failCount++; if (failCount >= 2) find() }
+                    if (ok) {
+                        failCount = 0
+                        if (h != null && h.contains(':') && ++extTick % 4 == 0) find(true)   // 외부(LTE) 연결 중: 매장 와이파이가 다시 잡히는지 조용히 확인
+                    } else { failCount++; if (failCount >= 2) find() }
                 }
             }
             handler.postDelayed(this, 30_000)
@@ -163,7 +183,7 @@ class TabletActivity : Activity() {
                     // 매장 포스기 화면 밖으로는 못 나가게 (손님이 다른 사이트로 새지 않도록)
                     val u = request?.url ?: return true
                     val h = u.host?.lowercase().orEmpty()
-                    return !((u.scheme == "http") && (h == host?.lowercase() || h.startsWith("192.168.") || h.startsWith("10.")))
+                    return !((u.scheme == "http") && (h == host?.substringBefore(':')?.lowercase() || h.startsWith("192.168.") || h.startsWith("10.")))
                 }
                 override fun onPageFinished(v: WebView?, url: String?) {
                     pageLoaded = true; failCount = 0
@@ -281,7 +301,7 @@ class TabletActivity : Activity() {
 
     private fun open(h: String) {
         failCount = 0
-        web.loadUrl("http://$h:$port/tablet")
+        web.loadUrl("${baseOf(h)}/tablet")
     }
 
     private fun askHost() {
@@ -302,15 +322,15 @@ class TabletActivity : Activity() {
             .show()
     }
 
-    /** 같은 와이파이(앞 3자리 같은 주소)에서 포스기 서버를 찾습니다. */
-    private fun find() {
+    /** 같은 와이파이(앞 3자리 같은 주소)에서 포스기 서버를 찾고, 못 찾으면(사장님 모드만) 외부(LTE) 주소로 붙어 봅니다. background=true 면 화면 표시 없이 조용히 */
+    private fun find(background: Boolean = false) {
         if (searching) return
         searching = true
-        showSearching("매장 포스기를 찾고 있어요", "포스기와 같은 와이파이에 연결되어 있는지 확인해 주세요")
+        if (!background) showSearching("매장 포스기를 찾고 있어요", "포스기와 같은 와이파이에 연결되어 있는지 확인해 주세요")
         thread {
             val cur = host
-            val found = AtomicReference<String?>(if (cur != null && alive(cur)) cur else null)
-            if (found.get() == null) {
+            val found = AtomicReference<String?>(if (cur != null && !cur.contains(':') && alive(cur)) cur else null)
+            if (found.get() == null && onWifi()) {
                 val prefix = myPrefix()
                 if (prefix != null) {
                     val pool = Executors.newFixedThreadPool(32)
@@ -320,6 +340,10 @@ class TabletActivity : Activity() {
                     pool.shutdownNow()
                 }
             }
+            if (found.get() == null) {
+                val ext = extTarget()
+                if (ext != null && (alive(ext) || alive(ext))) found.set(ext)
+            }
             handler.post {
                 searching = false
                 val h = found.get()
@@ -327,7 +351,7 @@ class TabletActivity : Activity() {
                     val changed = host != h
                     host = h; prefs.edit().putString("host", h).apply()
                     if (changed || !pageLoaded) open(h)
-                } else {
+                } else if (!background) {
                     if (!pageLoaded) { spinner.visibility = View.GONE; title.text = "포스기를 찾지 못했어요"; sub.text = "10초 뒤 다시 찾아요. 계속 안 되면 '포스기 주소 직접 입력'을 눌러 주세요" }
                     handler.postDelayed({ find() }, 10_000)
                 }
@@ -336,8 +360,8 @@ class TabletActivity : Activity() {
     }
 
     private fun alive(h: String): Boolean = try {
-        (URL("http://$h:$port/api/tablet/wait").openConnection() as HttpURLConnection).run {
-            connectTimeout = 700; readTimeout = 1500
+        (URL("${baseOf(h)}/api/tablet/wait").openConnection() as HttpURLConnection).run {
+            if (h.contains(':')) { connectTimeout = 2500; readTimeout = 3500 } else { connectTimeout = 700; readTimeout = 1500 }
             val ok = responseCode == 200 && inputStream.bufferedReader().readText().contains("\"bowls\"")
             disconnect(); ok
         }

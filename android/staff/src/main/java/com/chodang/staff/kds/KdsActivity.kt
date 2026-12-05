@@ -66,7 +66,7 @@ class KdsActivity : Activity() {
         BluetoothAudioGuard(
             this,
             port,
-            { host },
+            { host?.takeIf { !it.contains(':') } },
             onBanner = { show, text ->
                 btBannerText.text = text.ifEmpty { "매장 홈미니 블루투스 연결 끊김 · 터치해 재연결" }
                 btBanner.visibility = if (show) View.VISIBLE else View.GONE
@@ -115,6 +115,23 @@ class KdsActivity : Activity() {
         }
     }
     private var host: String? = null
+
+    /** 같은 와이파이 주소("192.168.0.9")면 8080 포트, 외부 주소("이름:포트")면 그대로 */
+    private fun baseOf(h: String): String = if (h.contains(':')) "http://$h" else "http://$h:$port"
+
+    /** 사장님 모드 기기에서만: 외부(LTE) 접속 주소 "호스트:포트" (설정이 없으면 null) */
+    private fun extTarget(): String? = runCatching {
+        val p = com.chodang.staff.Prefs(this)
+        if (p.lteEnabled && p.extHost.isNotBlank() && p.extPort > 0) "${p.extHost.trim()}:${p.extPort}" else null
+    }.getOrNull()
+
+    private fun onWifi(): Boolean = runCatching {
+        val cm = getSystemService(android.net.ConnectivityManager::class.java)
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork)
+        caps != null && caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)
+    }.getOrDefault(true)
+
+    private var extTick = 0
     @Volatile private var searching = false
     @Volatile private var pageLoaded = false
     private var failCount = 0
@@ -129,6 +146,8 @@ class KdsActivity : Activity() {
                     if (ok) {
                         failCount = 0
                         banner.visibility = View.GONE
+                        // 외부(LTE) 주소로 붙어 있는 동안은 가끔 매장 와이파이가 다시 잡히는지 확인 (조용히)
+                        if (h != null && h.contains(':') && ++extTick % 4 == 0) find(true)
                     } else {
                         failCount++
                         if (pageLoaded) banner.visibility = View.VISIBLE
@@ -183,7 +202,7 @@ class KdsActivity : Activity() {
                     val uri = request?.url ?: return true
                     val h = uri.host?.lowercase().orEmpty()
                     val allowed = (uri.scheme == "http" || uri.scheme == "https") && (
-                        (host != null && h == host!!.lowercase()) ||
+                        (host != null && h == host!!.substringBefore(':').lowercase()) ||
                             h == "127.0.0.1" || h == "localhost" ||
                             h.startsWith("192.168.") || h.startsWith("10.")
                         )
@@ -456,22 +475,24 @@ class KdsActivity : Activity() {
         loadingOverlay.visibility = View.GONE
         banner.visibility = View.GONE
         failCount = 0
-        web.loadUrl("http://$h:$port/")
+        web.loadUrl("${baseOf(h)}/")
     }
 
-    /** 같은 와이파이(앞 3자리 같은 주소)에서 주방 화면 서버를 찾습니다. */
-    private fun find() {
+    /** 같은 와이파이(앞 3자리 같은 주소)에서 주방 화면 서버를 찾고, 못 찾으면(사장님 모드만) 외부(LTE) 주소로 붙어 봅니다. background=true 면 화면 표시 없이 조용히 */
+    private fun find(background: Boolean = false) {
         if (searching) return
         searching = true
-        if (!pageLoaded) {
-            showSearchingState()
-        } else {
-            banner.visibility = View.VISIBLE
+        if (!background) {
+            if (!pageLoaded) {
+                showSearchingState()
+            } else {
+                banner.visibility = View.VISIBLE
+            }
         }
         thread {
             val cur = host
-            val found = AtomicReference<String?>(if (cur != null && alive(cur)) cur else null)
-            if (found.get() == null) {
+            val found = AtomicReference<String?>(if (cur != null && !cur.contains(':') && alive(cur)) cur else null)
+            if (found.get() == null && onWifi()) {
                 val prefix = myPrefix()
                 if (prefix != null) {
                     val pool = Executors.newFixedThreadPool(32)
@@ -483,15 +504,19 @@ class KdsActivity : Activity() {
                     pool.shutdownNow()
                 }
             }
+            if (found.get() == null) {
+                val ext = extTarget()
+                if (ext != null && (alive(ext) || alive(ext))) found.set(ext)
+            }
             handler.post {
                 searching = false
                 val h = found.get()
                 if (h != null) {
                     val changed = host != h
                     host = h; prefs.edit().putString("host", h).apply()
-                    if (changed || !pageLoaded) open(h) else { loadingOverlay.visibility = View.GONE; banner.visibility = View.GONE; failCount = 0 }
-                    sendLog("포스기 연결됨 ($h)")
-                } else {
+                    if (changed || !pageLoaded) open(h) else if (!background) { loadingOverlay.visibility = View.GONE; banner.visibility = View.GONE; failCount = 0 }
+                    sendLog(if (h.contains(':')) "포스기 연결됨 (외부 LTE)" else "포스기 연결됨 ($h)")
+                } else if (!background) {
                     if (!pageLoaded) {
                         showNotFoundState()
                     }
@@ -502,8 +527,8 @@ class KdsActivity : Activity() {
     }
 
     private fun alive(h: String): Boolean = try {
-        (URL("http://$h:$port/api/state").openConnection() as HttpURLConnection).run {
-            connectTimeout = 700; readTimeout = 1500
+        (URL("${baseOf(h)}/api/state").openConnection() as HttpURLConnection).run {
+            if (h.contains(':')) { connectTimeout = 2500; readTimeout = 3500 } else { connectTimeout = 700; readTimeout = 1500 }
             val ok = responseCode == 200 && inputStream.bufferedReader().readText().contains("\"tickets\"")
             disconnect(); ok
         }
@@ -514,7 +539,7 @@ class KdsActivity : Activity() {
         thread(isDaemon = true) {
             runCatching {
                 val q = java.net.URLEncoder.encode(text, "UTF-8")
-                (URL("http://$h:$port/api/log?app=kds&msg=$q").openConnection() as HttpURLConnection).run {
+                (URL("${baseOf(h)}/api/log?app=kds&msg=$q").openConnection() as HttpURLConnection).run {
                     requestMethod = "POST"; connectTimeout = 1000; readTimeout = 1500
                     responseCode; disconnect()
                 }
