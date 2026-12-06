@@ -19,6 +19,7 @@ import android.webkit.PermissionRequest
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -29,6 +30,7 @@ import com.chodang.unified.core.DeviceRole
 import com.chodang.unified.core.PosConfigStore
 import com.chodang.unified.core.RolePrefs
 import com.chodang.unified.net.NsdDiscoverer
+import com.chodang.unified.net.PosHubService
 import org.json.JSONObject
 import java.io.File
 import java.net.URL
@@ -116,6 +118,16 @@ class UnifiedWebActivity : Activity() {
                         loadOfflineFallback(currentAssetName)
                     }
                 }
+
+                override fun onReceivedHttpError(
+                    view: WebView,
+                    request: WebResourceRequest,
+                    errorResponse: WebResourceResponse
+                ) {
+                    if (request.isForMainFrame && errorResponse.statusCode >= 400 && !lastLoadedUrl.startsWith("file://")) {
+                        loadOfflineFallback(currentAssetName)
+                    }
+                }
             }
         }
         setContentView(webView)
@@ -129,8 +141,22 @@ class UnifiedWebActivity : Activity() {
             }
         }
 
+        PosHubService.onPortBound = { boundPort ->
+            runOnUiThread {
+                if (prefs.role == DeviceRole.POS && boundPort > 0 && currentAssetName == "pos.html") {
+                    val expected = "http://127.0.0.1:$boundPort/pos"
+                    if (lastLoadedUrl != expected) {
+                        lastLoadedUrl = expected
+                        webView.loadUrl(expected)
+                    }
+                }
+            }
+        }
+
         registerReceiver(screenOffReceiver, IntentFilter(Intent.ACTION_SCREEN_OFF))
-        if (prefs.role == DeviceRole.KDS) {
+        if (prefs.role == DeviceRole.POS) {
+            runCatching { PosHubService.start(this) }
+        } else if (prefs.role == DeviceRole.KDS) {
             btGuard.start()
         } else if (prefs.role == DeviceRole.STAFF) {
             voiceCtrl.startMediaSession()
@@ -203,6 +229,7 @@ class UnifiedWebActivity : Activity() {
 
     override fun onDestroy() {
         StaffAlertService.onStatusChanged = null
+        PosHubService.onPortBound = null
         runCatching { unregisterReceiver(screenOffReceiver) }
         nsd.stop()
         btGuard.stop()
@@ -243,6 +270,10 @@ class UnifiedWebActivity : Activity() {
         if (assetName == "setup.html") {
             nsd.start()
             loadOfflineFallback("setup.html")
+            return
+        }
+        if (assetName == "pos.html" && prefs.role == DeviceRole.POS && PosHubService.activePort <= 0) {
+            loadOfflineFallback("pos.html")
             return
         }
         val base = prefs.activeBaseUrl()

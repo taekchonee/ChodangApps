@@ -22,6 +22,13 @@ class PosHubService : Service() {
         private const val CHANNEL_ID = "unified_pos_hub"
         private const val NOTIF_ID = 2001
 
+        @Volatile
+        var activePort: Int = 0
+            private set
+
+        @Volatile
+        var onPortBound: ((Int) -> Unit)? = null
+
         fun start(context: Context) {
             val intent = Intent(context, PosHubService::class.java)
             if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(intent)
@@ -29,6 +36,7 @@ class PosHubService : Service() {
         }
 
         fun stop(context: Context) {
+            activePort = 0
             context.stopService(Intent(context, PosHubService::class.java))
         }
     }
@@ -50,12 +58,21 @@ class PosHubService : Service() {
             startForeground(NOTIF_ID, notif)
         }
 
-        val port = RolePrefs(this).posPort
-        server = PosHubServer(this, port).also { it.start() }
-        advertiser = NsdAdvertiser(this).also { it.start(port) }
+        val prefs = RolePrefs(this)
+        val requestedPort = prefs.posPort
+        val hub = PosHubServer(this, requestedPort)
+        val actualPort = hub.start()
+        server = hub
+        activePort = actualPort
+        if (actualPort > 0 && actualPort != requestedPort) {
+            prefs.posPort = actualPort
+        }
+        advertiser = NsdAdvertiser(this).also { it.start(actualPort) }
+        onPortBound?.invoke(actualPort)
     }
 
     override fun onDestroy() {
+        activePort = 0
         advertiser?.stop()
         server?.stop()
         super.onDestroy()

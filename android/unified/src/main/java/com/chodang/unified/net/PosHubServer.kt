@@ -50,6 +50,10 @@ class PosHubServer(
     @Volatile
     private var running = false
 
+    @Volatile
+    var boundPort: Int = port
+        private set
+
     private class SseClient(val socket: Socket, val out: OutputStream) {
         @Synchronized
         fun send(event: String, dataJson: String): Boolean = runCatching {
@@ -67,24 +71,40 @@ class PosHubServer(
         }.getOrDefault(false)
     }
 
-    fun start() {
-        if (running) return
+    fun start(): Int {
+        if (running) return boundPort
         running = true
         runtime.onPushStateChanged = { broadcastSse("state", buildStateString()) }
         runtime.announcer.onEventEmitted = { evt -> broadcastSse("announce", evt.toString()) }
 
-        Thread {
-            runCatching {
-                val ss = ServerSocket()
-                ss.reuseAddress = true
-                ss.bind(InetSocketAddress(port))
-                serverSocket = ss
-                while (running) {
-                    val client = ss.accept()
-                    executor.execute { handleClient(client) }
+        // 기본 포트(예: 8080)가 다른 앱에 점유되어 있으면 자동으로 다음 빈 포트를 바인딩합니다.
+        val candidates = linkedSetOf(port, 8081, 8082, 8083, 8084, 8085, 8088, 8089, 8090, 0)
+        var boundSocket: ServerSocket? = null
+        for (candidate in candidates) {
+            val attempt = runCatching {
+                ServerSocket().apply {
+                    reuseAddress = true
+                    bind(InetSocketAddress(candidate))
                 }
+            }.getOrNull()
+            if (attempt != null) {
+                boundSocket = attempt
+                boundPort = attempt.localPort
+                break
             }
-        }.start()
+        }
+        serverSocket = boundSocket
+
+        if (boundSocket != null) {
+            Thread {
+                runCatching {
+                    while (running) {
+                        val client = boundSocket.accept()
+                        executor.execute { handleClient(client) }
+                    }
+                }
+            }.start()
+        }
 
         // SSE 연결 유지용 15초 핑
         Thread {
@@ -93,6 +113,8 @@ class PosHubServer(
                 sseClients.removeIf { !it.ping() }
             }
         }.start()
+
+        return boundPort
     }
 
     fun stop() {
