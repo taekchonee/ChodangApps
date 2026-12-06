@@ -137,6 +137,39 @@ automation:
                     - switch.maejang_ojingeodeung
           - conditions:
               - condition: template
+                value_template: "{{ trigger.json.op == 'heater_set' and trigger.json.mode == 'off' }}"
+            sequence:
+              - action: switch.turn_off
+                target:
+                  entity_id:
+                    - switch.relki_1_sujeo_mul
+                    - switch.relki_2_dunggulre
+          - conditions:
+              - condition: template
+                value_template: "{{ trigger.json.op == 'heater_set' and trigger.json.mode == 'sujeo' }}"
+            sequence:
+              - action: switch.turn_off
+                target:
+                  entity_id: switch.relki_2_dunggulre
+              - delay:
+                  seconds: 2
+              - action: switch.turn_on
+                target:
+                  entity_id: switch.relki_1_sujeo_mul
+          - conditions:
+              - condition: template
+                value_template: "{{ trigger.json.op == 'heater_set' and trigger.json.mode == 'tea' }}"
+            sequence:
+              - action: switch.turn_off
+                target:
+                  entity_id: switch.relki_1_sujeo_mul
+              - delay:
+                  seconds: 2
+              - action: switch.turn_on
+                target:
+                  entity_id: switch.relki_2_dunggulre
+          - conditions:
+              - condition: template
                 value_template: "{{ trigger.json.op == 'group_signs' and trigger.json.on == false }}"
             sequence:
               - action: switch.turn_off
@@ -146,3 +179,36 @@ automation:
                     - switch.maejang_doroibgu_ganpan
                     - switch.maejang_ganpan_mulri
                     - switch.maejang_ojingeodeung
+          - conditions:
+              - condition: template
+                value_template: "{{ trigger.json.op == 'heater_set' and trigger.json.mode == 'off' }}"
+            sequence:
+              - action: switch.turn_off
+                target:
+                  entity_id:
+                    - switch.relki_1_sujeo_mul
+                    - switch.relki_2_dunggulre
+          - conditions:
+              - condition: template
+                value_template: "{{ trigger.json.op == 'heater_set' and trigger.json.mode == 'sujeo' }}"
+            sequence:
+              - action: switch.turn_off
+                target:
+                  entity_id: switch.relki_2_dunggulre
+              - delay:
+                  seconds: 2
+              - action: switch.turn_on
+                target:
+                  entity_id: switch.relki_1_sujeo_mul
+          - conditions:
+              - condition: template
+                value_template: "{{ trigger.json.op == 'heater_set' and trigger.json.mode == 'tea' }}"
+            sequence:
+              - action: switch.turn_off
+                target:
+                  entity_id: switch.relki_1_sujeo_mul
+              - delay:
+                  seconds: 2
+              - action: switch.turn_on
+                target:
+                  entity_id: switch.relki_2_dunggulre

@@ -23,6 +23,8 @@ class HaControl(context: Context) {
         const val AC_INNER = "climate.maejang_siseutem_eeokeon_ceonjanghyeong_anjjog"
         const val SW_HOOD = "switch.maejang_hudeuseuwici"
         const val SW_NOODLE = "switch.maejang_nudeulrobo_cadangi"
+        const val SW_HEATER_SUJEO = "switch.relki_1_sujeo_mul"
+        const val SW_HEATER_TEA = "switch.relki_2_dunggulre"
         const val SCRIPT_DISHWASHER = "script.chodang_dishwasher_toggle"
 
         val HALL_LIGHTS = listOf(
@@ -45,6 +47,7 @@ class HaControl(context: Context) {
 
         private val VALID_AC_MODES = setOf("cool", "heat", "fan_only", "dry", "auto", "off")
         private val VALID_FAN_MODES = setOf("low", "medium", "high", "auto")
+        private val VALID_HEATER_MODES = setOf("off", "sujeo", "tea")
     }
 
     private val prefs = context.applicationContext.getSharedPreferences("ha_ctrl", Context.MODE_PRIVATE)
@@ -63,6 +66,8 @@ class HaControl(context: Context) {
     private var optNoodleOn = false
     private var optLightsOnCount = 0
     private var optSignsOnCount = 0
+    private var optHeaterMode = "off"
+    private var optHeaterLast = "tea"
     private var dishUntilMs = 0L
 
     fun setToken(raw: String): Boolean {
@@ -97,7 +102,7 @@ class HaControl(context: Context) {
                 val map = HashMap<String, JSONObject>()
                 val want = buildSet {
                     add(AC_ENTRANCE); add(AC_INNER)
-                    add(SW_HOOD); add(SW_NOODLE); add(SCRIPT_DISHWASHER)
+                    add(SW_HOOD); add(SW_NOODLE); add(SW_HEATER_SUJEO); add(SW_HEATER_TEA); add(SCRIPT_DISHWASHER)
                     addAll(HALL_LIGHTS); addAll(SIGN_SWITCHES)
                 }
                 for (i in 0 until arr.length()) {
@@ -141,6 +146,13 @@ class HaControl(context: Context) {
         }
         m[SW_HOOD]?.let { optHoodOn = it.optString("state") == "on" }
         m[SW_NOODLE]?.let { optNoodleOn = it.optString("state") == "on" }
+        val hSujeo = m[SW_HEATER_SUJEO]?.optString("state") == "on"
+        val hTea = m[SW_HEATER_TEA]?.optString("state") == "on"
+        when {
+            hTea && !hSujeo -> { optHeaterMode = "tea"; optHeaterLast = "tea" }
+            hSujeo && !hTea -> { optHeaterMode = "sujeo"; optHeaterLast = "sujeo" }
+            else -> optHeaterMode = "off"
+        }
         optLightsOnCount = HALL_LIGHTS.count { id -> m[id]?.optString("state") == "on" }
         optSignsOnCount = SIGN_SWITCHES.count { id -> m[id]?.optString("state") == "on" }
     }
@@ -218,6 +230,22 @@ class HaControl(context: Context) {
                         .put("signsOn", sOn)
                         .put("signsTotal", SIGN_SWITCHES.size)
                 )
+                val hMode = if (m.containsKey(SW_HEATER_SUJEO) || m.containsKey(SW_HEATER_TEA)) {
+                    val hS = m[SW_HEATER_SUJEO]?.optString("state") == "on"
+                    val hT = m[SW_HEATER_TEA]?.optString("state") == "on"
+                    when {
+                        hT && !hS -> "tea"
+                        hS && !hT -> "sujeo"
+                        else -> "off"
+                    }
+                } else optHeaterMode
+                root.put(
+                    "heater",
+                    JSONObject()
+                        .put("on", hMode != "off")
+                        .put("mode", hMode)
+                        .put("lastTarget", optHeaterLast)
+                )
             }
 
             root.toString()
@@ -284,6 +312,16 @@ class HaControl(context: Context) {
                 payload.put("on", on)
                 logLabel = "간판 전체 " + (if (on) "켜기" else "끄기")
             }
+            "heater_set" -> {
+                val mode = req.optString("mode").trim()
+                if (mode !in VALID_HEATER_MODES) return err("잘못된 온수기 모드입니다.")
+                payload.put("mode", mode)
+                logLabel = when (mode) {
+                    "sujeo" -> "온수기 수저물 가열"
+                    "tea" -> "온수기 둥굴레차 가열"
+                    else -> "온수기 끄기"
+                }
+            }
             else -> return err("알 수 없는 제어 명령입니다.")
         }
 
@@ -333,6 +371,11 @@ class HaControl(context: Context) {
                 "dishwasher_toggle" -> dishUntilMs = System.currentTimeMillis() + 12_000L
                 "group_lights" -> optLightsOnCount = if (p.optBoolean("on")) HALL_LIGHTS.size else 0
                 "group_signs" -> optSignsOnCount = if (p.optBoolean("on")) SIGN_SWITCHES.size else 0
+                "heater_set" -> {
+                    val m = p.optString("mode", "off")
+                    optHeaterMode = m
+                    if (m == "sujeo" || m == "tea") optHeaterLast = m
+                }
             }
         }
     }
@@ -367,7 +410,7 @@ class HaControl(context: Context) {
     }
 
     private fun isAllowed(role: String, op: String): Boolean = when (role) {
-        "owner" -> op in setOf("ac_mode", "ac_temp", "ac_fan", "ac_power", "switch_set", "dishwasher_toggle", "group_lights", "group_signs")
+        "owner" -> op in setOf("ac_mode", "ac_temp", "ac_fan", "ac_power", "switch_set", "dishwasher_toggle", "group_lights", "group_signs", "heater_set")
         "server" -> op in setOf("ac_mode", "ac_temp", "ac_fan", "ac_power")
         "staff" -> op in setOf("switch_set", "dishwasher_toggle")
         else -> false
