@@ -881,6 +881,9 @@ class AlertService : Service() {
      * - "xylophone": 기존 4음 실로폰 (C5-E5-G5-C6 + BT 깨우기 0.40초)
      * - "off": 무음 (0ms)
      */
+    /** 워키토키 시작음: 앱 알림 벨과 같은 소리 (앞부분의 이어폰 깨우기 톤 포함). 재생 길이(ms) 반환 */
+    fun playWalkieChime(): Long = runCatching { playChime() }.getOrDefault(0L)
+
     private fun playChime(): Long {
         val style = prefs.chimeStyle
         val rate = 44100

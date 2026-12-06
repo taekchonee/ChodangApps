@@ -430,7 +430,9 @@ class VoiceOrderController(
             // 블루투스 이어폰은 마이크 연결이 끝난 뒤에 띠링을 낸다 (연결 전에 내면 안 들림). 2초를 넘기면 그냥 낸다
             val beepAndRecord = {
                 if (state == State.LISTENING && sessionToken == token) {
-                    playCueTone(high = true)
+                    // 시작음은 앱 알림 벨(고급 벨)을 재활용한다. 벨 앞부분에 이어폰 깨우기 톤이 들어 있다
+                    val chimeMs = AlertService.instance?.playWalkieChime()?.takeIf { it > 0L }
+                        ?: run { playCueTone(high = true); 110L }
                     main.postDelayed({
                         if (state != State.LISTENING || sessionToken != token) return@postDelayed
                     val dest = when (prefs.role) {
@@ -444,14 +446,14 @@ class VoiceOrderController(
                     thread(name = "walkie-rec", isDaemon = true) {
                         recordWalkieAudio(token)
                     }
-                    }, 510L)
+                    }, chimeMs + 400L)
                 }
             }
             if (btUsed) waitBtReadyThen(token, t0, beepAndRecord) else beepAndRecord()
         }, 120L)
     }
 
-    /** 블루투스 마이크(SCO) 연결이 잡힐 때까지 기다렸다가 action 실행 (최대 2초) */
+    /** 블루투스 마이크(SCO) 연결이 잡힐 때까지 기다렸다가 action 실행 (최대 3.5초, 이어폰마다 깨는 시간이 달라서 여유를 둠) */
     private fun waitBtReadyThen(token: Int, startAt: Long, action: () -> Unit) {
         val ready = if (Build.VERSION.SDK_INT >= 31) {
             am.communicationDevice?.let { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO || it.type == AudioDeviceInfo.TYPE_BLE_HEADSET } == true
@@ -459,7 +461,7 @@ class VoiceOrderController(
             @Suppress("DEPRECATION")
             am.isBluetoothScoOn
         }
-        if (ready || System.currentTimeMillis() - startAt >= 2000L) {
+        if (ready || System.currentTimeMillis() - startAt >= 3500L) {
             action()
             return
         }
