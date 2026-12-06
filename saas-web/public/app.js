@@ -441,38 +441,53 @@ function renderStep3(s) {
       'AI 모델이 사장님 포스기에 딱 맞는 전용 설정을 완성했어요!';
   }
 
-  // 오른쪽 쇼케이스: 이 매장만의 테이블·구역·대분류·실제 세부 메뉴명 노출 (코드·JSON 비공개)
+  // 오른쪽 검은 터미널 카드: 스크롤/복사 없이 매장 실제 테이블·메뉴+가격 라인만 세련되게 노출 (핵심 규칙은 SEALED)
   const zones = r.zoneTabs || [];
   const cats = r.menuCategoryTabs || [];
   const pays = r.paymentButtons || [];
   const grid = r.menuGrid;
-  const gridTxt = grid && grid.cols >= 2 && grid.rows >= 2 ? `${grid.cols}×${grid.rows}` : '맞춤형';
-  document.getElementById('customHighlightGrid').innerHTML = [
-    `<div class="stat-box"><span>연동 테이블</span><b>${r.tableCount || 0}곳</b></div>`,
-    `<div class="stat-box"><span>구역·층</span><b>${zones.length ? zones.map((z) => esc(z.label)).join(', ') : '단일 홀'}</b></div>`,
-    `<div class="stat-box"><span>메뉴 대분류</span><b>${cats.length ? cats.map((c) => esc(c.label)).join(', ') : '기본'}</b></div>`,
-    `<div class="stat-box"><span>연동 메뉴판</span><b>${r.menuCount || 0}개 (${gridTxt})</b></div>`,
-    `<div class="stat-box"><span>결제 버튼</span><b>${pays.length ? pays.map((p) => esc(p.label)).slice(0, 3).join(', ') : '자동'}</b></div>`,
-    `<div class="stat-box"><span>전용 키 연동</span><b>${prov && prov.configReady ? '준비 완료' : '생성 중'}</b></div>`,
-  ].join('');
+  const gridTxt = grid && grid.cols >= 2 && grid.rows >= 2 ? `${grid.cols}x${grid.rows}` : 'CUSTOM';
 
   const menuList = Object.keys(r.menusByCategory || {}).length
     ? Object.values(r.menusByCategory).flat()
     : r.menuHitboxes || [];
   const seen = new Set();
-  const chips = [];
+  const uniqueMenus = [];
   menuList.forEach((m) => {
     if (m && m.label && !seen.has(m.label)) {
       seen.add(m.label);
-      chips.push(m.price ? `${m.label} · ${m.price}` : m.label);
+      uniqueMenus.push({ name: m.label, price: m.price || '연동됨' });
     }
   });
-  document.getElementById('customMenuChips').innerHTML = chips.length
-    ? chips.slice(0, 30).map((c) => `<span class="chip">${esc(c)}</span>`).join('')
-    : '<span class="muted small">포스기 맞춤 메뉴 매핑 완료</span>';
 
+  const shownMenus = uniqueMenus.slice(0, 8);
+  const moreCount = Math.max(0, uniqueMenus.length - shownMenus.length);
+  const menuLines = shownMenus.length
+    ? shownMenus.map(
+        (m, idx) =>
+          `    <span class="t-menu">"${esc(m.name)}"</span>: <span class="t-price">"${esc(m.price)}"</span>${idx < shownMenus.length - 1 || moreCount > 0 ? ',' : ''}`
+      )
+    : ['    <span class="t-ok">"auto_menu_sync": "ACTIVE"</span>'];
+  if (moreCount > 0) {
+    menuLines.push(`    <span class="t-dim">// ... 외 ${moreCount}개 매장 메뉴 실측 좌표 매핑 완료</span>`);
+  }
+
+  const lines = [
+    `<span class="t-dim">// [${esc(s.storeName || s.code)}] 전용 앱 맞춤 프로파일 생성 완료</span>`,
+    `<span class="t-ok">✔ STATUS</span>       : <span class="t-ok">${prov && prov.configReady ? 'VERIFIED & READY' : 'BUILDING...'}</span>`,
+    `<span class="t-key">store_license</span>  : "${esc(s.licenseKey || '-')}"`,
+    `<span class="t-key">floor_zones</span>    : ${r.tableCount || 0} tables (${zones.length ? esc(zones.map((z) => z.label).join(', ')) : 'Single Hall'})`,
+    `<span class="t-key">menu_layout</span>    : ${esc(gridTxt)} grid · [${cats.length ? esc(cats.map((c) => c.label).join(', ')) : '기본'}]`,
+    `<span class="t-key">pay_triggers</span>   : [${pays.length ? esc(pays.map((p) => p.label).slice(0, 3).join(', ')) : 'AUTO'}]`,
+    `<span class="t-key">synced_menus</span>   : {`,
+    ...menuLines,
+    `  }`,
+    `<span class="t-lock">core_rules</span>     : <span class="t-lock">[ENCRYPTED · LICENSE SEALED]</span>`,
+  ];
+
+  document.getElementById('customTerminal').innerHTML = lines.join('\n');
   document.getElementById('securityDeliveryNote').textContent =
-    `🔒 포스 연동 핵심 설정은 보안 처리되어 라이선스(${s.licenseKey || '-'})가 인증된 사장님 전용 앱에만 자동 적용됩니다.`;
+    `🔒 포스 연동 핵심 코드는 보안 처리되어 라이선스(${s.licenseKey || '-'})가 인증된 사장님 전용 앱에만 자동 적용됩니다.`;
 
   const remainingMods = catalog.modules.filter((m) => !(s.paidModules || []).includes(m.id));
   document.getElementById('upgradeCtaWrap').classList.toggle('hidden', remainingMods.length === 0 && s.hasLte);
