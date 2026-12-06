@@ -1,0 +1,148 @@
+# 홈어시스턴트 스크립트 · 자동화 정의: 초당예반 앱 역할별 기기 제어 (2026-12-06 등록)
+# 1) script.chodang_dishwasher_toggle: ST 루틴과 동일 (전원버튼 토글 -> 10초 대기 -> 대기버튼 토글)
+# 2) automation.chodang_ha_ctrl: 서빙매니저 HaControl 웹훅(chodang_ha_ctrl) 실행
+
+script:
+  chodang_dishwasher_toggle:
+    alias: 식세기 전원·대기 실행 (초당예반 앱)
+    description: ST 루틴과 동일 - 식세기 전원버튼 토글 후 10초 뒤 대기버튼 토글
+    mode: single
+    sequence:
+      - action: switch.toggle
+        target:
+          entity_id: switch.maejang_sigsegi_jeonweonbeoteun
+      - delay:
+          seconds: 10
+      - action: switch.toggle
+        target:
+          entity_id: switch.maejang_sigsegi_daegibeoteun
+
+automation:
+  - id: chodang_ha_ctrl
+    alias: 초당예반 앱 기기 제어 웹훅
+    description: 서빙매니저 HaControl에서 역할 권한 검증 후 보낸 매장 기기 제어 실행
+    mode: queued
+    max: 10
+    triggers:
+      - trigger: webhook
+        webhook_id: chodang_ha_ctrl
+        allowed_methods:
+          - POST
+        local_only: true
+    conditions: []
+    actions:
+      - choose:
+          - conditions:
+              - condition: template
+                value_template: "{{ trigger.json.op == 'ac_mode' }}"
+            sequence:
+              - action: climate.set_hvac_mode
+                target:
+                  entity_id: "{{ trigger.json.targets }}"
+                data:
+                  hvac_mode: "{{ trigger.json.mode }}"
+          - conditions:
+              - condition: template
+                value_template: "{{ trigger.json.op == 'ac_temp' }}"
+            sequence:
+              - action: climate.set_temperature
+                target:
+                  entity_id: "{{ trigger.json.targets }}"
+                data:
+                  temperature: "{{ trigger.json.temp | float }}"
+          - conditions:
+              - condition: template
+                value_template: "{{ trigger.json.op == 'ac_fan' }}"
+            sequence:
+              - action: climate.set_fan_mode
+                target:
+                  entity_id: "{{ trigger.json.targets }}"
+                data:
+                  fan_mode: "{{ trigger.json.fan }}"
+          - conditions:
+              - condition: template
+                value_template: "{{ trigger.json.op == 'ac_power' and trigger.json.on == true }}"
+            sequence:
+              - action: climate.turn_on
+                target:
+                  entity_id: "{{ trigger.json.entity_id }}"
+          - conditions:
+              - condition: template
+                value_template: "{{ trigger.json.op == 'ac_power' and trigger.json.on == false }}"
+            sequence:
+              - action: climate.turn_off
+                target:
+                  entity_id: "{{ trigger.json.entity_id }}"
+          - conditions:
+              - condition: template
+                value_template: "{{ trigger.json.op == 'switch_set' and trigger.json.entity_id in ['switch.maejang_hudeuseuwici', 'switch.maejang_nudeulrobo_cadangi'] and trigger.json.on == true }}"
+            sequence:
+              - action: switch.turn_on
+                target:
+                  entity_id: "{{ trigger.json.entity_id }}"
+          - conditions:
+              - condition: template
+                value_template: "{{ trigger.json.op == 'switch_set' and trigger.json.entity_id in ['switch.maejang_hudeuseuwici', 'switch.maejang_nudeulrobo_cadangi'] and trigger.json.on == false }}"
+            sequence:
+              - action: switch.turn_off
+                target:
+                  entity_id: "{{ trigger.json.entity_id }}"
+          - conditions:
+              - condition: template
+                value_template: "{{ trigger.json.op == 'dishwasher_toggle' }}"
+            sequence:
+              - action: script.turn_on
+                target:
+                  entity_id: script.chodang_dishwasher_toggle
+          - conditions:
+              - condition: template
+                value_template: "{{ trigger.json.op == 'group_lights' and trigger.json.on == true }}"
+            sequence:
+              - action: switch.turn_on
+                target:
+                  entity_id:
+                    - switch.maejang_maeibdeung_ibgujjog
+                    - switch.maejang_maeibdeung_anjjog
+                    - switch.maejang_ganjeobdeung
+                    - switch.maejang_byeogdeung
+                    - switch.geoul
+                    - switch.maejang_ojingeodeung
+                    - switch.maejang_hwajangsilbogdo
+                    - switch.maejang_namjahwajangsil_jomyeong
+                    - switch.maejang_yeojahwajangsil_jomyeong
+          - conditions:
+              - condition: template
+                value_template: "{{ trigger.json.op == 'group_lights' and trigger.json.on == false }}"
+            sequence:
+              - action: switch.turn_off
+                target:
+                  entity_id:
+                    - switch.maejang_maeibdeung_ibgujjog
+                    - switch.maejang_maeibdeung_anjjog
+                    - switch.maejang_ganjeobdeung
+                    - switch.maejang_byeogdeung
+                    - switch.geoul
+                    - switch.maejang_ojingeodeung
+                    - switch.maejang_hwajangsilbogdo
+                    - switch.maejang_namjahwajangsil_jomyeong
+                    - switch.maejang_yeojahwajangsil_jomyeong
+          - conditions:
+              - condition: template
+                value_template: "{{ trigger.json.op == 'group_signs' and trigger.json.on == true }}"
+            sequence:
+              - action: switch.turn_on
+                target:
+                  entity_id:
+                    - switch.maejang_codangyeban_ganpan
+                    - switch.maejang_doroibgu_ganpan
+                    - switch.maejang_ganpan_mulri
+          - conditions:
+              - condition: template
+                value_template: "{{ trigger.json.op == 'group_signs' and trigger.json.on == false }}"
+            sequence:
+              - action: switch.turn_off
+                target:
+                  entity_id:
+                    - switch.maejang_codangyeban_ganpan
+                    - switch.maejang_doroibgu_ganpan
+                    - switch.maejang_ganpan_mulri

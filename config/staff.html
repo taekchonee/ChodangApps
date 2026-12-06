@@ -403,6 +403,45 @@ input[type=range]{
 .health-msgs{margin-top:6px;font-size:12.5px;line-height:1.5}
 .health-msgs .bad{color:var(--danger-text)}
 .health-msgs .warn{color:var(--warn-text)}
+
+/* 역할별 HA 매장 기기 제어 카드 */
+#haCtrlBox{display:flex;flex-direction:column;gap:12px;margin-top:12px}
+.ha-units{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-top:10px}
+.ha-unit{background:var(--input);border:1.5px solid var(--border);border-radius:14px;padding:10px}
+.ha-unit.on{background:var(--info-soft);border-color:var(--info-border)}
+.ha-u-top{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:4px}
+.ha-u-nm{font-size:13.5px;font-weight:800;color:var(--text)}
+.ha-pwr{min-height:30px;padding:0 10px;border-radius:999px;font-size:12px;font-weight:800;border:1px solid var(--border-strong);background:var(--subtle);color:var(--text-2)}
+.ha-pwr.on{background:var(--info);border-color:var(--info);color:#fff}
+.ha-u-meta{font-size:12px;font-weight:700;color:var(--text-2)}
+.ha-sync{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:10px;padding:9px 11px;border-radius:14px;background:var(--input);border:1px solid var(--border)}
+.ha-sync-lbl{font-size:13px;font-weight:800;color:var(--text-2)}
+.ha-stepper{display:flex;align-items:center;gap:10px}
+.ha-step{width:40px;height:40px;border-radius:12px;border:1.5px solid var(--border-strong);background:var(--surface);font-size:20px;font-weight:900;color:var(--text);display:flex;align-items:center;justify-content:center}
+.ha-step:active{background:var(--subtle)}
+.ha-temp{min-width:46px;text-align:center;font-size:20px;font-weight:900;color:var(--info-text)}
+.ha-seg{display:grid;gap:6px;margin-top:8px}
+.ha-seg-3{grid-template-columns:repeat(3,1fr)}
+.ha-seg-4{grid-template-columns:repeat(4,1fr)}
+.ha-seg-2{grid-template-columns:repeat(2,1fr)}
+.ha-opt{min-height:42px;border-radius:11px;border:1px solid var(--border-strong);background:var(--subtle);color:var(--text-2);font-size:13px;font-weight:800;padding:0 6px}
+.ha-opt.cool{background:var(--info);border-color:var(--info-text);color:#fff}
+.ha-opt.heat{background:#EA580C;border-color:#C2410C;color:#fff}
+.ha-opt.fan{background:var(--dark);border-color:var(--dark);color:#fff}
+.ha-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-top:10px}
+.ha-tile{min-height:66px;border-radius:14px;border:1.5px solid var(--border-strong);background:var(--input);padding:10px 11px;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:3px;text-align:left}
+.ha-tile.on{background:var(--primary-tint);border-color:var(--primary)}
+.ha-tile.span2{grid-column:1/-1;min-height:58px}
+.ha-tile.busy{background:var(--warn-soft);border-color:var(--warn)}
+.ha-t-nm{font-size:14px;font-weight:800;color:var(--text)}
+.ha-t-st{font-size:12px;font-weight:700;color:var(--text-2)}
+.ha-tile.on .ha-t-st{color:var(--primary-dark)}
+.ha-tile.busy .ha-t-st{color:var(--warn-text)}
+.ha-grp{background:var(--input);border:1px solid var(--border);border-radius:14px;padding:10px 11px;margin-top:10px}
+.ha-grp-top{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
+.ha-grp-nm{font-size:13.5px;font-weight:800;color:var(--text)}
+.ha-grp-cnt{font-size:12px;font-weight:700;color:var(--text-2)}
+.ha-hint{margin-top:8px;font-size:11.5px;color:var(--text-3);font-weight:600;line-height:1.4}
 </style>
 </head>
 <body>
@@ -448,6 +487,7 @@ input[type=range]{
   </div>
 
   <div id="soupList"></div>
+  <div id="haCtrlBox"></div>
 </section>
 
 <!-- 2. 레시피 탭 -->
@@ -600,6 +640,9 @@ input[type=range]{
     todosSig: '',
     soupSig: '',
     soupData: null,
+    haSig: '',
+    haData: null,
+    haBusy: false,
     miyeokEndAt: 0,
     undoKey: '',
     undoTimer: null,
@@ -1052,16 +1095,20 @@ input[type=range]{
       }
       $('soupList').innerHTML = '';
       state.soupSig = '';
+      if ($('haCtrlBox')) $('haCtrlBox').innerHTML = '';
+      state.haSig = '';
       return;
     }
     if (!state.alertOn && Bridge) {
       showEmptyState(true, '알림 벨이 꺼져 있어요', '음성 방송은 울리지 않지만 아래에서 국·공기밥 잔량은 확인할 수 있습니다.');
     }
     try {
-      const [soup, todos, notice] = await Promise.all([
+      const roleParam = encodeURIComponent(state.role || 'staff');
+      const [soup, todos, notice, ha] = await Promise.all([
         apiFetch('/api/soup'),
         apiFetch('/api/todos').catch(() => null),
-        apiFetch('/api/notice').catch(() => null)
+        apiFetch('/api/notice').catch(() => null),
+        apiFetch('/api/ha/state?role=' + roleParam).catch(() => null)
       ]);
       if (notice) renderNotice(notice.text || '');
       if (todos) renderTodos(todos.items || []);
@@ -1082,6 +1129,7 @@ input[type=range]{
         }
         renderSoupList(soup, force);
       }
+      if (ha) renderHaControl(ha, force);
     } catch (_) {
       if (!state.soupSig) {
         showEmptyState(false, '매장 포스기와 연결을 기다리고 있어요', '매장 Wi-Fi 또는 LTE가 연결되면\n남은 양이 자동으로 표시됩니다.');
@@ -1811,7 +1859,8 @@ input[type=range]{
 
   function renderSoupList(data, force = false) {
     const items = data.items || [];
-    const sig = JSON.stringify([items, state.role]);
+    const list = state.role === 'server' ? items.filter((o) => o.kind === 'rice') : items;
+    const sig = JSON.stringify([list, state.role]);
     if (!force && sig === state.soupSig) return;
     state.soupSig = sig;
     state.soupData = data;
@@ -1819,9 +1868,205 @@ input[type=range]{
 
     const host = $('soupList');
     host.innerHTML = '';
-    items.forEach((o) => {
+    list.forEach((o) => {
       host.appendChild(o.kind === 'rice' ? buildRiceCard(o) : buildSoupCard(o));
     });
+  }
+
+  async function loadHaState(force = false) {
+    if (!apiBase() && !isHttpOrigin) return;
+    try {
+      const ha = await apiFetch('/api/ha/state?role=' + encodeURIComponent(state.role || 'staff'));
+      if (ha) renderHaControl(ha, force);
+    } catch (_) {}
+  }
+
+  async function sendHaCmd(payload, confirmMeta = null) {
+    if (state.haBusy) return;
+    const exec = async () => {
+      state.haBusy = true;
+      try {
+        const res = await apiPostText('/api/ha/cmd?role=' + encodeURIComponent(state.role || 'staff'), JSON.stringify(payload));
+        if (res && res.ok === false) {
+          toast(res.error || '제어 실패');
+        } else {
+          toast((res && res.label) ? res.label + ' 완료' : '실행했습니다');
+        }
+      } catch (e) {
+        toast('매장 기기와 연결하지 못했습니다');
+      } finally {
+        state.haBusy = false;
+        loadHaState(true);
+        setTimeout(() => loadHaState(true), 1000);
+      }
+    };
+    if (confirmMeta) {
+      openConfirm(confirmMeta.title, confirmMeta.msg, confirmMeta.yes || '실행', exec, !!confirmMeta.danger);
+    } else {
+      exec();
+    }
+  }
+
+  function renderHaControl(data, force = false) {
+    const host = $('haCtrlBox');
+    if (!host || !data || !data.ok) return;
+    const sig = JSON.stringify([data, state.role]);
+    if (!force && sig === state.haSig) return;
+    state.haSig = sig;
+    state.haData = data;
+    host.innerHTML = '';
+
+    const AC_ENT = 'climate.maejang_siseutem_eeokeon_ceonjanghyeong_ibgujjog';
+    const AC_INN = 'climate.maejang_siseutem_eeokeon_ceonjanghyeong_anjjog';
+    const SW_HOOD = 'switch.maejang_hudeuseuwici';
+    const SW_NOODLE = 'switch.maejang_nudeulrobo_cadangi';
+    const bothAc = [AC_ENT, AC_INN];
+
+    // 1. 사장님 전용: 매장 조명 · 간판 일괄 제어
+    if (state.role === 'owner' && data.groups) {
+      const g = data.groups;
+      const gCard = document.createElement('div');
+      gCard.className = 'card';
+      const lStatus = data.live ? `현재 ${g.lightsOn || 0}/${g.lightsTotal || 9} 켜짐` : '일괄 제어';
+      const sStatus = data.live ? `현재 ${g.signsOn || 0}/${g.signsTotal || 3} 켜짐` : '일괄 제어';
+      gCard.innerHTML = `
+        <div class="card-head">
+          <h3 class="card-title">💡 매장 조명 · 간판 일괄</h3>
+          <span class="badge badge-warn">사장님 전용</span>
+        </div>
+        <div class="ha-grp">
+          <div class="ha-grp-top">
+            <span class="ha-grp-nm">홀 + 화장실 조명 (9개)</span>
+            <span class="ha-grp-cnt">${esc(lStatus)}</span>
+          </div>
+          <div class="ha-seg ha-seg-2" style="margin-top:0">
+            <button class="btn btn-primary btn-sm" id="haLightsOn">홀 전체 켜기</button>
+            <button class="btn btn-dark btn-sm" id="haLightsOff">홀 전체 끄기</button>
+          </div>
+        </div>
+        <div class="ha-grp">
+          <div class="ha-grp-top">
+            <span class="ha-grp-nm">간판 조명 (3개 · 투광등 제외)</span>
+            <span class="ha-grp-cnt">${esc(sStatus)}</span>
+          </div>
+          <div class="ha-seg ha-seg-2" style="margin-top:0">
+            <button class="btn btn-primary btn-sm" id="haSignsOn">간판 전체 켜기</button>
+            <button class="btn btn-dark btn-sm" id="haSignsOff">간판 전체 끄기</button>
+          </div>
+        </div>
+        <div class="ha-hint">* 홀 조명(매입등·간접등·벽등·거울·오징어등·화장실) / 간판(초당예반·도로입구·물리, 투광등 제외)</div>`;
+      gCard.querySelector('#haLightsOn').onclick = () => sendHaCmd({ op: 'group_lights', on: true });
+      gCard.querySelector('#haLightsOff').onclick = () => sendHaCmd({ op: 'group_lights', on: false }, { title: '홀 전체 끄기', msg: '홀과 화장실 조명 9개를 모두 끌까요?', yes: '전체 끄기', danger: true });
+      gCard.querySelector('#haSignsOn').onclick = () => sendHaCmd({ op: 'group_signs', on: true });
+      gCard.querySelector('#haSignsOff').onclick = () => sendHaCmd({ op: 'group_signs', on: false }, { title: '간판 전체 끄기', msg: '매장 간판 조명 3개(투광등 제외)를 모두 끌까요?', yes: '전체 끄기', danger: true });
+      host.appendChild(gCard);
+    }
+
+    // 2. 홀 / 사장님: 매장 천장형 에어컨 (입구·안쪽 동시 조절 + 개별 전원)
+    if ((state.role === 'server' || state.role === 'owner') && data.ac) {
+      const ac = data.ac;
+      const ent = ac.entrance || {};
+      const inn = ac.inner || {};
+      const sharedTemp = Number(ac.targetTemp) || 23;
+      const sharedMode = String(ac.mode || 'cool');
+      const sharedFan = String(ac.fanMode || 'auto');
+      const acCard = document.createElement('div');
+      acCard.className = 'card';
+      const curStr = (u) => (u.curTemp !== null && u.curTemp !== undefined) ? `현재 ${u.curTemp}° · ` : '';
+      acCard.innerHTML = `
+        <div class="card-head">
+          <h3 class="card-title">❄️ 매장 천장형 에어컨</h3>
+          <span class="badge badge-info">입구·안쪽 동기화</span>
+        </div>
+        <div class="ha-units">
+          <div class="ha-unit ${ent.on ? 'on' : ''}">
+            <div class="ha-u-top">
+              <span class="ha-u-nm">입구쪽</span>
+              <button class="ha-pwr ${ent.on ? 'on' : ''}" id="haAcEntPwr">${ent.on ? '켜짐' : '꺼짐'}</button>
+            </div>
+            <div class="ha-u-meta">${esc(curStr(ent))}목표 ${Number(ent.targetTemp) || sharedTemp}°</div>
+          </div>
+          <div class="ha-unit ${inn.on ? 'on' : ''}">
+            <div class="ha-u-top">
+              <span class="ha-u-nm">안쪽</span>
+              <button class="ha-pwr ${inn.on ? 'on' : ''}" id="haAcInnPwr">${inn.on ? '켜짐' : '꺼짐'}</button>
+            </div>
+            <div class="ha-u-meta">${esc(curStr(inn))}목표 ${Number(inn.targetTemp) || sharedTemp}°</div>
+          </div>
+        </div>
+        <div class="ha-sync">
+          <span class="ha-sync-lbl">목표 온도 (동시)</span>
+          <div class="ha-stepper">
+            <button class="ha-step" id="haTempDown" aria-label="온도 내리기">−</button>
+            <span class="ha-temp">${sharedTemp}°</span>
+            <button class="ha-step" id="haTempUp" aria-label="온도 올리기">+</button>
+          </div>
+        </div>
+        <div class="ha-seg ha-seg-3">
+          <button class="ha-opt ${sharedMode === 'cool' ? 'cool' : ''}" data-ac-mode="cool">냉방</button>
+          <button class="ha-opt ${sharedMode === 'heat' ? 'heat' : ''}" data-ac-mode="heat">난방</button>
+          <button class="ha-opt ${sharedMode === 'fan_only' ? 'fan' : ''}" data-ac-mode="fan_only">송풍</button>
+        </div>
+        <div class="ha-seg ha-seg-4">
+          <button class="ha-opt ${sharedFan === 'low' ? 'fan' : ''}" data-ac-fan="low">약</button>
+          <button class="ha-opt ${sharedFan === 'medium' ? 'fan' : ''}" data-ac-fan="medium">중</button>
+          <button class="ha-opt ${sharedFan === 'high' ? 'fan' : ''}" data-ac-fan="high">강</button>
+          <button class="ha-opt ${sharedFan === 'auto' ? 'fan' : ''}" data-ac-fan="auto">자동</button>
+        </div>
+        <div class="ha-hint">* 위 온도·모드·풍량은 입구쪽/안쪽이 같이 바뀝니다. 한쪽만 끄거나 켜려면 위 켜짐/꺼짐 버튼을 누르세요.</div>`;
+
+      acCard.querySelector('#haAcEntPwr').onclick = () => sendHaCmd({ op: 'ac_power', entity_id: AC_ENT, on: !ent.on });
+      acCard.querySelector('#haAcInnPwr').onclick = () => sendHaCmd({ op: 'ac_power', entity_id: AC_INN, on: !inn.on });
+      acCard.querySelector('#haTempDown').onclick = () => sendHaCmd({ op: 'ac_temp', targets: bothAc, temp: Math.max(16, sharedTemp - 1) });
+      acCard.querySelector('#haTempUp').onclick = () => sendHaCmd({ op: 'ac_temp', targets: bothAc, temp: Math.min(30, sharedTemp + 1) });
+      acCard.querySelectorAll('[data-ac-mode]').forEach((b) => {
+        b.onclick = () => sendHaCmd({ op: 'ac_mode', targets: bothAc, mode: b.dataset.acMode });
+      });
+      acCard.querySelectorAll('[data-ac-fan]').forEach((b) => {
+        b.onclick = () => sendHaCmd({ op: 'ac_fan', targets: bothAc, fan: b.dataset.acFan });
+      });
+      host.appendChild(acCard);
+    }
+
+    // 3. 주방 / 사장님: 주방 기기 제어 (후드스위치, 누들로보 차단기, 식세기 ST 동일 루틴)
+    if ((state.role === 'staff' || state.role === 'owner') && data.kitchen) {
+      const k = data.kitchen;
+      const kCard = document.createElement('div');
+      kCard.className = 'card';
+      kCard.innerHTML = `
+        <div class="card-head">
+          <h3 class="card-title">🍳 주방 기기 제어</h3>
+          <span class="badge badge-subtle">주방·사장님</span>
+        </div>
+        <div class="ha-grid">
+          <button class="ha-tile ${k.hood ? 'on' : ''}" id="haHoodBtn">
+            <span class="ha-t-nm">후드스위치</span>
+            <span class="ha-t-st">${k.hood ? '● 켜짐 (눌러 끄기)' : '○ 꺼짐 (눌러 켜기)'}</span>
+          </button>
+          <button class="ha-tile ${k.noodle ? 'on' : ''}" id="haNoodleBtn">
+            <span class="ha-t-nm">누들로보 차단기</span>
+            <span class="ha-t-st">${k.noodle ? '● 켜짐 (눌러 끄기)' : '○ 꺼짐 (눌러 켜기)'}</span>
+          </button>
+          <button class="ha-tile span2 ${k.dishwasherRunning ? 'busy' : ''}" id="haDishBtn">
+            <span class="ha-t-nm">식세기 전원 · 대기 실행</span>
+            <span class="ha-t-st">${k.dishwasherRunning ? '⏳ 전원→10초 대기→대기 실행 중' : '▶ 전원버튼 → 10초 대기 → 대기버튼'}</span>
+          </button>
+        </div>`;
+
+      kCard.querySelector('#haHoodBtn').onclick = () => sendHaCmd({ op: 'switch_set', entity_id: SW_HOOD, on: !k.hood });
+      kCard.querySelector('#haNoodleBtn').onclick = () => {
+        if (k.noodle) {
+          sendHaCmd({ op: 'switch_set', entity_id: SW_NOODLE, on: false }, { title: '누들로보 차단기 끄기', msg: '누들로보 전원을 끌까요?', yes: '끄기', danger: true });
+        } else {
+          sendHaCmd({ op: 'switch_set', entity_id: SW_NOODLE, on: true });
+        }
+      };
+      kCard.querySelector('#haDishBtn').onclick = () => sendHaCmd(
+        { op: 'dishwasher_toggle' },
+        { title: '식세기 전원 · 대기 실행', msg: '식세기 전원버튼을 누르고 10초 뒤 대기버튼을 누르는 루틴을 실행할까요?', yes: '실행하기', danger: false }
+      );
+      host.appendChild(kCard);
+    }
   }
 
   function buildSoupCard(o) {

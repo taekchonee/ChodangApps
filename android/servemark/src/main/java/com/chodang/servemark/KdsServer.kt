@@ -93,6 +93,7 @@ class KdsServer(
     private val liveStreams = LinkedHashMap<String, LiveStream>()
     private val liveLock = Object()
     private val todos = TodoStore(app)
+    private val haControl = HaControl(app)
     private val dashPrefs = app.getSharedPreferences("kds_dash", Context.MODE_PRIVATE)
     @Volatile private var lastCallOwnerAt = 0L
     @Volatile private var dashTofuTemp = ""
@@ -931,6 +932,19 @@ class KdsServer(
             method == "POST" && path == "/api/tablet/refresh" -> {
                 RemoteConfig.refreshNow()
                 send(sock, 200, "application/json; charset=utf-8", "{\"ok\":true}".toByteArray())
+            }
+            method == "GET" && path == "/api/ha/state" ->
+                send(sock, 200, "application/json; charset=utf-8", haControl.stateJson(q("role").orEmpty()).toByteArray())
+            method == "POST" && path == "/api/ha/cmd" -> {
+                val body = if (contentLength in 1..65_536) readExactBytes(bis, contentLength)?.toString(Charsets.UTF_8).orEmpty() else ""
+                val res = haControl.execute(q("role").orEmpty(), body)
+                send(sock, 200, "application/json; charset=utf-8", res.toString().toByteArray())
+            }
+            method == "POST" && path == "/api/ha/token" -> {
+                val body = if (contentLength in 1..4096) readExactBytes(bis, contentLength)?.toString(Charsets.UTF_8).orEmpty() else ""
+                val tok = q("token") ?: runCatching { org.json.JSONObject(body).optString("token") }.getOrDefault(body)
+                haControl.setToken(tok)
+                send(sock, 200, "application/json; charset=utf-8", org.json.JSONObject().put("ok", true).put("tokenReady", haControl.hasToken()).toString().toByteArray())
             }
             path.startsWith("/api/tablet/") -> handleTablet(sock, bis, method, path, contentLength) { q(it) }
             method == "GET" && path.startsWith("/tablet-assets/") -> {
