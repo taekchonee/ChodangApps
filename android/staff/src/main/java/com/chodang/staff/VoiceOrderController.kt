@@ -70,10 +70,11 @@ class VoiceOrderController(
         private const val WALKIE_LIVE_CHUNK_SAMPLES = 2_560 // 온에어 조각 = 0.16초 @16kHz
         private const val BT_SCO_WAIT_TIMEOUT_MS = 2_000L
         private const val BT_SCO_SETTLE_MS = 200L
-        private const val ORDER_SILENCE_COMMIT_MS = 2_200L      // 워키토키와 동일한 무음 확정 대기(2.2초)
-        private const val ORDER_CONTINUE_MIN_WAIT_MS = 1_500L   // 엔진 조기 종료 시 최소 이어듣기 여유(1.5초)
-        private const val ORDER_LISTEN_MAX_MS = 25_000L         // 다중 메뉴 낭독 전체 상한(25초)
-        private const val ORDER_MAX_SEGMENTS = 6                // 이어듣기 최대 구간 수
+        private const val ORDER_SILENCE_COMMIT_MS = 5_000L      // 무음 확정 대기(5초)
+        private const val ORDER_INITIAL_WAIT_MS = 5_000L        // 첫 발화 시작 전 최소 대기(5초)
+        private const val ORDER_CONTINUE_MIN_WAIT_MS = 2_000L   // 엔진 조기 종료 시 최소 이어듣기 여유(2초)
+        private const val ORDER_LISTEN_MAX_MS = 45_000L         // 다중 메뉴 낭독 전체 상한(45초)
+        private const val ORDER_MAX_SEGMENTS = 10               // 이어듣기 최대 구간 수
     }
 
     enum class State { IDLE, PROMPTING, LISTENING, CONFIRMING, SENDING }
@@ -589,7 +590,7 @@ class VoiceOrderController(
 
         val btUsed = startBluetoothMic()
         val t0 = System.currentTimeMillis()
-        main.postDelayed(listenTimeout, 28_000L)
+        main.postDelayed(listenTimeout, 48_000L)
 
         val startChimeAndRecognize = {
             if (state == State.LISTENING && sessionToken == token) {
@@ -636,14 +637,16 @@ class VoiceOrderController(
             if (Build.VERSION.SDK_INT >= 33) {
                 putStringArrayListExtra("android.speech.extra.BIASING_STRINGS", ArrayList(VoiceOrderParser.biasPhrases()))
             }
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2_500L)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 2_200L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 5_000L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 4_500L)
         }
 
+        val initialListenStartedAt = System.currentTimeMillis()
         var segmentCount = 0
         var sawPartialInSegment = false
         var lastPartialChangeAt = 0L
-        var busyRetried = false
+        var silenceCommitDeadlineAt = 0L
+        var errorRestartCount = 0
         var finalized = false
 
         fun cancelOrderTimers() {
@@ -661,20 +664,36 @@ class VoiceOrderController(
             finalizeOrderSession(token, btUsed, merged)
         }
 
-        fun scheduleContinue(waitMs: Long, restartDelayMs: Long = 60L) {
-            cancelOrderTimers()
-            val commitTask = Runnable { commitNow() }
-            orderSilenceCommitRunnable = commitTask
-            main.postDelayed(commitTask, waitMs)
+        fun restartListeningOnly(delayMs: Long) {
+            orderRestartRunnable?.let { main.removeCallbacks(it) }
             val restartTask = Runnable {
                 orderRestartRunnable = null
                 if (finalized || orderFinalizing || state != State.LISTENING || sessionToken != token) return@Runnable
                 sawPartialInSegment = false
                 orderActivePartial = ""
-                runCatching { sr.startListening(intent) }.onFailure { commitNow() }
+                runCatching { sr.startListening(intent) }.onFailure {
+                    if (orderSegments.isNotEmpty() || orderActivePartial.isNotBlank()) {
+                        commitNow()
+                    } else {
+                        finalized = true
+                        cancelOrderTimers()
+                        cleanupRecognition()
+                        setState(State.IDLE, "음성 인식을 시작하지 못했습니다")
+                        sayAfterBtRelease("음성 인식을 시작하지 못했습니다.")
+                    }
+                }
             }
             orderRestartRunnable = restartTask
-            main.postDelayed(restartTask, restartDelayMs)
+            main.postDelayed(restartTask, delayMs)
+        }
+
+        fun scheduleContinue(waitMs: Long, restartDelayMs: Long = 80L) {
+            cancelOrderTimers()
+            silenceCommitDeadlineAt = System.currentTimeMillis() + waitMs
+            val commitTask = Runnable { commitNow() }
+            orderSilenceCommitRunnable = commitTask
+            main.postDelayed(commitTask, waitMs)
+            restartListeningOnly(restartDelayMs)
         }
 
         sr.setRecognitionListener(object : RecognitionListener {
@@ -682,7 +701,7 @@ class VoiceOrderController(
                 if (finalized || orderFinalizing || state != State.LISTENING || sessionToken != token) return
                 val hint = when {
                     orderSegments.isNotEmpty() ->
-                        "듣는 중… 「${orderSegments.joinToString(" ") { it.first() }}」 (이어서 말씀하세요)"
+                        "듣는 중… 「${orderSegments.joinToString(" ") { it.first() }}」 (이어서 말씀 · 5초 무음 시 확정)"
                     mode == ListenMode.WALKIE && prefs.role == Prefs.ROLE_STAFF ->
                         "워키토키 듣는 중… (홀 서버에게 전달)"
                     mode == ListenMode.WALKIE ->
@@ -698,6 +717,8 @@ class VoiceOrderController(
                 if (finalized || orderFinalizing || state != State.LISTENING || sessionToken != token) return
                 orderSilenceCommitRunnable?.let { main.removeCallbacks(it) }
                 orderSilenceCommitRunnable = null
+                silenceCommitDeadlineAt = 0L
+                errorRestartCount = 0
                 lastPartialChangeAt = System.currentTimeMillis()
             }
             override fun onRmsChanged(rmsdB: Float) {}
@@ -712,13 +733,39 @@ class VoiceOrderController(
             }
             override fun onError(error: Int) {
                 if (finalized || orderFinalizing || state != State.LISTENING || sessionToken != token) return
-                if (orderSegments.isNotEmpty() || orderActivePartial.isNotBlank()) {
-                    if (error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY && !busyRetried) {
-                        busyRetried = true
-                        scheduleContinue(ORDER_CONTINUE_MIN_WAIT_MS, restartDelayMs = 180L)
-                        return
+                val hasSpeech = orderSegments.isNotEmpty() || orderActivePartial.isNotBlank()
+                val recoverable = error == SpeechRecognizer.ERROR_NO_MATCH ||
+                    error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT ||
+                    error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY
+                if (hasSpeech) {
+                    if (recoverable && errorRestartCount < 8) {
+                        val remaining = silenceCommitDeadlineAt - System.currentTimeMillis()
+                        if (silenceCommitDeadlineAt == 0L) {
+                            errorRestartCount++
+                            if (error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) runCatching { sr.cancel() }
+                            scheduleContinue(ORDER_SILENCE_COMMIT_MS, restartDelayMs = 150L)
+                            return
+                        }
+                        if (remaining > 400L) {
+                            errorRestartCount++
+                            if (error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) {
+                                runCatching { sr.cancel() }
+                                restartListeningOnly(200L)
+                            } else {
+                                restartListeningOnly(120L)
+                            }
+                            return
+                        }
                     }
                     commitNow()
+                    return
+                }
+                if ((error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) &&
+                    System.currentTimeMillis() - initialListenStartedAt < ORDER_INITIAL_WAIT_MS &&
+                    errorRestartCount < 4
+                ) {
+                    errorRestartCount++
+                    restartListeningOnly(120L)
                     return
                 }
                 finalized = true
@@ -739,6 +786,8 @@ class VoiceOrderController(
             override fun onResults(results: Bundle?) {
                 if (finalized || orderFinalizing || state != State.LISTENING || sessionToken != token) return
                 cancelOrderTimers()
+                silenceCommitDeadlineAt = 0L
+                errorRestartCount = 0
                 val list = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                     ?.map { it.trim() }
                     ?.filter { it.isNotEmpty() }
@@ -757,7 +806,6 @@ class VoiceOrderController(
                 }
                 orderSegments.add(list)
                 segmentCount++
-                busyRetried = false
                 val silenceElapsed = if (sawPartialInSegment && lastPartialChangeAt > 0L) {
                     System.currentTimeMillis() - lastPartialChangeAt
                 } else 0L
@@ -769,7 +817,7 @@ class VoiceOrderController(
                     val remainMs = (ORDER_SILENCE_COMMIT_MS - silenceElapsed)
                         .coerceIn(ORDER_CONTINUE_MIN_WAIT_MS, ORDER_SILENCE_COMMIT_MS)
                     val preview = orderSegments.joinToString(" ") { it.first() }
-                    setState(State.LISTENING, "듣는 중… 「$preview」 (이어서 말씀하세요)")
+                    setState(State.LISTENING, "듣는 중… 「$preview」 (이어서 말씀 · 5초 무음 시 확정)")
                     scheduleContinue(remainMs)
                 }
             }
@@ -783,6 +831,8 @@ class VoiceOrderController(
                     lastPartialChangeAt = System.currentTimeMillis()
                     orderSilenceCommitRunnable?.let { main.removeCallbacks(it) }
                     orderSilenceCommitRunnable = null
+                    silenceCommitDeadlineAt = 0L
+                    errorRestartCount = 0
                     val preview = (orderSegments.map { it.first() } + p).joinToString(" ")
                     setState(State.LISTENING, "듣는 중… 「$preview」")
                 }
