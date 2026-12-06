@@ -85,6 +85,7 @@ class MainActivity : Activity() {
     private lateinit var voiceBannerTitle: TextView
     private lateinit var voiceBannerSub: TextView
     private lateinit var voiceDockView: LinearLayout
+    private lateinit var voiceFab: TextView
     private lateinit var dockOrderBtn: LinearLayout
     private lateinit var dockOrderLabel: TextView
     private lateinit var dockWalkieBtn: LinearLayout
@@ -191,6 +192,21 @@ class MainActivity : Activity() {
         // 워키토키 바: 평소에는 숨겨 두고, 화면을 스크롤할 때만 아래에서 올라온다 (본문 위에 겹침)
         voiceDockView = buildVoiceDock().apply { visibility = View.GONE }
         body.addView(voiceDockView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
+        // 평소에는 작은 마이크 버튼 하나만 보이고, 누르면 워키토키 바가 올라온다
+        voiceFab = TextView(this).apply {
+            text = "🎙"
+            gravity = Gravity.CENTER
+            textSize = 22f
+            setTextColor(UiColors.BG_SURFACE)
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL
+                setColor(UiColors.PRIMARY)
+            }
+            elevation = dpF(4f)
+            setOnClickListener { toggleVoiceDock() }
+            visibility = View.GONE
+        }
+        body.addView(voiceFab, FrameLayout.LayoutParams(dp(52), dp(52), Gravity.BOTTOM or Gravity.END).apply { rightMargin = dp(14); bottomMargin = dp(14) })
         root.addView(body, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
         setContentView(root)
@@ -270,7 +286,7 @@ class MainActivity : Activity() {
             },
             onUpdateSales = { total -> updateSalesPill(total) },
             onOpenSettings = { showSettings(true) },
-            onScroll = { runOnUiThread { revealVoiceDock() } }
+            onScroll = {}
         )
         wv.addJavascriptInterface(bridge, "StaffBridge")
         wv.webViewClient = object : WebViewClient() {
@@ -1553,23 +1569,24 @@ class MainActivity : Activity() {
             setBackgroundColor(UiColors.BORDER_SUBTLE)
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1).coerceAtLeast(1))
         })
+        // 한 줄: [워키토키 누르고 말하기] [주문]
         val inner = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), dp(10), dp(14), dp(10))
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), dp(8), dp(12), dp(8))
         }
-        dockOrderBtn = UiKit.button(this, "🎧 음성 주문 · 조리완료", UiKit.ButtonStyle.TONAL_PRIMARY, minHeightDp = 48, textSizeSp = 14f) {
-            runVoiceAction(isWalkie = false)
-        }
-        dockOrderLabel = dockOrderBtn.getChildAt(dockOrderBtn.childCount - 1) as TextView
-        inner.addView(dockOrderBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-
-        dockWalkieBtn = UiKit.button(this, "🎙 전체 워키토키 (눌러서 말하기)", UiKit.ButtonStyle.PRIMARY, minHeightDp = 58, textSizeSp = 16f) {
+        dockWalkieBtn = UiKit.button(this, "🎙 전체 워키토키", UiKit.ButtonStyle.PRIMARY, minHeightDp = 52, textSizeSp = 15f) {
             runVoiceAction(isWalkie = true)
         }
         dockWalkieLabel = dockWalkieBtn.getChildAt(dockWalkieBtn.childCount - 1) as TextView
+        inner.addView(dockWalkieBtn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        dockOrderBtn = UiKit.button(this, "🎧 조리완료", UiKit.ButtonStyle.TONAL_PRIMARY, minHeightDp = 52, textSizeSp = 14f) {
+            runVoiceAction(isWalkie = false)
+        }
+        dockOrderLabel = dockOrderBtn.getChildAt(dockOrderBtn.childCount - 1) as TextView
         inner.addView(
-            dockWalkieBtn,
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) }
+            dockOrderBtn,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = dp(8) }
         )
         wrap.addView(inner)
         return wrap
@@ -1611,17 +1628,18 @@ class MainActivity : Activity() {
         }
         dockOrderBtn.visibility = if (prefs.isVoiceCmdActive) View.VISIBLE else View.GONE
         dockOrderLabel.text = when {
-            active -> "✕ 진행 중인 음성 명령 취소"
-            prefs.isServerMode -> "🎧 음성 주문 · 계산"
-            else -> "🎧 음성 주문 · 조리완료"
+            active -> "✕ 취소"
+            prefs.isServerMode -> "🎧 계산"
+            else -> "🎧 조리완료"
         }
         dockWalkieLabel.text = if (active) {
-            "⏹ 워키토키 중지 · 취소"
+            "⏹ 중지"
         } else when (prefs.role) {
-            Prefs.ROLE_OWNER -> "🎙 전체 워키토키 (눌러서 말하기)"
-            Prefs.ROLE_SERVER -> "🎙 주방 워키토키 (눌러서 말하기)"
-            else -> "🎙 홀 워키토키 (눌러서 말하기)"
+            Prefs.ROLE_OWNER -> "🎙 전체 워키토키"
+            Prefs.ROLE_SERVER -> "🎙 주방 워키토키"
+            else -> "🎙 홀 워키토키"
         }
+        updateVoiceFab()
         dockWalkieBtn.background = UiKit.rippleBg(
             fill = if (active) UiColors.DANGER else UiColors.PRIMARY,
             radiusPx = dpF(14f),
@@ -1639,7 +1657,22 @@ class MainActivity : Activity() {
 
     private fun voiceActiveNow(): Boolean = AlertService.voiceState.state != VoiceOrderController.State.IDLE
 
-    /** 화면이 스크롤될 때(웹 화면이 알려 줌) 바를 올리고, 잠시 뒤 다시 내린다 */
+    /** 오른쪽 아래 마이크 버튼을 누르면 바를 꺼내고, 잠시 뒤 다시 넣는다 */
+    private fun toggleVoiceDock() {
+        if (voiceDockShown) hideVoiceDock(immediate = false) else revealVoiceDock()
+    }
+
+    /** 평소 보이는 작은 마이크 버튼: 바가 꺼내져 있을 때는 숨긴다 */
+    private fun updateVoiceFab() {
+        if (!::voiceFab.isInitialized) return
+        val show = dockAllowed() && !voiceDockShown
+        voiceFab.visibility = if (show) View.VISIBLE else View.GONE
+        (voiceFab.layoutParams as? FrameLayout.LayoutParams)?.let {
+            val want = navBottomInset + dp(14)
+            if (it.bottomMargin != want) { it.bottomMargin = want; voiceFab.layoutParams = it }
+        }
+    }
+
     private fun revealVoiceDock() {
         if (!::voiceDockView.isInitialized || !dockAllowed()) return
         showVoiceDock()
@@ -1648,7 +1681,7 @@ class MainActivity : Activity() {
 
     private fun scheduleDockHide() {
         handler.removeCallbacks(dockHideRunnable)
-        handler.postDelayed(dockHideRunnable, 2500L)
+        handler.postDelayed(dockHideRunnable, 4000L)
     }
 
     private fun showVoiceDock() {
@@ -1660,6 +1693,7 @@ class MainActivity : Activity() {
             voiceDockView.visibility = View.VISIBLE
         }
         voiceDockView.animate().translationY(0f).setDuration(220).start()
+        updateVoiceFab()
     }
 
     private fun hideVoiceDock(immediate: Boolean) {
@@ -1668,6 +1702,7 @@ class MainActivity : Activity() {
         voiceDockShown = false
         handler.removeCallbacks(dockHideRunnable)
         voiceDockView.animate().cancel()
+        updateVoiceFab()
         if (immediate) {
             voiceDockView.visibility = View.GONE
             voiceDockView.translationY = 0f
