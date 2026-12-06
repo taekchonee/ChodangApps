@@ -424,26 +424,48 @@ class VoiceOrderController(
         setMicFocusHeldFn(true)
         setState(State.LISTENING, "워키토키 마이크 연결 중… 말씀해 주세요")
         val btUsed = startBluetoothMic()
-        val delayMs = if (btUsed) 480L else 120L
+        val t0 = System.currentTimeMillis()
         main.postDelayed({
             if (state != State.LISTENING || sessionToken != token) return@postDelayed
-            playCueTone(high = true)
-            main.postDelayed({
-                if (state != State.LISTENING || sessionToken != token) return@postDelayed
-                val dest = when (prefs.role) {
-                    Prefs.ROLE_STAFF -> "홀"
-                    Prefs.ROLE_OWNER -> "전체"
-                    else -> "주방"
+            // 블루투스 이어폰은 마이크 연결이 끝난 뒤에 띠링을 낸다 (연결 전에 내면 안 들림). 2초를 넘기면 그냥 낸다
+            val beepAndRecord = {
+                if (state == State.LISTENING && sessionToken == token) {
+                    playCueTone(high = true)
+                    main.postDelayed({
+                        if (state != State.LISTENING || sessionToken != token) return@postDelayed
+                    val dest = when (prefs.role) {
+                        Prefs.ROLE_STAFF -> "홀"
+                        Prefs.ROLE_OWNER -> "전체"
+                        else -> "주방"
+                    }
+                    setState(State.LISTENING, "워키토키 녹음 중… ($dest 생음성 전달 · 말 끝나면 자동 전송)")
+                    walkieRecording = true
+                    main.removeCallbacks(walkieWatchdog)
+                    thread(name = "walkie-rec", isDaemon = true) {
+                        recordWalkieAudio(token)
+                    }
+                    }, 510L)
                 }
-                setState(State.LISTENING, "워키토키 녹음 중… ($dest 생음성 전달 · 말 끝나면 자동 전송)")
-                walkieRecording = true
-                main.removeCallbacks(walkieWatchdog)
-                thread(name = "walkie-rec", isDaemon = true) {
-                    recordWalkieAudio(token)
-                }
-            // 띠링(약 0.11초)이 끝나고 약 0.4초 뒤에 녹음 시작: 띠링이 녹음에 섞이지 않고, 말할 준비 시간을 줌
-            }, 510L)
-        }, delayMs)
+            }
+            if (btUsed) waitBtReadyThen(token, t0, beepAndRecord) else beepAndRecord()
+        }, 120L)
+    }
+
+    /** 블루투스 마이크(SCO) 연결이 잡힐 때까지 기다렸다가 action 실행 (최대 2초) */
+    private fun waitBtReadyThen(token: Int, startAt: Long, action: () -> Unit) {
+        val ready = if (Build.VERSION.SDK_INT >= 31) {
+            am.communicationDevice?.let { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO || it.type == AudioDeviceInfo.TYPE_BLE_HEADSET } == true
+        } else {
+            @Suppress("DEPRECATION")
+            am.isBluetoothScoOn
+        }
+        if (ready || System.currentTimeMillis() - startAt >= 2000L) {
+            action()
+            return
+        }
+        main.postDelayed({
+            if (state == State.LISTENING && sessionToken == token) waitBtReadyThen(token, startAt, action)
+        }, 100L)
     }
 
     private fun startListening(mode: ListenMode, preserveToken: Int? = null) {
@@ -1288,7 +1310,8 @@ class VoiceOrderController(
 
     private fun sayAfterBtRelease(msg: String, onDone: (() -> Unit)? = null) {
         val elapsed = System.currentTimeMillis() - lastScoStoppedAt
-        val waitMs = if (lastScoStoppedAt > 0L && elapsed < 600L) 600L - elapsed else 0L
+        // 블루투스 이어폰이 마이크 모드에서 음악 모드로 돌아오는 동안 앞부분이 잘리므로 1.5초 기다린다
+        val waitMs = if (lastScoStoppedAt > 0L && elapsed < 1500L) 1500L - elapsed else 0L
         if (waitMs > 0L) main.postDelayed({ say(msg, onDone) }, waitMs)
         else say(msg, onDone)
     }
@@ -1404,7 +1427,7 @@ class VoiceOrderController(
                 Thread.sleep(160)
                 t.stop()
                 t.release()
-            }
+            }.onFailure { logFn("띠링 재생 실패: ${it.message}") }
         }
     }
 
