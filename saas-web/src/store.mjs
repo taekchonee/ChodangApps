@@ -220,6 +220,12 @@ export class SessionStore {
     return session;
   }
 
+  findByLicenseKey(licenseKey) {
+    const key = String(licenseKey || '').trim().toUpperCase();
+    if (!key) return null;
+    return Object.values(this.state.sessions).find((s) => String(s.licenseKey || '').toUpperCase() === key) || null;
+  }
+
   listRecent(limit = 10) {
     return Object.values(this.state.sessions)
       .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))

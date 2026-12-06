@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-<title>포스 선발대 안내</title>
+<title>매장 전용 앱 설정</title>
 <style>
   :root{--bg:#f8fafc;--card:#fff;--ink:#0f172a;--muted:#475569;--line:#e2e8f0;--brand:#0f766e;--accent:#2563eb;}
   *{box-sizing:border-box;font-family:-apple-system,BlinkMacSystemFont,"Malgun Gothic",sans-serif;}
@@ -35,40 +35,67 @@
 </head>
 <body>
 
-  <!-- 1. 첫 화면: 포스 선발대 사전 동의 화면 (기본값) -->
-  <section id="scoutWelcome">
+  <!-- 1. 유료 본앱 첫 화면: 라이선스 자동 활성화 & 바로 시작 (구 선발대 화면 제거) -->
+  <section id="activationView">
     <div id="mdnsFoundBanner" class="mdns-banner hidden">
       <div style="font-size:13px;">✅ 같은 와이파이에서 이미 켜진 포스기를 찾았습니다.</div>
       <button class="btn btn-outline" style="padding:7px 10px;" onclick="showRoleView()">보조 기기로 연결</button>
     </div>
 
-    <div class="card">
-      <h1>🕵️ 안녕하세요, 포스 선발대입니다!</h1>
-      <p class="sub">
-        사장님의 포스기에서 저희 앱이 제대로 작동하는지 <b>결제 전에 무료(0원)</b>로 먼저 확인해 드립니다.<br>
-        지금부터 포스기 화면 구성을 잠시 읽어 봐도 될까요?
+    <!-- 1-A. 활성화 완료 상태 -->
+    <div id="activatedCard" class="card hidden">
+      <div style="display:inline-block;background:#dcfce7;color:#166534;font-size:12px;font-weight:800;padding:5px 11px;border-radius:99px;margin-bottom:10px;">
+        ✅ 매장 맞춤 세팅 완료
+      </div>
+      <h1 id="actStoreTitle">🎉 매장 전용 앱이 준비되었어요!</h1>
+      <p id="actSummary" class="sub">
+        웹사이트에서 생성한 포스 연동 규칙, 메뉴판, 결제 기능이 모두 자동으로 적용되었습니다.
       </p>
 
-      <div class="notice-list">
-        <div class="notice-item"><span>⏰</span><div><b>영업시간이 아닌 한가한 시간</b>에 실행해 주세요. (포스 화면을 2~3번 눌러 보셔야 합니다)</div></div>
-        <div class="notice-item"><span>⏱️</span><div>진단이 끝나는 데 걸리는 시간은 <b>약 1~2분</b>입니다.</div></div>
-        <div class="notice-item"><span>🔒</span><div>전화번호·카드번호·매출 금액 같은 민감한 정보는 자동 가림 처리되며, 포스 설정은 절대 바꾸지 않습니다.</div></div>
+      <div id="actBadges" class="notice-list" style="display:flex;flex-wrap:wrap;gap:6px;padding:12px;"></div>
+
+      <button class="btn btn-primary" onclick="startPosMainOneTouch()">
+        🚀 포스(메인)으로 바로 시작하기
+      </button>
+    </div>
+
+    <!-- 1-B. 라이선스 활성화 대기 상태 -->
+    <div id="pendingActCard" class="card">
+      <h1>🍽️ 매장 전용 앱 활성화</h1>
+      <p class="sub">
+        웹사이트에서 <b>[📲 내 매장 전용 본앱 받기]</b> 또는 <b>[📋 복사]</b>를 누르셨다면<br>
+        우리 매장 맞춤 설정과 메뉴판을 자동으로 불러옵니다.
+      </p>
+
+      <div id="actStatusBox" class="notice-list" style="font-size:14px;font-weight:700;color:#1e40af;background:#eff6ff;">
+        🔍 클립보드에서 매장 라이선스를 확인하는 중...
       </div>
 
-      <button class="btn btn-primary" onclick="acceptAndStartScout()">✅ 네, 지금 포스기 진단 시작할게요!</button>
+      <button class="btn btn-primary" onclick="tryClipboardActivation()">
+        📋 클립보드 라이선스로 바로 활성화
+      </button>
+
+      <div style="text-align:center;margin-top:10px;">
+        <button class="link-btn" onclick="toggleManualAct()">키가 자동 인식되지 않나요? 직접 입력하기</button>
+      </div>
+      <div id="manualActBox" class="hidden" style="margin-top:10px;border-top:1px solid var(--line);padding-top:10px;">
+        <input id="manualLicKey" placeholder="활성화 키 (예: LIC-JXDS-7DFB4B49)">
+        <input id="manualWebUrl" placeholder="웹사이트 주소 (예: http://192.168.0.100:3000)">
+        <button class="btn btn-outline" style="width:100%;margin-top:8px;" onclick="submitManualActivation()">활성화 적용</button>
+      </div>
     </div>
 
     <div class="link-row">
-      포스기는 이미 끝났고, 주방·홀·손님 태블릿으로 쓰시나요?
+      포스기 설치는 끝났고 주방 · 홀 · 손님 태블릿으로 연결하시나요?
       <button class="link-btn" onclick="showRoleView()">보조 기기 연결 화면 열기</button>
     </div>
 
     <div class="link-row" style="margin-top:10px;">
       <button class="btn btn-outline" style="font-size:12px;padding:8px 12px;" onclick="onUpdateBtn()">🔄 앱 업데이트</button>
-      <button class="link-btn" onclick="toggleUpdateBox()">서버 주소 설정</button>
+      <button class="link-btn" onclick="toggleUpdateBox()">업데이트 주소</button>
     </div>
     <div id="updateBox" class="card hidden" style="margin-top:10px;padding:14px;">
-      <div style="font-size:12px;color:var(--muted);">개발 PC 업데이트 주소 (한 번 저장하면 다음엔 바로 설치)</div>
+      <div style="font-size:12px;color:var(--muted);">업데이트 서버 주소</div>
       <div class="row">
         <input id="devUpUrl" placeholder="예: 192.168.0.100:8765" style="flex:2;margin-top:0;">
         <button class="btn btn-outline" style="flex:1;" onclick="runSavedOrInputUpdate()">다운로드·설치</button>
@@ -80,7 +107,7 @@
   <section id="deviceRoleView" class="hidden">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
       <h1 style="font-size:19px;margin:0;">보조 기기 연결 · 역할 변경</h1>
-      <button class="btn btn-outline" onclick="showWelcomeView()">← 선발대 첫 화면</button>
+      <button class="btn btn-outline" onclick="showWelcomeView()">← 메인 활성화 화면</button>
     </div>
 
     <div class="card" style="padding:14px;">
@@ -154,12 +181,14 @@ let selectedRole = 'kds';
 function init() {
   if (!B) return;
   try {
+    refreshActivationState();
     const st = JSON.parse(B.getStateJson());
     document.getElementById('deviceName').value = st.deviceName || '';
     document.getElementById('manualHost').value = st.posHost || '';
     document.getElementById('manualPort').value = st.posPort || 8080;
     document.getElementById('subRole').value = st.subRole || 'hall';
-    // 이미 역할을 한 번 정했던 기기(역할 변경 버튼으로 들어온 경우)라면 바로 역할 화면 표시
+    document.getElementById('manualLicKey').value = st.licenseKey || '';
+    document.getElementById('manualWebUrl').value = st.cloudServerUrl || '';
     if (st.role && st.role !== 'unset') {
       pickRole(st.role);
     } else {
@@ -171,9 +200,95 @@ function init() {
   } catch (e) {}
 }
 
-function acceptAndStartScout() {
+function refreshActivationState() {
   if (!B) return;
-  if (B.acceptAndStartScout) B.acceptAndStartScout();
+  try {
+    const st = JSON.parse(B.getStateJson());
+    const configured = Boolean(st.posConfigured);
+    document.getElementById('activatedCard').classList.toggle('hidden', !configured);
+    document.getElementById('pendingActCard').classList.toggle('hidden', configured);
+
+    if (configured) {
+      document.getElementById('actStoreTitle').textContent = `🎉 ${st.storeName || '우리 매장'} 전용 앱 준비 완료!`;
+      document.getElementById('actSummary').textContent =
+        `매장 포스 규칙과 메뉴판(${st.menuCount || 0}개)이 자동 적용되었습니다. 아래 버튼을 눌러 바로 시작하세요.`;
+      const m = st.modules || {};
+      const chips = [];
+      if (m.serving) chips.push('<span class="pill">✅ 1단계 서빙매니저</span>');
+      if (m.kds) chips.push('<span class="pill">✅ 2단계 주방 KDS</span>');
+      if (m.voice) chips.push('<span class="pill">✅ 3단계 음성·무전</span>');
+      if (m.tablet) chips.push('<span class="pill">✅ 4단계 테이블 태블릿</span>');
+      if (m.addonLte) chips.push('<span class="pill">📡 외부 LTE</span>');
+      document.getElementById('actBadges').innerHTML = chips.join(' ');
+    } else {
+      const box = document.getElementById('actStatusBox');
+      if (st.licenseKey && st.cloudServerUrl) {
+        box.style.background = '#eff6ff';
+        box.style.color = '#1e40af';
+        box.textContent = `🔑 라이선스(${st.licenseKey}) 확인됨! 맞춤 설정을 불러오려면 아래 버튼을 누르세요.`;
+      } else {
+        box.style.background = '#f1f5f9';
+        box.style.color = '#334155';
+        box.textContent = '웹사이트 완료 화면에서 [📲 내 매장 전용 본앱 받기] 또는 [📋 복사]를 누른 뒤 열어 주세요.';
+      }
+    }
+  } catch (e) {}
+}
+
+window.__onLicenseActivating = function(key) {
+  const box = document.getElementById('actStatusBox');
+  if (box) {
+    box.style.background = '#eff6ff';
+    box.style.color = '#1e40af';
+    box.textContent = `✨ 라이선스(${key}) 자동 인식! 우리 매장 전용 설정·메뉴판을 내려받는 중...`;
+  }
+};
+
+window.__onLicenseActivated = function(ok, message) {
+  if (ok) {
+    refreshActivationState();
+    B && B.toast && B.toast(message);
+  } else {
+    const box = document.getElementById('actStatusBox');
+    if (box) {
+      box.style.background = '#fee2e2';
+      box.style.color = '#991b1b';
+      box.textContent = '❌ ' + (message || '라이선스 활성화 실패');
+    }
+  }
+};
+
+function tryClipboardActivation() {
+  if (!B) return;
+  const found = B.syncLicenseFromClipboard && B.syncLicenseFromClipboard();
+  const st = JSON.parse(B.getStateJson() || '{}');
+  if (st.licenseKey && st.cloudServerUrl) {
+    window.__onLicenseActivating(st.licenseKey);
+    B.activateLicense(st.cloudServerUrl, st.licenseKey, st.sessionCode || '');
+  } else if (!found) {
+    B.toast('클립보드에 복사된 라이선스 링크가 없습니다. 웹사이트에서 [복사]를 눌러 주세요.');
+    toggleManualAct(true);
+  }
+}
+
+function toggleManualAct(forceShow) {
+  const el = document.getElementById('manualActBox');
+  if (forceShow === true) el.classList.remove('hidden');
+  else el.classList.toggle('hidden');
+}
+
+function submitManualActivation() {
+  if (!B) return;
+  const key = document.getElementById('manualLicKey').value.trim().toUpperCase();
+  const url = document.getElementById('manualWebUrl').value.trim();
+  if (!key || !url) { B.toast('활성화 키와 웹사이트 주소를 모두 입력해 주세요.'); return; }
+  window.__onLicenseActivating(key);
+  B.activateLicense(url, key, '');
+}
+
+function startPosMainOneTouch() {
+  if (!B) return;
+  if (B.startPosMainOneTouch) B.startPosMainOneTouch();
   else B.selectRole('pos', 'owner');
 }
 
@@ -200,13 +315,14 @@ function runSavedOrInputUpdate() {
 }
 
 function showRoleView() {
-  document.getElementById('scoutWelcome').classList.add('hidden');
+  document.getElementById('activationView').classList.add('hidden');
   document.getElementById('deviceRoleView').classList.remove('hidden');
 }
 
 function showWelcomeView() {
   document.getElementById('deviceRoleView').classList.add('hidden');
-  document.getElementById('scoutWelcome').classList.remove('hidden');
+  document.getElementById('activationView').classList.remove('hidden');
+  refreshActivationState();
 }
 
 function pickRole(role) {

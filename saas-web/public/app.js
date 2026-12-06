@@ -64,13 +64,14 @@ async function copyPairingLink(silent = false) {
 async function copyLicenseKey(silent = false) {
   if (!currentSession || !currentSession.licenseKey) return;
   const key = currentSession.licenseKey;
-  const copied = await copyTextSafe(key);
+  const link = `${window.location.origin}/?license=${encodeURIComponent(key)}&code=${encodeURIComponent(currentSession.code)}`;
+  const copied = await copyTextSafe(link);
   const btn = document.getElementById('btnCopyLicense');
   const fb = document.getElementById('licenseCopyFeedback');
   if (btn && fb) {
     btn.textContent = copied ? '✅ 복사됨' : '📋 복사';
     fb.textContent = copied
-      ? `매장 활성화 키(${key})가 복사되었습니다. 설치한 본앱을 열어 바로 시작하세요!`
+      ? `활성화 키(${key})와 연결 주소가 복사되었습니다. 설치한 본앱을 열면 자동 적용됩니다!`
       : `키를 길게 눌러 복사해 주세요: ${key}`;
     if (!silent) {
       setTimeout(() => {

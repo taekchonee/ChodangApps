@@ -246,6 +246,23 @@ test('E2E 서버 흐름: 세션 발급 → 원터치 자동매칭 업로드 → 
     const authCfgJson = await authCfg.json();
     assert.equal(authCfgJson.configured, true);
 
+    // 5-0-b) 유료 본앱 원터치 활성화 API(/api/licenses/activate) 인증 및 메뉴판 자동 조립 검증
+    const badAct = await fetch(`${base}/api/licenses/activate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ licenseKey: 'LIC-INVALID', code }),
+    });
+    assert.equal(badAct.status, 403);
+    const okAct = await fetch(`${base}/api/licenses/activate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ licenseKey: paid1.session.licenseKey, code }),
+    }).then((r) => r.json());
+    assert.equal(okAct.ok, true);
+    assert.equal(okAct.posConfig.configured, true);
+    assert.equal(okAct.entitlement.serving, true);
+    assert.equal(okAct.menuCatalog.categories[0].items[0].price, 11000);
+
     // 5-1) 관리자 내부 장부(/api/admin/ledger)에만 실제 도매 원가·실제 모델명이 기록되는지 확인
     const admin = await fetch(`${base}/api/admin/ledger`).then((r) => r.json());
     assert.equal(admin.ok, true);

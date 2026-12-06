@@ -125,9 +125,50 @@ class RolePrefs(context: Context) {
         get() = prefs.getBoolean("pending_auto_scout", false)
         set(v) { prefs.edit().putBoolean("pending_auto_scout", v).apply() }
 
+    var licenseKey: String
+        get() = prefs.getString("license_key", "").orEmpty()
+        set(v) { prefs.edit().putString("license_key", v.trim().uppercase()).apply() }
+
+    var cloudServerUrl: String
+        get() = prefs.getString("cloud_server_url", "").orEmpty()
+        set(v) { prefs.edit().putString("cloud_server_url", v.trim().trimEnd('/')).apply() }
+
+    var sessionCode: String
+        get() = prefs.getString("session_code", "").orEmpty()
+        set(v) { prefs.edit().putString("session_code", v.trim().uppercase()).apply() }
+
+    fun suggestedActivationBaseUrl(): String {
+        if (cloudServerUrl.isNotBlank()) return cloudServerUrl
+        val raw = devUpdateUrl.trim()
+        if (raw.isBlank()) return ""
+        val withScheme = if (raw.startsWith("http://") || raw.startsWith("https://")) raw else "http://$raw"
+        return runCatching {
+            val host = java.net.URI(withScheme).host.orEmpty()
+            if (host.isNotBlank()) "http://$host:3000" else ""
+        }.getOrDefault("")
+    }
+
     fun activeBaseUrl(): String {
         if (role == DeviceRole.POS) return "http://127.0.0.1:$posPort"
         val host = posHost
         return if (host.isNotBlank()) "http://$host:$posPort" else ""
+    }
+
+    companion object {
+        private val URL_RE = Regex("(https?://[^/\\s]+(?::\\d+)?)(?:/[^\\s]*)?", RegexOption.IGNORE_CASE)
+        private val LICENSE_RE = Regex("\\b(LIC-[A-Z0-9-]{4,32})\\b", RegexOption.IGNORE_CASE)
+        private val CODE_RE = Regex("\\b(CD-[A-Z0-9]{4,8})\\b", RegexOption.IGNORE_CASE)
+
+        /**
+         * 클립보드 문자열에서 (서버BaseURL, 라이선스 키, 세션 코드)를 추출한다.
+         */
+        fun parseLicenseClipboard(raw: String): Triple<String, String, String>? {
+            val trimmed = raw.trim()
+            if (trimmed.isBlank()) return null
+            val lic = LICENSE_RE.find(trimmed)?.groupValues?.getOrNull(1)?.uppercase() ?: return null
+            val baseUrl = URL_RE.find(trimmed)?.groupValues?.getOrNull(1)?.trimEnd('/').orEmpty()
+            val code = CODE_RE.find(trimmed)?.groupValues?.getOrNull(1)?.uppercase().orEmpty()
+            return Triple(baseUrl, lic, code)
+        }
     }
 }

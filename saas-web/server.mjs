@@ -39,6 +39,46 @@ const DEFAULT_UNIFIED_APK_PATH = path.resolve(
   'unified-debug.apk'
 );
 
+function parsePriceInt(raw) {
+  const num = Number.parseInt(String(raw || '').replace(/[^0-9-]/g, ''), 10);
+  return Number.isFinite(num) ? num : 0;
+}
+
+function buildMenuCatalogFromReport(storeName, report) {
+  const r = report || {};
+  const byCat = r.menusByCategory && Object.keys(r.menusByCategory).length
+    ? r.menusByCategory
+    : { '기본 메뉴': r.menuHitboxes || [] };
+  const categories = Object.entries(byCat).map(([catName, items], cIdx) => {
+    const seen = new Set();
+    const mapped = [];
+    for (const m of Array.isArray(items) ? items : []) {
+      const name = String(m?.label || '').trim();
+      if (!name || seen.has(name)) continue;
+      seen.add(name);
+      mapped.push({
+        id: `m_${cIdx}_${mapped.length}`,
+        name,
+        posName: name,
+        price: parsePriceInt(m.price),
+        desc: '',
+        extra: false,
+        low: false,
+        batch: false,
+        aliases: [],
+      });
+    }
+    return { name: catName, items: mapped };
+  }).filter((c) => c.items.length > 0);
+
+  return {
+    storeTitle: storeName || '스마트 매장 메뉴판',
+    delayNoticeMin: 20,
+    categories,
+    quickRequests: ['물 더 주세요', '앞접시 주세요', '벨 눌러주세요'],
+  };
+}
+
 function serveApkFile(res, method, filePath, downloadName, notFoundMsg) {
   if (!fs.existsSync(filePath)) {
     return sendJson(res, 404, { error: notFoundMsg });
@@ -254,6 +294,33 @@ export function createAppServer({
           usageLogs: s.tokenLedger?.usageLogs || [],
         }));
         return sendJson(res, 200, { ok: true, items });
+      }
+
+      // 유료 본앱(com.chodang.unified) 원터치 라이선스 활성화: posConfig + 모듈 권한 + 메뉴판 일괄 내려주기
+      if (req.method === 'POST' && pathname === '/api/licenses/activate') {
+        const body = await readJsonBody(req);
+        const rawKey = String(body.licenseKey || req.headers['x-license-key'] || '').trim().toUpperCase();
+        const rawCode = String(body.code || '').trim().toUpperCase();
+        const session = (rawCode ? store.getSession(rawCode) : null) || store.findByLicenseKey(rawKey);
+        if (!session || !session.licenseKey || session.licenseKey.toUpperCase() !== rawKey) {
+          return sendJson(res, 403, { ok: false, error: '유효하지 않은 라이선스 키입니다.' });
+        }
+        if (session.paidModules.length === 0 || !session.provision?.posConfig) {
+          return sendJson(res, 402, { ok: false, error: '아직 결제 및 AI 맞춤 세팅이 완료되지 않았습니다.' });
+        }
+        const report = session.scan?.report || {};
+        const menuCatalog = buildMenuCatalogFromReport(session.storeName || session.code, report);
+        return sendJson(res, 200, {
+          ok: true,
+          code: session.code,
+          storeName: session.storeName || `매장 (${session.code})`,
+          licenseKey: session.licenseKey,
+          entitlement: session.entitlement,
+          posConfig: session.provision.posConfig,
+          menuCatalog,
+          tableCount: report.tableCount || 0,
+          menuCount: report.menuCount || menuCatalog.categories.reduce((s, c) => s + c.items.length, 0),
+        });
       }
 
       // 1) 새 진단 세션 발급

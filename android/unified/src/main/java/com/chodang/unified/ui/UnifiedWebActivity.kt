@@ -5,6 +5,7 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.ActivityManager
 import android.content.BroadcastReceiver
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -25,6 +26,7 @@ import com.chodang.unified.client.BluetoothAudioGuard
 import com.chodang.unified.client.StaffAlertService
 import com.chodang.unified.client.VoiceOrderController
 import com.chodang.unified.core.DeviceRole
+import com.chodang.unified.core.PosConfigStore
 import com.chodang.unified.core.RolePrefs
 import com.chodang.unified.net.NsdDiscoverer
 import org.json.JSONObject
@@ -47,6 +49,7 @@ class UnifiedWebActivity : Activity() {
 
     private var currentAssetName = "setup.html"
     private var lastLoadedUrl = ""
+    private var lastAutoActivatedKey = ""
 
     private val screenOffReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -103,6 +106,10 @@ class UnifiedWebActivity : Activity() {
                 }
             }
             webViewClient = object : WebViewClient() {
+                override fun onPageFinished(view: WebView?, url: String?) {
+                    syncLicenseFromClipboard(autoTrigger = true)
+                }
+
                 override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
                     if (request.isForMainFrame && !lastLoadedUrl.startsWith("file://")) {
                         loadOfflineFallback(currentAssetName)
@@ -129,6 +136,52 @@ class UnifiedWebActivity : Activity() {
         }
         syncRemoteWebCacheIfConfigured()
         loadCurrentRolePage()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        syncLicenseFromClipboard(autoTrigger = true)
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            syncLicenseFromClipboard(autoTrigger = true)
+        }
+    }
+
+    fun syncLicenseFromClipboard(autoTrigger: Boolean = false): Boolean {
+        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return false
+        val txt = runCatching {
+            cm.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString()
+        }.getOrNull().orEmpty()
+        val parsed = RolePrefs.parseLicenseClipboard(txt) ?: return false
+        val (baseUrl, key, code) = parsed
+        val keyChanged = key != prefs.licenseKey
+        prefs.licenseKey = key
+        if (baseUrl.isNotBlank()) prefs.cloudServerUrl = baseUrl
+        if (code.isNotBlank()) prefs.sessionCode = code
+
+        val effectiveBase = prefs.suggestedActivationBaseUrl()
+        val needActivation = !PosConfigStore.isConfigured(this) || keyChanged
+        if (autoTrigger && currentAssetName == "setup.html" && needActivation && effectiveBase.isNotBlank() && lastAutoActivatedKey != key) {
+            lastAutoActivatedKey = key
+            runOnUiThread {
+                val safeKey = JSONObject.quote(key)
+                webView.evaluateJavascript("window.__onLicenseActivating && window.__onLicenseActivating($safeKey);", null)
+            }
+            bridge.activateLicense(effectiveBase, key, code)
+        }
+        return true
+    }
+
+    fun notifyLicenseActivation(ok: Boolean, message: String) {
+        runOnUiThread {
+            if (::webView.isInitialized) {
+                val safeMsg = JSONObject.quote(message)
+                webView.evaluateJavascript("window.__onLicenseActivated && window.__onLicenseActivated($ok, $safeMsg);", null)
+            }
+        }
     }
 
     override fun onDestroy() {

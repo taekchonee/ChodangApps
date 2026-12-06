@@ -11,6 +11,7 @@ import com.chodang.unified.client.VoiceOrderController
 import com.chodang.unified.core.DeviceRole
 import com.chodang.unified.core.ExtensionRegistry
 import com.chodang.unified.core.MenuCatalogStore
+import com.chodang.unified.core.ModuleEntitlement
 import com.chodang.unified.core.PosConfigStore
 import com.chodang.unified.core.PosLedgerDb
 import com.chodang.unified.core.RolePrefs
@@ -22,6 +23,8 @@ import com.chodang.unified.net.TransportSelector
 import com.chodang.unified.pos.ServeAccessibilityService
 import com.chodang.unified.scout.PosScoutStore
 import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
 import java.net.URLEncoder
 
 /**
@@ -61,6 +64,10 @@ class UnifiedBridge(
             .put("alertStatus", StaffAlertService.statusText)
             .put("accessibilityConnected", ServeAccessibilityService.instance != null)
             .put("posConfigured", PosConfigStore.isConfigured(activity))
+            .put("licenseKey", prefs.licenseKey)
+            .put("cloudServerUrl", prefs.suggestedActivationBaseUrl())
+            .put("sessionCode", prefs.sessionCode)
+            .put("menuCount", MenuCatalogStore.current(activity).items.size)
             .put("btStatus", btGuard.statusJson())
             .put("modules", db.getEntitlement().toJson())
             .put("extensionSlot", ext.slotName)
@@ -129,6 +136,90 @@ class UnifiedBridge(
                 prefs.pendingAutoScout = false
                 svc.startScoutOverlay()
             }
+        }
+    }
+
+    @JavascriptInterface
+    fun syncLicenseFromClipboard(): Boolean = activity.syncLicenseFromClipboard(autoTrigger = true)
+
+    @JavascriptInterface
+    fun activateLicense(rawServerUrl: String, rawLicenseKey: String, rawCode: String) {
+        val base = rawServerUrl.trim().trimEnd('/').ifBlank { prefs.suggestedActivationBaseUrl() }
+        val normBase = if (base.isNotBlank() && !base.startsWith("http://") && !base.startsWith("https://")) {
+            "http://$base"
+        } else {
+            base
+        }
+        val key = rawLicenseKey.trim().uppercase().ifBlank { prefs.licenseKey }
+        val code = rawCode.trim().uppercase().ifBlank { prefs.sessionCode }
+        if (normBase.isBlank() || key.isBlank()) {
+            activity.notifyLicenseActivation(false, "라이선스 키 또는 웹사이트 주소를 확인해 주세요.")
+            return
+        }
+
+        prefs.cloudServerUrl = normBase
+        prefs.licenseKey = key
+        if (code.isNotBlank()) prefs.sessionCode = code
+
+        Thread {
+            var conn: HttpURLConnection? = null
+            try {
+                conn = (URL("$normBase/api/licenses/activate").openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    connectTimeout = 7000
+                    readTimeout = 10000
+                    doOutput = true
+                    setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                }
+                val reqBody = JSONObject()
+                    .put("licenseKey", key)
+                    .put("code", code)
+                    .toString()
+                conn.outputStream.use { it.write(reqBody.toByteArray(Charsets.UTF_8)) }
+
+                val status = conn.responseCode
+                val stream = if (status in 200..299) conn.inputStream else conn.errorStream
+                val body = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+                val res = runCatching { JSONObject(body) }.getOrNull()
+                if (status in 200..299 && res?.optBoolean("ok", false) == true) {
+                    val posCfg = res.optJSONObject("posConfig")?.toString().orEmpty()
+                    if (posCfg.isNotBlank()) PosConfigStore.reloadFromJson(activity, posCfg)
+                    res.optJSONObject("entitlement")?.let { db.setEntitlement(ModuleEntitlement.fromJson(it)) }
+                    res.optJSONObject("menuCatalog")?.let { MenuCatalogStore.update(activity, it.toString()) }
+                    val storeName = res.optString("storeName", "").trim()
+                    if (storeName.isNotBlank()) prefs.storeName = storeName
+                    val resCode = res.optString("code", code).trim().uppercase()
+                    if (resCode.isNotBlank()) prefs.sessionCode = resCode
+
+                    val mCnt = MenuCatalogStore.current(activity).items.size
+                    activity.notifyLicenseActivation(true, "${prefs.storeName} 전용 설정·메뉴(${mCnt}개) 자동 적용 완료!")
+                } else {
+                    val err = res?.optString("error", "").orEmpty().ifBlank { "라이선스 인증 실패 (HTTP $status)" }
+                    activity.notifyLicenseActivation(false, err)
+                }
+            } catch (e: Exception) {
+                activity.notifyLicenseActivation(false, "서버 연결 실패: ${e.message ?: "네트워크 확인"}")
+            } finally {
+                conn?.disconnect()
+            }
+        }.start()
+    }
+
+    @JavascriptInterface
+    fun startPosMainOneTouch() {
+        prefs.role = DeviceRole.POS
+        prefs.subRole = StaffSubRole.OWNER
+        activity.runOnUiThread {
+            runCatching { activity.stopLockTask() }
+            runCatching { StaffAlertService.stop(activity) }
+            runCatching { PosHubService.start(activity) }
+            activity.requestRolePermissions(DeviceRole.POS)
+            if (ServeAccessibilityService.instance == null) {
+                prefs.pendingAutoScout = false
+                Toast.makeText(activity, "목록에서 '포스 서빙 표시'를 켜 주시면 바로 시작됩니다!", Toast.LENGTH_LONG).show()
+                activity.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            }
+            activity.loadCurrentRolePage()
         }
     }
 
