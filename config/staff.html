@@ -569,6 +569,24 @@ input[type=range]{
   const Bridge = window.StaffBridge || null;
   const isHttpOrigin = location.protocol === 'http:' || location.protocol === 'https:';
 
+  /* 화면을 스크롤하거나 위로 쓸어 올리면 앱에 알려서, 숨겨 둔 워키토키 바를 아래에서 올린다 */
+  (() => {
+    let last = 0;
+    let y0 = null;
+    const ping = () => {
+      const t = Date.now();
+      if (t - last < 300) return;
+      last = t;
+      try { if (Bridge && Bridge.onScrollHint) Bridge.onScrollHint(); } catch (_) {}
+    };
+    document.addEventListener('scroll', ping, true);
+    document.addEventListener('touchstart', (e) => { y0 = e.touches && e.touches[0] ? e.touches[0].clientY : null; }, { passive: true, capture: true });
+    document.addEventListener('touchmove', (e) => {
+      if (y0 == null || !e.touches || !e.touches[0]) return;
+      if (Math.abs(e.touches[0].clientY - y0) > 24) { ping(); y0 = e.touches[0].clientY; }
+    }, { passive: true, capture: true });
+  })();
+
   /* ---------------- 상태 ---------------- */
   const state = {
     tab: 'kitchen',

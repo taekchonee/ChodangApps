@@ -36,7 +36,8 @@ class StaffBridge(
     private val previewMode: Boolean = false,
     private val onEnableAlerts: () -> Unit,
     private val onUpdateSales: (Long) -> Unit,
-    private val onOpenSettings: () -> Unit
+    private val onOpenSettings: () -> Unit,
+    private val onScroll: () -> Unit = {}
 ) {
     companion object {
         private const val ACTION_SENT = "com.chodang.staff.BALJU_SMS_SENT"
@@ -219,6 +220,10 @@ class StaffBridge(
     fun getDefaultRecipesJson(): String = runCatching {
         act.assets.open("recipes.json").bufferedReader(Charsets.UTF_8).use { it.readText() }
     }.getOrDefault("{\"recipes\":[]}")
+
+    /** 웹 화면이 스크롤될 때 알려 준다 (워키토키 바텀업 바를 올리기 위해) */
+    @JavascriptInterface
+    fun onScrollHint() { onScroll() }
 
     @JavascriptInterface
     fun toast(msg: String) {

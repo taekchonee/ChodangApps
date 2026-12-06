@@ -188,9 +188,10 @@ class MainActivity : Activity() {
         settingsView = buildSettings()
         body.addView(webView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         body.addView(settingsView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        // 워키토키 바: 평소에는 숨겨 두고, 화면을 스크롤할 때만 아래에서 올라온다 (본문 위에 겹침)
+        voiceDockView = buildVoiceDock().apply { visibility = View.GONE }
+        body.addView(voiceDockView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
         root.addView(body, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-        voiceDockView = buildVoiceDock()
-        root.addView(voiceDockView)
 
         setContentView(root)
         runCatching {
@@ -268,7 +269,8 @@ class MainActivity : Activity() {
                 refresh()
             },
             onUpdateSales = { total -> updateSalesPill(total) },
-            onOpenSettings = { showSettings(true) }
+            onOpenSettings = { showSettings(true) },
+            onScroll = { runOnUiThread { revealVoiceDock() } }
         )
         wv.addJavascriptInterface(bridge, "StaffBridge")
         wv.webViewClient = object : WebViewClient() {
@@ -1597,8 +1599,16 @@ class MainActivity : Activity() {
             voiceBannerTitle.text = info.pendingSummary.ifEmpty { info.statusText }
             voiceBannerSub.text = if (info.pendingSummary.isNotEmpty()) info.statusText else "진행 중 · 오른쪽 취소 버튼을 누르면 즉시 중단됩니다"
         }
-        val showDock = !showingSettings && !imeVisible && (prefs.isVoiceCmdActive || prefs.role == Prefs.ROLE_OWNER)
-        voiceDockView.visibility = if (showDock) View.VISIBLE else View.GONE
+        val dockAllowed = dockAllowed()
+        if (!dockAllowed) {
+            hideVoiceDock(immediate = true)
+        } else if (active) {
+            // 음성 명령이 진행 중이면 취소를 누를 수 있게 계속 보여 준다
+            handler.removeCallbacks(dockHideRunnable)
+            showVoiceDock()
+        } else if (voiceDockShown) {
+            scheduleDockHide()
+        }
         dockOrderBtn.visibility = if (prefs.isVoiceCmdActive) View.VISIBLE else View.GONE
         dockOrderLabel.text = when {
             active -> "✕ 진행 중인 음성 명령 취소"
@@ -1617,7 +1627,56 @@ class MainActivity : Activity() {
             radiusPx = dpF(14f),
             rippleColor = UiColors.RIPPLE_DARK
         )
-        webView.setPadding(0, 0, 0, if (showDock) 0 else navBottomInset)
+        webView.setPadding(0, 0, 0, navBottomInset)
+    }
+
+    // ---- 워키토키 바텀업 바: 숨김 ↔ 스크롤하면 올라옴 ----
+    private var voiceDockShown = false
+    private val dockHideRunnable = Runnable { hideVoiceDock(immediate = false) }
+
+    private fun dockAllowed(): Boolean =
+        !showingSettings && !imeVisible && (prefs.isVoiceCmdActive || prefs.role == Prefs.ROLE_OWNER)
+
+    private fun voiceActiveNow(): Boolean = AlertService.voiceState.state != VoiceOrderController.State.IDLE
+
+    /** 화면이 스크롤될 때(웹 화면이 알려 줌) 바를 올리고, 잠시 뒤 다시 내린다 */
+    private fun revealVoiceDock() {
+        if (!::voiceDockView.isInitialized || !dockAllowed()) return
+        showVoiceDock()
+        if (voiceActiveNow()) handler.removeCallbacks(dockHideRunnable) else scheduleDockHide()
+    }
+
+    private fun scheduleDockHide() {
+        handler.removeCallbacks(dockHideRunnable)
+        handler.postDelayed(dockHideRunnable, 2500L)
+    }
+
+    private fun showVoiceDock() {
+        if (voiceDockShown) return
+        voiceDockShown = true
+        voiceDockView.animate().cancel()
+        if (voiceDockView.visibility != View.VISIBLE) {
+            voiceDockView.translationY = (voiceDockView.height.takeIf { it > 0 } ?: dp(160)).toFloat()
+            voiceDockView.visibility = View.VISIBLE
+        }
+        voiceDockView.animate().translationY(0f).setDuration(220).start()
+    }
+
+    private fun hideVoiceDock(immediate: Boolean) {
+        if (!::voiceDockView.isInitialized) return
+        if (!voiceDockShown && voiceDockView.visibility != View.VISIBLE) return
+        voiceDockShown = false
+        handler.removeCallbacks(dockHideRunnable)
+        voiceDockView.animate().cancel()
+        if (immediate) {
+            voiceDockView.visibility = View.GONE
+            voiceDockView.translationY = 0f
+            return
+        }
+        val h = (voiceDockView.height.takeIf { it > 0 } ?: dp(160)).toFloat()
+        voiceDockView.animate().translationY(h).setDuration(200).withEndAction {
+            if (!voiceDockShown) voiceDockView.visibility = View.GONE
+        }.start()
     }
 
     private fun showPickerSheet(title: String, subtitle: String, items: List<String>, selectedIndex: Int, onPick: (Int) -> Unit) {
