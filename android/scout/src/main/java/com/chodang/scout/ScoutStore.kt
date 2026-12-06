@@ -14,6 +14,28 @@ class ScoutStore(context: Context) {
         get() = prefs.getString("dev_update_url", "").orEmpty()
         set(v) { prefs.edit().putString("dev_update_url", v.trim()).apply() }
 
+    var webServerUrl: String
+        get() = prefs.getString("web_server_url", "").orEmpty()
+        set(v) { prefs.edit().putString("web_server_url", v.trim()).apply() }
+
+    var pairingCode: String
+        get() = prefs.getString("pairing_code", "").orEmpty()
+        set(v) { prefs.edit().putString("pairing_code", v.trim().uppercase()).apply() }
+
+    /**
+     * 웹 서버 주소가 아직 없으면 이미 저장된 개발 업데이트 주소의 호스트에서 :3000 을 자동 추론한다.
+     */
+    fun suggestedWebServerUrl(): String {
+        if (webServerUrl.isNotBlank()) return webServerUrl
+        val raw = devUpdateUrl.trim()
+        if (raw.isBlank()) return ""
+        val withScheme = if (raw.startsWith("http://") || raw.startsWith("https://")) raw else "http://$raw"
+        return runCatching {
+            val host = java.net.URI(withScheme).host.orEmpty()
+            if (host.isNotBlank()) "http://$host:3000" else ""
+        }.getOrDefault("")
+    }
+
     @Synchronized
     fun saveStage(snapshot: ScoutStageSnapshot): ScoutReport {
         val map = loadMap().toMutableMap()

@@ -32,4 +32,17 @@ class ScoutActivity : Activity() {
             webView.evaluateJavascript("window.__onScoutResume && window.__onScoutResume();", null)
         }
     }
+
+    fun notifyUploadResult(ok: Boolean, code: String, message: String) {
+        runOnUiThread {
+            if (::webView.isInitialized) {
+                val safeCode = org.json.JSONObject.quote(code)
+                val safeMsg = org.json.JSONObject.quote(message)
+                webView.evaluateJavascript(
+                    "window.__onUploadResult && window.__onUploadResult($ok, $safeCode, $safeMsg);",
+                    null
+                )
+            }
+        }
+    }
 }

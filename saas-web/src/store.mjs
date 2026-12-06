@@ -1,0 +1,208 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+
+export class SessionStore {
+  constructor(dataFile) {
+    this.dataFile = dataFile;
+    this.state = { sessions: {} };
+    this._load();
+  }
+
+  _load() {
+    try {
+      if (fs.existsSync(this.dataFile)) {
+        const raw = fs.readFileSync(this.dataFile, 'utf8');
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object' && parsed.sessions) {
+          this.state = parsed;
+        }
+      }
+    } catch {
+      this.state = { sessions: {} };
+    }
+  }
+
+  _save() {
+    fs.mkdirSync(path.dirname(this.dataFile), { recursive: true });
+    const tmp = `${this.dataFile}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(this.state, null, 2), 'utf8');
+    fs.renameSync(tmp, this.dataFile);
+  }
+
+  _genCode() {
+    const chars = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+    for (let attempt = 0; attempt < 20; attempt++) {
+      let body = '';
+      const bytes = crypto.randomBytes(4);
+      for (let i = 0; i < 4; i++) {
+        body += chars[bytes[i] % chars.length];
+      }
+      const code = `CD-${body}`;
+      if (!this.state.sessions[code]) return code;
+    }
+    return `CD-${Date.now().toString(36).slice(-4).toUpperCase()}`;
+  }
+
+  createSession({ storeName = '' } = {}) {
+    const code = this._genCode();
+    const now = new Date().toISOString();
+    const session = {
+      code,
+      storeName: String(storeName || '').trim(),
+      status: 'WAITING_SCAN', // WAITING_SCAN -> SCANNED -> PAID -> PROVISIONED
+      createdAt: now,
+      updatedAt: now,
+      scan: null, // { uploadedAt, stages, report }
+      payments: [], // [{ orderId, paidAt, modules, addonLte, amountPaid, isUpgrade }]
+      paidModules: [],
+      paidAmountTotal: 0,
+      hasLte: false,
+      entitlement: { serving: false, kds: false, voice: false, tablet: false, addonLte: false },
+      licenseKey: null,
+      tokenLedger: {
+        creditKrw: 0,
+        spentKrw: 0,
+        remainingKrw: 0,
+        usageLogs: [],
+      },
+      provision: null, // { provisionedAt, mode, modelUsed, escalated, tokenCostKrw, posConfig }
+    };
+    this.state.sessions[code] = session;
+    this._save();
+    return session;
+  }
+
+  getSession(code) {
+    if (!code) return null;
+    const norm = String(code).trim().toUpperCase();
+    return this.state.sessions[norm] || null;
+  }
+
+  findLatestWaitingSession() {
+    const list = Object.values(this.state.sessions)
+      .filter((s) => s.status === 'WAITING_SCAN' || s.status === 'SCANNED')
+      .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
+    return list[0] || null;
+  }
+
+  attachScan(requestedCode, payload) {
+    let session = this.getSession(requestedCode);
+    let autoMatched = false;
+    if (!session && (!requestedCode || !String(requestedCode).trim())) {
+      session = this.findLatestWaitingSession();
+      autoMatched = Boolean(session);
+    }
+    if (!session) {
+      session = this.createSession();
+      autoMatched = true;
+    }
+
+    const report = payload?.report || {};
+    const stages = payload?.stages || {};
+    const now = new Date().toISOString();
+    session.scan = {
+      uploadedAt: now,
+      report,
+      stages,
+    };
+    if (session.status === 'WAITING_SCAN') {
+      session.status = 'SCANNED';
+    }
+    session.updatedAt = now;
+    this._save();
+    return { session, autoMatched };
+  }
+
+  recordCheckout(code, quote, { storeName = '' } = {}) {
+    const session = this.getSession(code);
+    if (!session) return null;
+    const now = new Date().toISOString();
+    const orderId = `ORD-${Date.now().toString(36).toUpperCase()}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
+
+    if (storeName && String(storeName).trim()) {
+      session.storeName = String(storeName).trim();
+    }
+
+    const payment = {
+      orderId,
+      paidAt: now,
+      modules: quote.selectedModules,
+      newlyAddedModules: quote.newlyAddedModules,
+      addonLte: quote.addonLte,
+      amountPaid: quote.totalDueNow,
+      upgradeDelta: quote.upgradeDelta,
+      monthlyAddonPrice: quote.monthlyAddonPrice,
+      discountPercent: quote.discountPercent,
+      isUpgrade: quote.isUpgrade,
+    };
+    session.payments.push(payment);
+    session.paidModules = quote.selectedModules;
+    session.paidAmountTotal += quote.upgradeDelta;
+    session.hasLte = quote.addonLte;
+    session.entitlement = quote.entitlement;
+    if (!session.licenseKey) {
+      session.licenseKey = `LIC-${session.code.replace('CD-', '')}-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+    }
+
+    // AI 초기 크레딧 적립
+    const addedCredit = quote.aiInitialCreditKrw || 0;
+    session.tokenLedger.creditKrw += addedCredit;
+    session.tokenLedger.remainingKrw = Math.max(
+      0,
+      Number((session.tokenLedger.creditKrw - session.tokenLedger.spentKrw).toFixed(2))
+    );
+
+    if (session.status === 'SCANNED' || session.status === 'WAITING_SCAN') {
+      session.status = 'PAID';
+    }
+    session.updatedAt = now;
+    this._save();
+    return { session, payment };
+  }
+
+  recordProvision(code, result) {
+    const session = this.getSession(code);
+    if (!session) return null;
+    const now = new Date().toISOString();
+
+    const costKrw = Number(result.tokenCostKrw || 0);
+    session.tokenLedger.spentKrw = Number((session.tokenLedger.spentKrw + costKrw).toFixed(4));
+    session.tokenLedger.remainingKrw = Math.max(
+      0,
+      Number((session.tokenLedger.creditKrw - session.tokenLedger.spentKrw).toFixed(4))
+    );
+    session.tokenLedger.usageLogs.push({
+      at: now,
+      task: 'pos_config_generation',
+      mode: result.mode,
+      model: result.modelUsed,
+      escalated: Boolean(result.escalated),
+      promptTokens: result.promptTokens || 0,
+      outputTokens: result.outputTokens || 0,
+      costKrw,
+      attempts: result.attempts || [],
+    });
+
+    session.provision = {
+      provisionedAt: now,
+      mode: result.mode,
+      modelUsed: result.modelUsed,
+      escalated: Boolean(result.escalated),
+      promptTokens: result.promptTokens || 0,
+      outputTokens: result.outputTokens || 0,
+      tokenCostKrw: costKrw,
+      posConfig: result.posConfig,
+    };
+    session.status = 'PROVISIONED';
+    session.updatedAt = now;
+    this._save();
+    return session;
+  }
+
+  listRecent(limit = 10) {
+    return Object.values(this.state.sessions)
+      .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))
+      .slice(0, limit);
+  }
+}

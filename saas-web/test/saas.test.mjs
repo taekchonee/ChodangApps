@@ -1,0 +1,262 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { calculateQuote } from '../src/pricing.mjs';
+import { generatePosConfigWithRouting, validatePosConfig } from '../src/geminiRouter.mjs';
+import { createAppServer } from '../server.mjs';
+
+const SAMPLE_SCAN_A = {
+  stages: {
+    order: {
+      stage: 'order',
+      windowClass: 'com.sample.pos.OrderActivity',
+      nodes: [
+        { viewId: 'com.sample.pos:id/btnExit', cls: 'Button', text: '닫기' },
+        { viewId: 'com.sample.pos:id/orderList', cls: 'ListView', text: '' },
+      ],
+    },
+  },
+  report: {
+    grade: 'GRADE_A',
+    gradeTitle: '🟢 Grade A · 완전 가능',
+    detectedPackage: 'com.sample.pos',
+    screenW: 1280,
+    screenH: 800,
+    tableCount: 17,
+    zoneTabs: [{ label: '1층', left: 180, top: 100, right: 290, bottom: 150 }],
+    menuCategoryTabs: [
+      { label: '메뉴', left: 530, top: 105, right: 650, bottom: 165 },
+      { label: '기타', left: 660, top: 105, right: 780, bottom: 165 },
+    ],
+    menuCount: 25,
+    menuGrid: { left: 530, top: 210, right: 1245, bottom: 656, cols: 5, rows: 5 },
+    menuHitboxes: [
+      { label: '대표정식', price: '11,000원', left: 530, top: 210, right: 668, bottom: 294 },
+      { label: '모주', price: '0원', left: 1106, top: 390, right: 1245, bottom: 474 },
+    ],
+    actionButtons: [
+      { label: '현금', left: 20, top: 720, right: 160, bottom: 785 },
+      { label: '카드(간편결제)', left: 170, top: 720, right: 340, bottom: 785 },
+      { label: '주문', left: 1080, top: 720, right: 1250, bottom: 785 },
+    ],
+    paymentButtons: [
+      { label: '현금', left: 20, top: 720, right: 160, bottom: 785 },
+      { label: '카드(간편결제)', left: 170, top: 720, right: 340, bottom: 785 },
+    ],
+  },
+};
+
+test('묶음 할인(10%/15%/25%) 및 차액 업그레이드 계산 검증', () => {
+  const q1 = calculateQuote({ selectedModules: ['serving'], grade: 'GRADE_A' });
+  assert.equal(q1.bundlePrice, 99000);
+  assert.equal(q1.discountPercent, 0);
+
+  const q2 = calculateQuote({ selectedModules: ['serving', 'kds'], grade: 'GRADE_A' });
+  assert.equal(q2.discountPercent, 10);
+  assert.equal(q2.bundlePrice, 178200);
+
+  const q4 = calculateQuote({
+    selectedModules: ['serving', 'kds', 'voice', 'tablet'],
+    grade: 'GRADE_A',
+  });
+  assert.equal(q4.discountPercent, 25);
+  assert.equal(q4.bundlePrice, 342000);
+
+  // 1단계(99,000원) 결제 후 풀패키지(342,000원) 차액 업그레이드 -> 정확히 243,000원만 청구
+  const qUpgrade = calculateQuote({
+    selectedModules: ['serving', 'kds', 'voice', 'tablet'],
+    alreadyPaidModules: ['serving'],
+    alreadyPaidAmount: 99000,
+    grade: 'GRADE_A',
+  });
+  assert.equal(qUpgrade.isUpgrade, true);
+  assert.equal(qUpgrade.upgradeDelta, 243000);
+  assert.equal(qUpgrade.totalDueNow, 243000);
+
+  // Grade C 결제 차단
+  const qC = calculateQuote({ selectedModules: ['serving'], grade: 'GRADE_C' });
+  assert.equal(qC.blocked, true);
+});
+
+test('Gemini 단계별 라우팅: 1단계 Flash 실패 시 2단계 Pro 자동 승격 및 토큰 원가 누적', async () => {
+  let callCount = 0;
+  const mockFetch = async (url) => {
+    callCount++;
+    if (callCount === 1) {
+      assert.match(url, /gemini-3\.6-flash/);
+      return {
+        ok: true,
+        json: async () => ({
+          candidates: [{ content: { parts: [{ text: '{"configured": false}' }] } }],
+          usageMetadata: { promptTokenCount: 1000, candidatesTokenCount: 200 },
+        }),
+      };
+    }
+    assert.match(url, /gemini-3\.1-pro-preview/);
+    const validCfg = {
+      configured: true,
+      id: 'auto_sample_pos',
+      displayName: '샘플 포스 규칙',
+      version: 1,
+      explicitPackage: 'com.sample.pos',
+      packagePatterns: ['com.sample.pos'],
+      windows: { saleClassSuffix: 'OrderActivity', dialogClassContains: 'Dialog' },
+      regexRules: {
+        tableLabel: '^\\d+$',
+        amount: '[0-9,]+원',
+        itemQty: '^(.+)\\s(\\d+)$',
+        saleTableHeader: '테이블/(\\d+)',
+        priceSuffix: '\\s*-?[0-9,]+원$',
+      },
+      selectors: { closeBtnIdSuffix: 'btnExit', orderListIdSuffix: 'orderList', discountBtnText: '할인', serviceBtnText: '서비스' },
+      dialogRules: { cancelDialogKeyword: '취소', cancelRegex: '취소', payRegex: '결제' },
+      orderFlow: { submitBtnText: '주문', cardBtnPrimary: '카드', cardBtnSecondary: '간편결제', optionPopupTitle: '옵션', cardPromptText: '카드', payBlockedText: '불가', confirmBtnText: '확인' },
+      receiptSkip: { enabled: false, delaySec: 5, triggerTexts: ['영수증'], skipBtnText: '미출력' },
+    };
+    return {
+      ok: true,
+      json: async () => ({
+        candidates: [{ content: { parts: [{ text: JSON.stringify(validCfg) }] } }],
+        usageMetadata: { promptTokenCount: 1200, candidatesTokenCount: 400 },
+      }),
+    };
+  };
+
+  const result = await generatePosConfigWithRouting({
+    scan: SAMPLE_SCAN_A,
+    apiKey: 'test-dummy-key',
+    fetchImpl: mockFetch,
+  });
+
+  assert.equal(callCount, 2);
+  assert.equal(result.mode, 'gemini');
+  assert.equal(result.modelUsed, 'gemini-3.1-pro-preview');
+  assert.equal(result.escalated, true);
+  assert.equal(result.attempts.length, 2);
+  assert.equal(result.promptTokens, 2200);
+  assert.equal(result.outputTokens, 600);
+  assert.ok(result.tokenCostKrw > 0);
+  assert.equal(validatePosConfig(result.posConfig).ok, true);
+});
+
+test('E2E 서버 흐름: 세션 발급 → 원터치 자동매칭 업로드 → 결제 전 AI 차단 → 결제 → 프로비저닝 → 차액 업그레이드 → Grade C 차단', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'saas-web-test-'));
+  const dataFile = path.join(tmpDir, 'store.json');
+
+  const mockFetch = async () => ({
+    ok: true,
+    json: async () => ({
+      candidates: [
+        {
+          content: {
+            parts: [
+              {
+                text: JSON.stringify({
+                  configured: true,
+                  id: 'auto_com_sample_pos',
+                  displayName: 'com.sample.pos 자동 규칙',
+                  version: 1,
+                  explicitPackage: 'com.sample.pos',
+                  packagePatterns: ['com.sample.pos'],
+                  windows: { saleClassSuffix: 'OrderActivity', dialogClassContains: 'Dialog' },
+                  regexRules: {
+                    tableLabel: '^\\d+$',
+                    amount: '[0-9,]+원',
+                    itemQty: '^(.+)\\s(\\d+)$',
+                    saleTableHeader: '테이블/(\\d+)',
+                    priceSuffix: '\\s*-?[0-9,]+원$',
+                  },
+                  selectors: { closeBtnIdSuffix: 'btnExit', orderListIdSuffix: 'orderList', discountBtnText: '할인', serviceBtnText: '서비스' },
+                  dialogRules: { cancelDialogKeyword: '취소', cancelRegex: '취소', payRegex: '결제' },
+                  orderFlow: { submitBtnText: '주문', cardBtnPrimary: '카드', cardBtnSecondary: '간편결제', optionPopupTitle: '옵션', cardPromptText: '카드', payBlockedText: '불가', confirmBtnText: '확인' },
+                  receiptSkip: { enabled: false, delaySec: 5, triggerTexts: ['영수증'], skipBtnText: '미출력' },
+                }),
+              },
+            ],
+          },
+        },
+      ],
+      usageMetadata: { promptTokenCount: 900, candidatesTokenCount: 350 },
+    }),
+  });
+
+  const { server } = createAppServer({ dataFile, geminiApiKey: 'test-key', fetchImpl: mockFetch });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  const base = `http://127.0.0.1:${port}`;
+
+  try {
+    // 1) 세션 생성
+    const created = await fetch(`${base}/api/sessions`, { method: 'POST', body: '{}' }).then((r) => r.json());
+    assert.equal(created.ok, true);
+    const code = created.session.code;
+
+    // 2) 코드 비우고 업로드해도 최신 대기 세션에 원터치 자동 매칭
+    const uploaded = await fetch(`${base}/api/sessions/upload`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code: '', session: SAMPLE_SCAN_A }),
+    }).then((r) => r.json());
+    assert.equal(uploaded.ok, true);
+    assert.equal(uploaded.code, code);
+    assert.equal(uploaded.session.status, 'SCANNED');
+
+    // 3) 결제 전 AI 호출 시도 -> 402 차단 확인 (API 비용 0원 보장)
+    const unpaidProv = await fetch(`${base}/api/sessions/${code}/provision`, { method: 'POST', body: '{}' });
+    assert.equal(unpaidProv.status, 402);
+
+    // 4) 1단계(서빙 매니저 99,000원) 결제
+    const paid1 = await fetch(`${base}/api/sessions/${code}/checkout`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ modules: ['serving'], storeName: '테스트 식당' }),
+    }).then((r) => r.json());
+    assert.equal(paid1.ok, true);
+    assert.equal(paid1.payment.amountPaid, 99000);
+    assert.ok(paid1.session.licenseKey.startsWith('LIC-'));
+    assert.ok(paid1.session.tokenLedger.creditKrw > 0);
+
+    // 5) 결제 후 Gemini 자동 세팅 실행 + 토큰 원가 실시간 차감 확인
+    const prov = await fetch(`${base}/api/sessions/${code}/provision`, { method: 'POST', body: '{}' }).then((r) => r.json());
+    assert.equal(prov.ok, true);
+    assert.equal(prov.provision.mode, 'gemini');
+    assert.equal(prov.provision.modelUsed, 'gemini-3.6-flash');
+    assert.equal(prov.provision.posConfig.configured, true);
+    assert.ok(prov.session.tokenLedger.spentKrw > 0);
+    assert.ok(prov.session.tokenLedger.remainingKrw < prov.session.tokenLedger.creditKrw);
+
+    // 6) 남은 3개 모듈 차액 업그레이드 -> 정확히 243,000원만 결제
+    const paid2 = await fetch(`${base}/api/sessions/${code}/checkout`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ modules: ['serving', 'kds', 'voice', 'tablet'] }),
+    }).then((r) => r.json());
+    assert.equal(paid2.ok, true);
+    assert.equal(paid2.payment.isUpgrade, true);
+    assert.equal(paid2.payment.amountPaid, 243000);
+    assert.equal(paid2.session.paidModules.length, 4);
+
+    // 7) Grade C 세션 결제 차단(403) 검증
+    const cCreated = await fetch(`${base}/api/sessions`, { method: 'POST', body: '{}' }).then((r) => r.json());
+    await fetch(`${base}/api/sessions/upload`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        code: cCreated.session.code,
+        report: { grade: 'GRADE_C', detectedPackage: 'com.opaque.pos' },
+        stages: {},
+      }),
+    });
+    const cPay = await fetch(`${base}/api/sessions/${cCreated.session.code}/checkout`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ modules: ['serving'] }),
+    });
+    assert.equal(cPay.status, 403);
+  } finally {
+    server.close();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

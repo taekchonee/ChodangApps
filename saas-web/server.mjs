@@ -1,0 +1,354 @@
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { MODULES, ADDON_LTE, calculateQuote } from './src/pricing.mjs';
+import { SessionStore } from './src/store.mjs';
+import { generatePosConfigWithRouting } from './src/geminiRouter.mjs';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const PUBLIC_DIR = path.join(__dirname, 'public');
+const DEFAULT_DATA_FILE = path.join(__dirname, 'data', 'store.json');
+const DEFAULT_APK_PATH = path.resolve(
+  __dirname,
+  '..',
+  'android',
+  'scout',
+  'build',
+  'outputs',
+  'apk',
+  'debug',
+  'scout-debug.apk'
+);
+
+const MIME_TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+};
+
+function sendJson(res, status, obj) {
+  const body = JSON.stringify(obj);
+  res.writeHead(status, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Access-Control-Allow-Origin': '*',
+    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type',
+    'Cache-Control': 'no-store',
+  });
+  res.end(body);
+}
+
+async function readJsonBody(req, maxBytes = 6 * 1024 * 1024) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    req.on('data', (chunk) => {
+      size += chunk.length;
+      if (size > maxBytes) {
+        reject(new Error('요청 본문이 너무 큽니다.'));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => {
+      const raw = Buffer.concat(chunks).toString('utf8').trim();
+      if (!raw) return resolve({});
+      try {
+        resolve(JSON.parse(raw));
+      } catch {
+        reject(new Error('올바른 JSON 형식이 아닙니다.'));
+      }
+    });
+    req.on('error', reject);
+  });
+}
+
+export function createAppServer({
+  dataFile = DEFAULT_DATA_FILE,
+  apkPath = DEFAULT_APK_PATH,
+  geminiApiKey = process.env.GEMINI_API_KEY || '',
+  fetchImpl = globalThis.fetch,
+} = {}) {
+  const store = new SessionStore(dataFile);
+  const sseClients = new Map(); // code -> Set<ServerResponse>
+
+  function broadcast(code, eventName, data) {
+    const set = sseClients.get(code);
+    if (!set || set.size === 0) return;
+    const payload = `event: ${eventName}\ndata: ${JSON.stringify(data)}\n\n`;
+    for (const client of set) {
+      try {
+        client.write(payload);
+      } catch {
+        set.delete(client);
+      }
+    }
+  }
+
+  function sanitizeSessionForClient(session) {
+    if (!session) return null;
+    const report = session.scan?.report || null;
+    return {
+      code: session.code,
+      storeName: session.storeName,
+      status: session.status,
+      createdAt: session.createdAt,
+      updatedAt: session.updatedAt,
+      uploadedAt: session.scan?.uploadedAt || null,
+      report,
+      stageKeys: Object.keys(session.scan?.stages || {}),
+      paidModules: session.paidModules,
+      paidAmountTotal: session.paidAmountTotal,
+      hasLte: session.hasLte,
+      entitlement: session.entitlement,
+      licenseKey: session.licenseKey,
+      payments: session.payments,
+      tokenLedger: session.tokenLedger,
+      provision: session.provision,
+    };
+  }
+
+  const server = http.createServer(async (req, res) => {
+    try {
+      const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+      const pathname = url.pathname;
+
+      if (req.method === 'OPTIONS') {
+        res.writeHead(204, {
+          'Access-Control-Allow-Origin': '*',
+          'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+          'Access-Control-Allow-Headers': 'Content-Type',
+        });
+        res.end();
+        return;
+      }
+
+      // 헬스체크 & 가격표
+      if (req.method === 'GET' && pathname === '/api/health') {
+        return sendJson(res, 200, {
+          ok: true,
+          geminiConfigured: Boolean(geminiApiKey),
+          apkAvailable: fs.existsSync(apkPath),
+          modules: MODULES,
+          addonLte: ADDON_LTE,
+        });
+      }
+
+      // 최신 선발대 APK 다운로드
+      if ((req.method === 'GET' || req.method === 'HEAD') && pathname === '/downloads/scout-debug.apk') {
+        if (!fs.existsSync(apkPath)) {
+          return sendJson(res, 404, { error: '선발대 APK 파일이 아직 빌드되지 않았습니다.' });
+        }
+        const stat = fs.statSync(apkPath);
+        res.writeHead(200, {
+          'Content-Type': 'application/vnd.android.package-archive',
+          'Content-Length': stat.size,
+          'Content-Disposition': 'attachment; filename="pos-scout.apk"',
+          'Cache-Control': 'no-store',
+        });
+        if (req.method === 'HEAD') return res.end();
+        fs.createReadStream(apkPath).pipe(res);
+        return;
+      }
+
+      // 1) 새 진단 세션 발급
+      if (req.method === 'POST' && pathname === '/api/sessions') {
+        const body = await readJsonBody(req);
+        const session = store.createSession({ storeName: body.storeName });
+        return sendJson(res, 201, { ok: true, session: sanitizeSessionForClient(session) });
+      }
+
+      // 최근 세션 목록
+      if (req.method === 'GET' && pathname === '/api/sessions') {
+        return sendJson(res, 200, {
+          ok: true,
+          sessions: store.listRecent(10).map(sanitizeSessionForClient),
+        });
+      }
+
+      // 2) 포스 선발대 원터치 업로드
+      if (req.method === 'POST' && pathname === '/api/sessions/upload') {
+        const body = await readJsonBody(req);
+        const code = body.code || body.pairingCode || url.searchParams.get('code') || '';
+        const payload = body.session || body;
+        if (!payload?.report) {
+          return sendJson(res, 400, { ok: false, error: '스캔 리포트(report)가 비어 있습니다.' });
+        }
+        const { session, autoMatched } = store.attachScan(code, payload);
+        const view = sanitizeSessionForClient(session);
+        broadcast(session.code, 'session_updated', view);
+        return sendJson(res, 200, {
+          ok: true,
+          code: session.code,
+          autoMatched,
+          message: `진단 결과가 웹사이트(${session.code})로 전송되었습니다!`,
+          session: view,
+        });
+      }
+
+      // 세션별 라우트 매칭
+      const match = pathname.match(/^\/api\/sessions\/([^/]+)(?:\/(events|quote|checkout|provision|pos-config))?$/);
+      if (match) {
+        const code = decodeURIComponent(match[1]).trim().toUpperCase();
+        const action = match[2] || '';
+        const session = store.getSession(code);
+        if (!session) {
+          return sendJson(res, 404, { ok: false, error: `세션(${code})을 찾을 수 없습니다.` });
+        }
+
+        // SSE 실시간 푸시
+        if (req.method === 'GET' && action === 'events') {
+          res.writeHead(200, {
+            'Content-Type': 'text/event-stream; charset=utf-8',
+            'Cache-Control': 'no-cache, no-transform',
+            Connection: 'keep-alive',
+            'Access-Control-Allow-Origin': '*',
+          });
+          if (!sseClients.has(code)) sseClients.set(code, new Set());
+          sseClients.get(code).add(res);
+          res.write(`event: session_updated\ndata: ${JSON.stringify(sanitizeSessionForClient(session))}\n\n`);
+          const ping = setInterval(() => {
+            try {
+              res.write(': ping\n\n');
+            } catch {
+              clearInterval(ping);
+            }
+          }, 20000);
+          req.on('close', () => {
+            clearInterval(ping);
+            sseClients.get(code)?.delete(res);
+          });
+          return;
+        }
+
+        // 세션 단건 조회
+        if (req.method === 'GET' && !action) {
+          return sendJson(res, 200, { ok: true, session: sanitizeSessionForClient(session) });
+        }
+
+        // 실시간 견적 계산
+        if (req.method === 'POST' && action === 'quote') {
+          const body = await readJsonBody(req);
+          const quote = calculateQuote({
+            selectedModules: body.modules || [],
+            addonLte: Boolean(body.addonLte),
+            alreadyPaidModules: session.paidModules,
+            alreadyPaidAmount: session.paidAmountTotal,
+            alreadyHasLte: session.hasLte,
+            grade: session.scan?.report?.grade || 'NOT_SCANNED',
+          });
+          return sendJson(res, 200, { ok: true, quote });
+        }
+
+        // 결제 승인 (묶음 할인 + 차액 업그레이드, Grade C 차단)
+        if (req.method === 'POST' && action === 'checkout') {
+          const body = await readJsonBody(req);
+          const grade = session.scan?.report?.grade || 'NOT_SCANNED';
+          if (grade === 'NOT_SCANNED') {
+            return sendJson(res, 400, { ok: false, error: '포스기 스캔 완료 후 결제할 수 있습니다.' });
+          }
+          const quote = calculateQuote({
+            selectedModules: body.modules || [],
+            addonLte: Boolean(body.addonLte),
+            alreadyPaidModules: session.paidModules,
+            alreadyPaidAmount: session.paidAmountTotal,
+            alreadyHasLte: session.hasLte,
+            grade,
+          });
+          if (quote.blocked) {
+            return sendJson(res, 403, { ok: false, error: 'Grade C 포스기는 연동 불가로 결제가 차단됩니다.', quote });
+          }
+          if (quote.selectedModules.length === 0) {
+            return sendJson(res, 400, { ok: false, error: '최소 1개 이상의 기능을 선택해 주세요.' });
+          }
+          if (quote.totalDueNow <= 0) {
+            return sendJson(res, 400, { ok: false, error: '추가 결제할 항목이 없습니다.', quote });
+          }
+
+          const { session: updated, payment } = store.recordCheckout(code, quote, {
+            storeName: body.storeName,
+          });
+          const view = sanitizeSessionForClient(updated);
+          broadcast(code, 'session_updated', view);
+          return sendJson(res, 200, { ok: true, payment, quote, session: view });
+        }
+
+        // 결제 완료 후 Gemini 단계별 라우팅으로 pos_config.json 생성 + 토큰 원가 차감
+        if (req.method === 'POST' && action === 'provision') {
+          if (session.paidModules.length === 0 || session.payments.length === 0) {
+            return sendJson(res, 402, {
+              ok: false,
+              error: '결제 완료 전에는 AI 자동 설정(Gemini API)을 실행할 수 없습니다.',
+            });
+          }
+          if (!session.scan) {
+            return sendJson(res, 400, { ok: false, error: '스캔 데이터가 없습니다.' });
+          }
+          const result = await generatePosConfigWithRouting({
+            scan: session.scan,
+            apiKey: geminiApiKey,
+            fetchImpl,
+          });
+          const updated = store.recordProvision(code, result);
+          const view = sanitizeSessionForClient(updated);
+          broadcast(code, 'session_updated', view);
+          return sendJson(res, 200, { ok: true, provision: updated.provision, session: view });
+        }
+
+        // 생성된 pos_config.json 다운로드
+        if (req.method === 'GET' && action === 'pos-config') {
+          if (!session.provision?.posConfig) {
+            return sendJson(res, 404, { ok: false, error: '아직 생성된 pos_config.json이 없습니다.' });
+          }
+          res.writeHead(200, {
+            'Content-Type': 'application/json; charset=utf-8',
+            'Content-Disposition': `attachment; filename="pos_config_${code}.json"`,
+            'Cache-Control': 'no-store',
+          });
+          res.end(JSON.stringify(session.provision.posConfig, null, 2));
+          return;
+        }
+      }
+
+      // 정적 파일 서빙 (public/)
+      if (req.method === 'GET' || req.method === 'HEAD') {
+        const rel = pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, '');
+        const safePath = path.normalize(rel).replace(/^(\.\.[/\\])+/, '');
+        const target = path.join(PUBLIC_DIR, safePath);
+        if (target.startsWith(PUBLIC_DIR) && fs.existsSync(target) && fs.statSync(target).isFile()) {
+          const ext = path.extname(target).toLowerCase();
+          const stat = fs.statSync(target);
+          res.writeHead(200, {
+            'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
+            'Content-Length': stat.size,
+            'Cache-Control': 'no-store',
+          });
+          if (req.method === 'HEAD') return res.end();
+          fs.createReadStream(target).pipe(res);
+          return;
+        }
+      }
+
+      sendJson(res, 404, { ok: false, error: '페이지를 찾을 수 없습니다.' });
+    } catch (err) {
+      sendJson(res, 500, { ok: false, error: err?.message || '서버 내부 오류' });
+    }
+  });
+
+  return { server, store };
+}
+
+const isMain = process.argv[1] && path.resolve(process.argv[1]) === path.resolve(__filename);
+if (isMain) {
+  const port = Number(process.env.PORT || 3000);
+  const { server } = createAppServer();
+  server.listen(port, '0.0.0.0', () => {
+    console.log(`SAAS_WEB_LISTENING http://0.0.0.0:${port}`);
+  });
+}

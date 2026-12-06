@@ -148,8 +148,13 @@
         <div class="stat-row"><span>주문·기능 버튼</span><b id="scActions">0개</b></div>
         <div class="stat-row"><span>결제·영수증 버튼</span><b id="scPay">0개</b></div>
         <div id="scWarnings" style="margin-top:8px;font-size:12px;color:var(--warn);"></div>
-        <div style="margin-top:12px;">
-          <button class="btn" style="width:100%;" onclick="copySession()">📋 2단계 AI 설정용 스캔 데이터 복사</button>
+        <div id="uploadStatusBox" class="hidden" style="margin-top:10px;padding:10px 12px;border-radius:12px;font-size:13px;font-weight:700;background:#dcfce7;color:#166534;"></div>
+        <div style="margin-top:12px;display:flex;flex-direction:column;gap:8px;">
+          <button id="btnUploadWeb" class="btn btn-blue" style="width:100%;padding:13px;font-size:15px;" onclick="onUploadToWebClick()">☁️ 웹사이트로 진단 결과 바로 보내기</button>
+          <div style="display:flex;gap:8px;">
+            <button class="btn" style="flex:1;font-size:12px;padding:8px;" onclick="openUploadModal()">⚙️ 웹 주소/코드 설정</button>
+            <button class="btn" style="flex:1;font-size:12px;padding:8px;" onclick="copySession()">📋 JSON 복사</button>
+          </div>
         </div>
       </div>
 
@@ -175,10 +180,25 @@
     </div>
   </div>
 
+  <!-- 인라인 웹사이트 전송 주소/연결코드 모달 -->
+  <div id="uploadModal" class="modal-bg hidden">
+    <div class="modal-card">
+      <div style="font-weight:800;font-size:16px;">웹사이트 전송 설정</div>
+      <div style="font-size:12px;color:var(--muted);margin-top:4px;">웹사이트 주소를 한 번 저장하면 다음엔 원터치로 바로 전송됩니다. 연결 코드를 비워 두면 열려 있는 웹사이트에 자동 연결됩니다.</div>
+      <input id="webUrlInput" placeholder="웹 서버 주소 (예: http://192.168.0.100:3000)">
+      <input id="pairingCodeInput" placeholder="웹사이트 연결 코드 (선택 · 예: CD-4A8K)" style="margin-top:8px;">
+      <div style="display:flex;gap:8px;margin-top:10px;">
+        <button class="btn" style="flex:1;" onclick="closeUploadModal()">취소</button>
+        <button class="btn btn-blue" style="flex:1;" onclick="runModalUpload()">전송하기</button>
+      </div>
+    </div>
+  </div>
+
 <script>
 const B = window.ScoutBridge;
 let step = 1;
 let stepTimers = [];
+let cachedState = {};
 
 function clearStepTimers() {
   stepTimers.forEach(t => clearTimeout(t));
@@ -225,6 +245,7 @@ function refresh() {
   if (!B) return;
   try {
     const st = JSON.parse(B.getStateJson());
+    cachedState = st;
     const r = st.report || {};
     const scanned = r.grade && r.grade !== 'NOT_SCANNED';
     document.getElementById('welcomeView').classList.toggle('hidden', scanned);
@@ -275,6 +296,14 @@ function refresh() {
       document.getElementById('sampleMenuBox').textContent = uniqueMenus.length
         ? '감지된 메뉴 예시: ' + uniqueMenus.slice(0, 18).join(', ')
         : ((r.sampleMenus && r.sampleMenus.length) ? '감지된 메뉴 예시: ' + r.sampleMenus.join(', ') : '');
+      const uploadBtn = document.getElementById('btnUploadWeb');
+      if (r.grade === 'GRADE_C') {
+        uploadBtn.disabled = true;
+        uploadBtn.textContent = '🚫 연동 불가 포스기 (전송·결제 비추천)';
+      } else {
+        uploadBtn.disabled = false;
+        uploadBtn.textContent = '☁️ 웹사이트로 진단 결과 바로 보내기';
+      }
       drawHitboxes(r);
     }
   } catch (e) {}
@@ -283,8 +312,63 @@ function refresh() {
 window.__onScoutResume = refresh;
 
 function startScout() { if (B) B.startScoutFlow(); }
-function resetScout() { if (B) { B.clearSession(); refresh(); goStep(1); } }
+function resetScout() {
+  document.getElementById('uploadStatusBox').classList.add('hidden');
+  if (B) { B.clearSession(); refresh(); goStep(1); }
+}
 function copySession() { if (B) B.copySessionToClipboard(); }
+
+function onUploadToWebClick() {
+  if (!B) return;
+  const savedUrl = (cachedState.webServerUrl || '').trim();
+  const savedCode = (cachedState.pairingCode || '').trim();
+  if (!savedUrl) {
+    openUploadModal();
+    return;
+  }
+  triggerWebUpload(savedUrl, savedCode);
+}
+
+function openUploadModal() {
+  document.getElementById('webUrlInput').value = cachedState.webServerUrl || '';
+  document.getElementById('pairingCodeInput').value = cachedState.pairingCode || '';
+  document.getElementById('uploadModal').classList.remove('hidden');
+}
+function closeUploadModal() { document.getElementById('uploadModal').classList.add('hidden'); }
+function runModalUpload() {
+  const url = document.getElementById('webUrlInput').value.trim();
+  const code = document.getElementById('pairingCodeInput').value.trim().toUpperCase();
+  if (!url) { if (B) B.toast('웹 서버 주소를 입력해 주세요'); return; }
+  closeUploadModal();
+  triggerWebUpload(url, code);
+}
+
+function triggerWebUpload(url, code) {
+  const btn = document.getElementById('btnUploadWeb');
+  const box = document.getElementById('uploadStatusBox');
+  btn.disabled = true;
+  btn.textContent = '☁️ 웹사이트로 전송 중...';
+  box.classList.add('hidden');
+  B.uploadSessionToWeb(url, code);
+}
+
+window.__onUploadResult = function(ok, code, message) {
+  const btn = document.getElementById('btnUploadWeb');
+  const box = document.getElementById('uploadStatusBox');
+  btn.disabled = false;
+  btn.textContent = ok ? '✅ 웹사이트로 다시 보내기' : '☁️ 웹사이트로 진단 결과 바로 보내기';
+  box.classList.remove('hidden');
+  if (ok) {
+    cachedState.pairingCode = code || cachedState.pairingCode;
+    box.style.background = '#dcfce7';
+    box.style.color = '#166534';
+    box.textContent = '✅ ' + message + ' 이제 보고 계시던 웹사이트 화면에서 맞춤 설명과 견적을 확인해 주세요!';
+  } else {
+    box.style.background = '#fee2e2';
+    box.style.color = '#991b1b';
+    box.textContent = '❌ ' + message;
+  }
+};
 
 function drawHitboxes(r) {
   const cv = document.getElementById('hitboxCanvas');

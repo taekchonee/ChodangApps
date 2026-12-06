@@ -3,3 +3,4 @@
 *.local.json
 .env
 .env.local
+saas-web/data/

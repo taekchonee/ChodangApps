@@ -7,6 +7,8 @@ import android.content.Intent
 import android.provider.Settings
 import android.webkit.JavascriptInterface
 import android.widget.Toast
+import java.net.HttpURLConnection
+import java.net.URL
 import org.json.JSONObject
 
 class ScoutBridge(
@@ -17,6 +19,8 @@ class ScoutBridge(
     fun getStateJson(): String = JSONObject()
         .put("accessibilityConnected", ScoutAccessibilityService.instance != null)
         .put("devUpdateUrl", store.devUpdateUrl)
+        .put("webServerUrl", store.suggestedWebServerUrl())
+        .put("pairingCode", store.pairingCode)
         .put("report", store.getReport().toJson())
         .toString()
 
@@ -71,6 +75,62 @@ class ScoutBridge(
         activity.runOnUiThread {
             ScoutUpdater.installFromUrl(activity, target) { msg -> toast(msg) }
         }
+    }
+
+    @JavascriptInterface
+    fun uploadSessionToWeb(rawServerUrl: String, rawCode: String) {
+        val base = normalizeWebBaseUrl(rawServerUrl.ifBlank { store.suggestedWebServerUrl() })
+        if (base.isBlank()) {
+            activity.notifyUploadResult(false, "", "웹사이트 서버 주소를 먼저 입력해 주세요.")
+            return
+        }
+        val code = rawCode.trim().uppercase()
+        store.webServerUrl = base
+        store.pairingCode = code
+
+        val payload = JSONObject()
+            .put("code", code)
+            .put("session", store.getSessionJson())
+            .toString()
+
+        Thread {
+            var conn: HttpURLConnection? = null
+            try {
+                conn = (URL("$base/api/sessions/upload").openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    connectTimeout = 7000
+                    readTimeout = 10000
+                    doOutput = true
+                    setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                }
+                conn.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
+                val status = conn.responseCode
+                val stream = if (status in 200..299) conn.inputStream else conn.errorStream
+                val body = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+                val resJson = runCatching { JSONObject(body) }.getOrNull()
+                if (status in 200..299 && resJson?.optBoolean("ok", true) != false) {
+                    val assigned = resJson?.optString("code", code).orEmpty().ifBlank { code }
+                    if (assigned.isNotBlank()) store.pairingCode = assigned
+                    val msg = resJson?.optString("message", "").orEmpty()
+                        .ifBlank { "웹사이트로 전송 완료! 보고 계시던 웹사이트 화면에서 확인해 주세요." }
+                    activity.notifyUploadResult(true, assigned, msg)
+                } else {
+                    val err = resJson?.optString("error", "").orEmpty().ifBlank { "HTTP $status 전송 실패" }
+                    activity.notifyUploadResult(false, code, err)
+                }
+            } catch (e: Exception) {
+                activity.notifyUploadResult(false, code, "서버 연결 실패: ${e.message ?: "네트워크 확인"}")
+            } finally {
+                conn?.disconnect()
+            }
+        }.start()
+    }
+
+    private fun normalizeWebBaseUrl(raw: String): String {
+        val t = raw.trim().trimEnd('/')
+        if (t.isBlank()) return ""
+        val withScheme = if (t.startsWith("http://") || t.startsWith("https://")) t else "http://$t"
+        return withScheme.removeSuffix("/api/sessions/upload")
     }
 
     @JavascriptInterface
