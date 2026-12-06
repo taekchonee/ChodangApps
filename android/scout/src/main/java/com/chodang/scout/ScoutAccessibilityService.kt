@@ -48,6 +48,9 @@ class ScoutAccessibilityService : AccessibilityService() {
             val pkg = event.packageName?.toString().orEmpty()
             if (pkg.isNotEmpty() && pkg != packageName) {
                 lastWindowClass = event.className?.toString().orEmpty()
+                if (::overlay.isInitialized) {
+                    overlay.onExternalWindowChanged(pkg, lastWindowClass)
+                }
             }
         }
     }
