@@ -1,11 +1,14 @@
 package com.chodang.staff
 
 import android.Manifest
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
+import android.media.AudioFocusRequest
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioRecord
@@ -30,6 +33,7 @@ import java.net.URLEncoder
 import kotlin.concurrent.thread
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.exp
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -59,9 +63,14 @@ class VoiceOrderController(
         private const val CHECKOUT_AUTO_SEND_DELAY_MS = 800L
         private const val WALKIE_SAMPLE_RATE = 16_000
         private const val WALKIE_CHUNK_SAMPLES = 640 // 40ms @ 16kHz
-        private const val WALKIE_NO_SPEECH_TIMEOUT_MS = 5_500L
-        private const val WALKIE_END_SILENCE_MS = 900L
+        private const val WALKIE_NO_SPEECH_TIMEOUT_MS = 7_000L
+        private const val WALKIE_END_SILENCE_MS = 2_200L
+        private const val WALKIE_MIN_SPEECH_BEFORE_END_MS = 700L
+        private const val WALKIE_INIT_DROP_CHUNKS = 3 // 시작 직후 120ms(SCO 팝/알림음 잔향) 폐기
+        private const val WALKIE_STOP_DEBOUNCE_MS = 700L // 녹음 시작 직후 버튼 바운스 오종료 방지
         private const val WALKIE_LIVE_CHUNK_SAMPLES = 2_560 // 온에어 조각 = 0.16초 @16kHz
+        private const val BT_SCO_WAIT_TIMEOUT_MS = 2_000L
+        private const val BT_SCO_SETTLE_MS = 200L
     }
 
     enum class State { IDLE, PROMPTING, LISTENING, CONFIRMING, SENDING }
@@ -93,9 +102,17 @@ class VoiceOrderController(
     private var pendingAction: PendingAction? = null
     private var sessionToken = 0
     private var scoActive = false
+    private var audioModeChanged = false
+    private var btDeviceLabel = ""
+    private var commFocusRequest: AudioFocusRequest? = null
+    private var legacyCommFocusHeld = false
+    private var scoReceiver: BroadcastReceiver? = null
     private var lastScoStoppedAt = 0L
     private var lastSilentPulseAt = 0L
+    private var lastKeyDownAt = 0L
+    private var lastKeyGroup = ""
     @Volatile private var walkieRecording = false
+    @Volatile private var walkieRecordingStartedAt = 0L
     @Volatile private var activeAudioRecord: AudioRecord? = null
     @Volatile private var activeLiveSender: LiveSender? = null
 
@@ -182,8 +199,10 @@ class VoiceOrderController(
     /** 길게 누르기(다음 곡/이전 곡): 대기→워키토키 안내 후 음성 수신 / 진행 중→즉시 취소 */
     fun onWalkieAction() {
         main.post {
-            // 말하는 중에 한 번 더 누르면 발화 종료: 침묵을 기다리지 않고 지금까지 한 말을 바로 전송 (이어폰·손 공통)
-            if (state == State.LISTENING && listenMode == ListenMode.WALKIE && walkieRecording) {
+            // 말하는 중에 한 번 더 누르면 발화 종료 (BT 연결 중이나 시작 0.7초 이내 바운스는 무시)
+            if (state == State.LISTENING && listenMode == ListenMode.WALKIE) {
+                if (!walkieRecording) return@post
+                if (System.currentTimeMillis() - walkieRecordingStartedAt < WALKIE_STOP_DEBOUNCE_MS) return@post
                 walkieRecording = false
                 return@post
             }
@@ -238,7 +257,7 @@ class VoiceOrderController(
                         @Suppress("DEPRECATION")
                         mediaButtonIntent.getParcelableExtra(Intent.EXTRA_KEY_EVENT)
                     } ?: return super.onMediaButtonEvent(mediaButtonIntent)
-                    if (ke.action != KeyEvent.ACTION_DOWN) return true
+                    if (ke.action != KeyEvent.ACTION_DOWN || ke.repeatCount > 0) return true
                     return handleMediaKey(ke.keyCode)
                 }
 
@@ -371,6 +390,10 @@ class VoiceOrderController(
             return true
         }
         if (!prefs.isVoiceCmdActive) return false
+        val nowMs = System.currentTimeMillis()
+        if (g == lastKeyGroup && nowMs - lastKeyDownAt < 90L) return true
+        lastKeyGroup = g
+        lastKeyDownAt = nowMs
         val maxCount = (orderBinds() + walkieBinds()).filter { it.first == g }.maxOfOrNull { it.second } ?: return false
         if (pendKey.isNotEmpty() && pendKey != g) { main.removeCallbacks(flushKey); flushPending() }
         pendKey = g; pendCount++
@@ -422,52 +445,104 @@ class VoiceOrderController(
 
         ensureMicFgsFn()
         setMicFocusHeldFn(true)
-        setState(State.LISTENING, "워키토키 마이크 연결 중… 말씀해 주세요")
+        setState(State.LISTENING, "워키토키 마이크 연결 중…")
         val btUsed = startBluetoothMic()
         val t0 = System.currentTimeMillis()
-        main.postDelayed({
-            if (state != State.LISTENING || sessionToken != token) return@postDelayed
-            // 블루투스 이어폰은 마이크 연결이 끝난 뒤에 띠링을 낸다 (연결 전에 내면 안 들림). 2초를 넘기면 그냥 낸다
-            val beepAndRecord = {
-                if (state == State.LISTENING && sessionToken == token) {
-                    // 시작음은 앱 알림 벨(고급 벨)을 재활용한다. 벨 앞부분에 이어폰 깨우기 톤이 들어 있다
-                    val chimeMs = AlertService.instance?.playWalkieChime()?.takeIf { it > 0L }
-                        ?: run { playCueTone(high = true); 110L }
+        val startChimeAndRecord = {
+            if (state == State.LISTENING && sessionToken == token) {
+                // AlertService.setMicFocusHeld(true)의 main.post 이후 통신 포커스를 확보해 SCO 채널로 띠링 보장
+                if (btUsed) requestCommAudioFocus()
+                playWalkieTone(start = true, useCommStream = btUsed) {
                     main.postDelayed({
                         if (state != State.LISTENING || sessionToken != token) return@postDelayed
-                    val dest = when (prefs.role) {
-                        Prefs.ROLE_STAFF -> "홀"
-                        Prefs.ROLE_OWNER -> "전체"
-                        else -> "주방"
-                    }
-                    setState(State.LISTENING, "워키토키 녹음 중… ($dest 생음성 전달 · 말 끝나면 자동 전송)")
-                    walkieRecording = true
-                    main.removeCallbacks(walkieWatchdog)
-                    thread(name = "walkie-rec", isDaemon = true) {
-                        recordWalkieAudio(token)
-                    }
-                    }, chimeMs + 400L)
+                        val dest = when (prefs.role) {
+                            Prefs.ROLE_STAFF -> "홀"
+                            Prefs.ROLE_OWNER -> "전체"
+                            else -> "주방"
+                        }
+                        setState(State.LISTENING, "워키토키 녹음 중… ($dest 생음성 전달 · 말 끝나면 자동 전송)")
+                        walkieRecording = true
+                        walkieRecordingStartedAt = System.currentTimeMillis()
+                        main.removeCallbacks(walkieWatchdog)
+                        thread(name = "walkie-rec", isDaemon = true) {
+                            recordWalkieAudio(token, btUsed)
+                        }
+                    }, 180L)
                 }
             }
-            if (btUsed) waitBtReadyThen(token, t0, beepAndRecord) else beepAndRecord()
-        }, 120L)
+        }
+        if (btUsed) {
+            waitBtReadyThen(token, t0, startChimeAndRecord)
+        } else {
+            main.postDelayed({
+                if (state == State.LISTENING && sessionToken == token) startChimeAndRecord()
+            }, 120L)
+        }
     }
 
-    /** 블루투스 마이크(SCO) 연결이 잡힐 때까지 기다렸다가 action 실행 (최대 3.5초, 이어폰마다 깨는 시간이 달라서 여유를 둠) */
+    /** 블루투스 마이크(SCO)가 실제로 연결될 때까지 기다린 뒤 안정화 버퍼(200ms)를 두고 action 실행 */
     private fun waitBtReadyThen(token: Int, startAt: Long, action: () -> Unit) {
-        val ready = if (Build.VERSION.SDK_INT >= 31) {
-            am.communicationDevice?.let { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO || it.type == AudioDeviceInfo.TYPE_BLE_HEADSET } == true
-        } else {
-            @Suppress("DEPRECATION")
-            am.isBluetoothScoOn
-        }
-        if (ready || System.currentTimeMillis() - startAt >= 3500L) {
-            action()
+        if (Build.VERSION.SDK_INT >= 31) {
+            val dev = am.communicationDevice
+            val ready = dev != null &&
+                (dev.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO || dev.type == AudioDeviceInfo.TYPE_BLE_HEADSET)
+            val elapsed = System.currentTimeMillis() - startAt
+            if (ready || elapsed >= BT_SCO_WAIT_TIMEOUT_MS) {
+                if (!ready) logFn("워키토키 BT 연결 대기 초과(${elapsed}ms, $btDeviceLabel) → 진행")
+                else logFn("워키토키 BT 연결됨(${elapsed}ms, $btDeviceLabel)")
+                main.postDelayed({
+                    if (state == State.LISTENING && sessionToken == token) action()
+                }, if (ready) BT_SCO_SETTLE_MS else 0L)
+                return
+            }
+            main.postDelayed({
+                if (state == State.LISTENING && sessionToken == token) waitBtReadyThen(token, startAt, action)
+            }, 50L)
             return
         }
-        main.postDelayed({
-            if (state == State.LISTENING && sessionToken == token) waitBtReadyThen(token, startAt, action)
-        }, 100L)
+
+        // API < 31: 브로드캐스트 이벤트로 SCO_AUDIO_STATE_CONNECTED 즉시 감지 (+ 2초 안전 타임아웃)
+        var fired = false
+        lateinit var timeoutTask: Runnable
+        val complete = { connected: Boolean ->
+            if (!fired) {
+                fired = true
+                main.removeCallbacks(timeoutTask)
+                unregisterScoReceiver()
+                val elapsed = System.currentTimeMillis() - startAt
+                logFn(
+                    if (connected) "워키토키 BT SCO 연결됨(${elapsed}ms)"
+                    else "워키토키 BT SCO 대기 초과(${elapsed}ms) → 진행"
+                )
+                main.postDelayed({
+                    if (state == State.LISTENING && sessionToken == token) action()
+                }, if (connected) BT_SCO_SETTLE_MS else 0L)
+            }
+        }
+        timeoutTask = Runnable { complete(false) }
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                if (intent?.action != AudioManager.ACTION_SCO_AUDIO_STATE_UPDATED) return
+                val st = intent.getIntExtra(AudioManager.EXTRA_SCO_AUDIO_STATE, AudioManager.SCO_AUDIO_STATE_ERROR)
+                if (st == AudioManager.SCO_AUDIO_STATE_CONNECTED) complete(true)
+            }
+        }
+        unregisterScoReceiver()
+        scoReceiver = receiver
+        runCatching { ctx.registerReceiver(receiver, IntentFilter(AudioManager.ACTION_SCO_AUDIO_STATE_UPDATED)) }
+        @Suppress("DEPRECATION")
+        val alreadyOn = am.isBluetoothScoOn
+        if (alreadyOn) {
+            main.postDelayed({ complete(true) }, 150L)
+        } else {
+            main.postDelayed(timeoutTask, BT_SCO_WAIT_TIMEOUT_MS)
+        }
+    }
+
+    private fun unregisterScoReceiver() {
+        val r = scoReceiver ?: return
+        scoReceiver = null
+        runCatching { ctx.unregisterReceiver(r) }
     }
 
     private fun startListening(mode: ListenMode, preserveToken: Int? = null) {
@@ -617,8 +692,8 @@ class VoiceOrderController(
         }
     }
 
-    /** 생음성 WAV 녹음 (16kHz 16-bit 모노 PCM + 적응형 VAD 자동 종료 + 무음 트림·정규화) */
-    private fun recordWalkieAudio(token: Int) {
+    /** 생음성 WAV 녹음 (16kHz 16-bit 모노 PCM + 히스테리시스 VAD + 무음 트림·정규화) */
+    private fun recordWalkieAudio(token: Int, btUsed: Boolean) {
         val minBuf = AudioRecord.getMinBufferSize(
             WALKIE_SAMPLE_RATE,
             AudioFormat.CHANNEL_IN_MONO,
@@ -673,11 +748,14 @@ class VoiceOrderController(
         var speechChunks = 0
         var firstSpeechIdx = 0
         var lastSpeechIdx = 0
-        var noiseSum = 0.0
-        var noiseCount = 0
+        var droppedInitChunks = 0
+        val initNoiseRms = ArrayList<Double>(6)
+        var noiseFloor = 240.0
         var silenceMs = 0L
+        var speechStartedAt = 0L
         val startMs = System.currentTimeMillis()
-        var hitMaxTime = false
+        var endReason = "취소"
+        val hitMaxTime = false
 
         // 실시간(온에어) 전송: 말이 시작되면 바로 방송을 열고, 말하는 동안 0.16초 조각씩 계속 보낸다
         val liveBase = AlertService.baseUrl(prefs).trimEnd('/')
@@ -698,6 +776,12 @@ class VoiceOrderController(
                 val n = rec.read(chunk, 0, chunk.size)
                 if (n <= 0) break
 
+                // SCO 마이크 오픈 직후 팝 노이즈/시작음 잔향 프레임(120ms)은 측정·녹음에서 제외
+                if (droppedInitChunks < WALKIE_INIT_DROP_CHUNKS) {
+                    droppedInitChunks++
+                    continue
+                }
+
                 val baseIdx = rawSamples.size
                 var sumSq = 0.0
                 for (i in 0 until n) {
@@ -710,26 +794,43 @@ class VoiceOrderController(
                 val chunkMs = (n * 1000L) / WALKIE_SAMPLE_RATE
                 val elapsed = System.currentTimeMillis() - startMs
 
-                if (!speechDetected && noiseCount < 7) {
-                    noiseSum += rms
-                    noiseCount++
+                // 초기 6청크(240ms)는 정렬 후 하위 33% 값을 채택해 초반 발화/잡음으로 인한 threshold 폭등 방지
+                if (initNoiseRms.size < 6) {
+                    initNoiseRms += rms
+                    noiseFloor = (initNoiseRms.minOrNull() ?: 240.0).coerceIn(120.0, 550.0)
+                    if (initNoiseRms.size == 6) {
+                        val sorted = initNoiseRms.sorted()
+                        noiseFloor = sorted[1].coerceIn(120.0, 550.0)
+                    }
+                } else if (!speechDetected && rms < noiseFloor * 1.4) {
+                    noiseFloor = (noiseFloor * 0.9 + rms * 0.1).coerceIn(120.0, 550.0)
                 }
-                val noiseFloor = if (noiseCount > 0) noiseSum / noiseCount else 250.0
-                val threshold = maxOf(noiseFloor * 2.2, 420.0)
 
-                if (rms >= threshold) {
+                val startThreshold = maxOf(noiseFloor * 2.3, 360.0)
+                val holdThreshold = maxOf(noiseFloor * 1.45, 200.0)
+                val isVoice = if (speechDetected) rms >= holdThreshold else rms >= startThreshold
+
+                if (isVoice) {
                     speechChunks++
-                    if (!speechDetected && speechChunks >= 3) {
+                    if (!speechDetected && speechChunks >= 2) {
                         speechDetected = true
+                        speechStartedAt = System.currentTimeMillis()
                         firstSpeechIdx = (baseIdx - WALKIE_CHUNK_SAMPLES * 2).coerceAtLeast(0)
                     }
                     lastSpeechIdx = baseIdx + n
                     silenceMs = 0L
                 } else if (speechDetected) {
                     silenceMs += chunkMs
-                    if (silenceMs >= WALKIE_END_SILENCE_MS) break
+                    val spokeMs = System.currentTimeMillis() - speechStartedAt
+                    if (spokeMs >= WALKIE_MIN_SPEECH_BEFORE_END_MS && silenceMs >= WALKIE_END_SILENCE_MS) {
+                        endReason = "침묵 2.2초"
+                        break
+                    }
                 } else {
-                    if (elapsed >= WALKIE_NO_SPEECH_TIMEOUT_MS) break
+                    if (elapsed >= WALKIE_NO_SPEECH_TIMEOUT_MS) {
+                        endReason = "무음 타임아웃"
+                        break
+                    }
                 }
 
                 if (speechDetected && liveBase.isNotEmpty()) {
@@ -751,7 +852,9 @@ class VoiceOrderController(
                         }
                     }
                 }
-
+            }
+            if (!walkieRecording && endReason == "취소" && sessionToken == token) {
+                endReason = "버튼 종료"
             }
         } catch (e: Exception) {
             logFn("워키토키 녹음 오류: ${e.message}")
@@ -760,9 +863,15 @@ class VoiceOrderController(
             activeAudioRecord = null
             runCatching { rec.stop() }
             runCatching { rec.release() }
+            val canPlayRoger = sessionToken == token && live?.cancelled != true && speechDetected && endReason != "취소"
+            if (canPlayRoger) {
+                playWalkieToneSync(start = false, useCommStream = btUsed)
+            }
             main.post {
                 main.removeCallbacks(walkieWatchdog)
                 stopBluetoothMic()
+                val recSec = "%.1f".format(java.util.Locale.US, (System.currentTimeMillis() - startMs) / 1000.0)
+                logFn("워키토키 수음 종료($endReason, ${recSec}초, 바닥=${noiseFloor.toInt()})")
             }
         }
 
@@ -1357,7 +1466,43 @@ class VoiceOrderController(
         stopBluetoothMic()
     }
 
+    private fun requestCommAudioFocus() {
+        runCatching {
+            val attrs = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                .build()
+            if (Build.VERSION.SDK_INT >= 26) {
+                if (commFocusRequest == null) {
+                    val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
+                        .setAudioAttributes(attrs)
+                        .build()
+                    commFocusRequest = req
+                    am.requestAudioFocus(req)
+                }
+            } else if (!legacyCommFocusHeld) {
+                @Suppress("DEPRECATION")
+                val rc = am.requestAudioFocus(null, AudioManager.STREAM_VOICE_CALL, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
+                if (rc == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) legacyCommFocusHeld = true
+            }
+        }
+    }
+
+    private fun abandonCommAudioFocus() {
+        runCatching {
+            if (Build.VERSION.SDK_INT >= 26) {
+                commFocusRequest?.let { am.abandonAudioFocusRequest(it) }
+                commFocusRequest = null
+            } else if (legacyCommFocusHeld) {
+                @Suppress("DEPRECATION")
+                am.abandonAudioFocus(null)
+                legacyCommFocusHeld = false
+            }
+        }
+    }
+
     private fun startBluetoothMic(): Boolean {
+        btDeviceLabel = ""
         return runCatching {
             if (Build.VERSION.SDK_INT >= 31) {
                 val devs = am.availableCommunicationDevices
@@ -1366,44 +1511,144 @@ class VoiceOrderController(
                         it.type == AudioDeviceInfo.TYPE_BLE_HEADSET
                 }
                 if (bt != null) {
+                    requestCommAudioFocus()
+                    am.mode = AudioManager.MODE_IN_COMMUNICATION
+                    audioModeChanged = true
                     val ok = am.setCommunicationDevice(bt)
                     if (ok) {
+                        btDeviceLabel = "${bt.productName}(type=${bt.type})"
                         scoActive = true
                         return@runCatching true
                     }
+                    stopBluetoothMic()
                 }
                 false
             } else {
                 @Suppress("DEPRECATION")
                 if (am.isBluetoothScoAvailableOffCall) {
+                    requestCommAudioFocus()
+                    am.mode = AudioManager.MODE_IN_COMMUNICATION
+                    audioModeChanged = true
                     @Suppress("DEPRECATION")
                     am.isBluetoothScoOn = true
                     @Suppress("DEPRECATION")
                     am.startBluetoothSco()
+                    btDeviceLabel = "BT_SCO_LEGACY"
                     scoActive = true
                     true
                 } else false
             }
-        }.getOrDefault(false)
+        }.getOrElse {
+            stopBluetoothMic()
+            false
+        }
     }
 
     private fun stopBluetoothMic() {
-        if (!scoActive) return
-        scoActive = false
-        lastScoStoppedAt = System.currentTimeMillis()
-        runCatching {
-            if (Build.VERSION.SDK_INT >= 31) {
-                am.clearCommunicationDevice()
-            } else {
-                @Suppress("DEPRECATION")
-                am.stopBluetoothSco()
-                @Suppress("DEPRECATION")
-                am.isBluetoothScoOn = false
+        unregisterScoReceiver()
+        val hadSco = scoActive
+        if (scoActive) {
+            scoActive = false
+            lastScoStoppedAt = System.currentTimeMillis()
+            runCatching {
+                if (Build.VERSION.SDK_INT >= 31) {
+                    am.clearCommunicationDevice()
+                } else {
+                    @Suppress("DEPRECATION")
+                    am.stopBluetoothSco()
+                    @Suppress("DEPRECATION")
+                    am.isBluetoothScoOn = false
+                }
             }
+        }
+        if (audioModeChanged) {
+            audioModeChanged = false
+            runCatching { am.mode = AudioManager.MODE_NORMAL }
+        }
+        if (hadSco || commFocusRequest != null || legacyCommFocusHeld) {
+            abandonCommAudioFocus()
+        }
+    }
+
+    /** 워키토키 시작음/종료음(로저 비프): BT 연결 시 USAGE_VOICE_COMMUNICATION 으로 SCO 채널 직송 */
+    private fun playWalkieTone(start: Boolean, useCommStream: Boolean, onDone: () -> Unit) {
+        thread(name = "walkie-tone", isDaemon = true) {
+            playWalkieToneSync(start, useCommStream)
+            main.post { onDone() }
+        }
+    }
+
+    private fun playWalkieToneSync(start: Boolean, useCommStream: Boolean) {
+        runCatching {
+            val sr = WALKIE_SAMPLE_RATE
+            val pcm: ShortArray = if (start) {
+                // 80ms 극미세 깨우기(200Hz) + 2음 상승 처프(880Hz 65ms -> 1318.5Hz 85ms)
+                val wakeN = (sr * 0.08).toInt()
+                val n1 = (sr * 0.065).toInt()
+                val n2 = (sr * 0.085).toInt()
+                val out = ShortArray(wakeN + n1 + n2)
+                for (i in 0 until wakeN) {
+                    out[i] = (sin(2.0 * PI * 200.0 * i / sr) * 0.002 * Short.MAX_VALUE).toInt().toShort()
+                }
+                for (i in 0 until n1) {
+                    val t = i.toDouble() / sr
+                    val env = minOf(1.0, t / 0.006) * exp(-t * 10.0)
+                    out[wakeN + i] = (sin(2.0 * PI * 880.0 * t) * env * 0.42 * Short.MAX_VALUE).toInt().toShort()
+                }
+                for (i in 0 until n2) {
+                    val t = i.toDouble() / sr
+                    val env = minOf(1.0, t / 0.006) * exp(-t * 14.0)
+                    out[wakeN + n1 + i] = (sin(2.0 * PI * 1318.51 * t) * env * 0.48 * Short.MAX_VALUE).toInt().toShort()
+                }
+                out
+            } else {
+                // 로저 비프: 2음 짧은 하강 톤(987.77Hz 50ms -> 659.25Hz 70ms)
+                val n1 = (sr * 0.05).toInt()
+                val n2 = (sr * 0.07).toInt()
+                val out = ShortArray(n1 + n2)
+                for (i in 0 until n1) {
+                    val t = i.toDouble() / sr
+                    val env = minOf(1.0, t / 0.005) * exp(-t * 12.0)
+                    out[i] = (sin(2.0 * PI * 987.77 * t) * env * 0.34 * Short.MAX_VALUE).toInt().toShort()
+                }
+                for (i in 0 until n2) {
+                    val t = i.toDouble() / sr
+                    val env = minOf(1.0, t / 0.005) * exp(-t * 15.0)
+                    out[n1 + i] = (sin(2.0 * PI * 659.25 * t) * env * 0.36 * Short.MAX_VALUE).toInt().toShort()
+                }
+                out
+            }
+            val usage = if (useCommStream) {
+                AudioAttributes.USAGE_VOICE_COMMUNICATION
+            } else {
+                AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE
+            }
+            val attrs = AudioAttributes.Builder()
+                .setUsage(usage)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
+            val fmt = AudioFormat.Builder()
+                .setSampleRate(sr)
+                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                .build()
+            val durMs = (pcm.size * 1000L) / sr
+            val track = AudioTrack(attrs, fmt, pcm.size * 2, AudioTrack.MODE_STATIC, AudioManager.AUDIO_SESSION_ID_GENERATE)
+            try {
+                track.write(pcm, 0, pcm.size)
+                track.play()
+                Thread.sleep(durMs + 45L)
+                runCatching { track.stop() }
+            } finally {
+                runCatching { track.release() }
+            }
+        }.onFailure {
+            main.post { logFn("워키토키 신호음 실패(start=$start, comm=$useCommStream): ${it.message}") }
         }
     }
 
     private fun playCueTone(high: Boolean) {
+        val useComm = scoActive
         thread(isDaemon = true) {
             runCatching {
                 val sr = 22050
@@ -1414,8 +1659,13 @@ class VoiceOrderController(
                     val env = sin(PI * i / n)
                     buf[i] = (sin(2.0 * PI * freq * i / sr) * env * 12000).toInt().toShort()
                 }
+                val usage = if (useComm) {
+                    AudioAttributes.USAGE_VOICE_COMMUNICATION
+                } else {
+                    AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE
+                }
                 val attrs = AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
+                    .setUsage(usage)
                     .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                     .build()
                 val fmt = AudioFormat.Builder()
@@ -1429,7 +1679,7 @@ class VoiceOrderController(
                 Thread.sleep(160)
                 t.stop()
                 t.release()
-            }.onFailure { logFn("띠링 재생 실패: ${it.message}") }
+            }.onFailure { main.post { logFn("띠링 재생 실패: ${it.message}") } }
         }
     }
 
