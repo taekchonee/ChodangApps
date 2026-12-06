@@ -355,7 +355,7 @@ class Kitchen(context: Context) {
 
         // 추가 주문 → "추가주문, 5번 테이블, 짬뽕순두부 1개" (조리할 메뉴만 읽음)
         if (needsCooking(added)) {
-            val items = added.filterKeys { forKitchen(it) }.entries.joinToString(", ") { "${it.key} ${it.value}개" }
+            val items = added.filterKeys { forKitchen(it) }.entries.joinToString(", ") { "${menuShort(it.key).ifBlank { it.key }} ${countWord(it.value)}" }
             val f = RemoteConfig.phrase("add").ifBlank { "추가주문, {table}번 테이블, {items}" }
             announce?.invoke(f.replace("{table}", table).replace("{items}", items))
         }
