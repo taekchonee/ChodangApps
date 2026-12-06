@@ -59,7 +59,8 @@ class VoiceOrderController(
         private const val CHECKOUT_AUTO_SEND_DELAY_MS = 800L
         private const val WALKIE_SAMPLE_RATE = 16_000
         private const val WALKIE_CHUNK_SAMPLES = 640 // 40ms @ 16kHz
-        private const val WALKIE_MAX_MS = 15_000L
+        // 2분 제한 해제 (사장님 요청). 사고로 녹음이 끝없이 이어지는 것만 막는 안전장치 2분
+        private const val WALKIE_MAX_MS = 120_000L
         private const val WALKIE_NO_SPEECH_TIMEOUT_MS = 5_500L
         private const val WALKIE_END_SILENCE_MS = 900L
         private const val WALKIE_LIVE_CHUNK_SAMPLES = 2_560 // 온에어 조각 = 0.16초 @16kHz
@@ -102,7 +103,7 @@ class VoiceOrderController(
 
     private val walkieWatchdog = Runnable {
         if (walkieRecording) {
-            logFn("워키토키 녹음 안전 타임아웃(22초) → 녹음 종료")
+            logFn("워키토키 녹음 안전 타임아웃(2분 넘김) → 녹음 종료")
             walkieRecording = false
             activeAudioRecord?.let { runCatching { it.stop() } }
             stopBluetoothMic()
@@ -439,7 +440,7 @@ class VoiceOrderController(
                 setState(State.LISTENING, "워키토키 녹음 중… ($dest 생음성 전달 · 말 끝나면 자동 전송)")
                 walkieRecording = true
                 main.removeCallbacks(walkieWatchdog)
-                main.postDelayed(walkieWatchdog, 22_000L)
+                main.postDelayed(walkieWatchdog, 130_000L)
                 thread(name = "walkie-rec", isDaemon = true) {
                     recordWalkieAudio(token)
                 }
@@ -766,10 +767,10 @@ class VoiceOrderController(
                     Prefs.ROLE_OWNER -> "전체"
                     else -> "주방"
                 }
-                val ackMsg = if (hitMaxTime) "15초가 지나 녹음을 마치고 ${destLabel}에 전달했습니다." else "${destLabel}에 전달했습니다."
-                val uiMsg = if (hitMaxTime) "${destLabel} 온에어 전달 완료 (15초 자동 종료)" else "${destLabel} 온에어 전달 완료"
+                val ackMsg = if (hitMaxTime) "2분이 지나 녹음을 마치고 ${destLabel}에 전달했습니다." else "${destLabel}에 전달했습니다."
+                val uiMsg = if (hitMaxTime) "${destLabel} 온에어 전달 완료 (2분 자동 종료)" else "${destLabel} 온에어 전달 완료"
                 main.post {
-                    logFn("워키토키 온에어(${prefs.role}→$liveTarget, 조각 ${lv.sentChunks}개${if (hitMaxTime) ", 15초 제한" else ""})")
+                    logFn("워키토키 온에어(${prefs.role}→$liveTarget, 조각 ${lv.sentChunks}개${if (hitMaxTime) ", 2분 제한" else ""})")
                     if (sessionToken == token && state == State.LISTENING) {
                         setState(State.IDLE, uiMsg)
                         sayAfterBtRelease(ackMsg)
@@ -951,7 +952,7 @@ class VoiceOrderController(
             Prefs.ROLE_OWNER -> Triple("all", "전체에 전달했습니다.", "전체")
             else -> Triple("phones", "주방에 전달했습니다.", "주방")
         }
-        val ackMsg = if (hitMaxTime) "15초가 지나 녹음을 마치고 ${destLabel}에 전달했습니다." else baseAckMsg
+        val ackMsg = if (hitMaxTime) "2분이 지나 녹음을 마치고 ${destLabel}에 전달했습니다." else baseAckMsg
         val devSuffix = prefs.deviceId.takeLast(4).ifEmpty { "0000" }
         val clipId = "w${System.currentTimeMillis()}_$devSuffix"
         onSelfAudioIdSent(clipId)
@@ -961,8 +962,8 @@ class VoiceOrderController(
             val ok = postWalkieWav(base, clipId, target, prefs.role, wavBytes)
             main.post {
                 if (ok) {
-                    val doneTxt = if (hitMaxTime) "${destLabel} 생음성 전달 완료 (15초 자동 종료, $durLabel)" else "${destLabel} 생음성 전달 완료 ($durLabel)"
-                    logFn("워키토키 생음성(${prefs.role}→$target, $durLabel, ${wavBytes.size / 1024}KB${if (hitMaxTime) ", 15초 제한" else ""})")
+                    val doneTxt = if (hitMaxTime) "${destLabel} 생음성 전달 완료 (2분 자동 종료, $durLabel)" else "${destLabel} 생음성 전달 완료 ($durLabel)"
+                    logFn("워키토키 생음성(${prefs.role}→$target, $durLabel, ${wavBytes.size / 1024}KB${if (hitMaxTime) ", 2분 제한" else ""})")
                     setState(State.IDLE, doneTxt)
                     sayAfterBtRelease(ackMsg)
                 } else {
