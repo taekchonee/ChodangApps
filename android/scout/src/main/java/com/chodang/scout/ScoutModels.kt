@@ -136,6 +136,7 @@ data class ScoutReport(
     val zoneTabs: List<HitboxItem> = emptyList(),
     val menuCount: Int,
     val sampleMenus: List<String>,
+    val menuCategoryTabs: List<HitboxItem> = emptyList(),
     val menuHitboxes: List<HitboxItem>,
     val actionButtons: List<HitboxItem>,
     val paymentButtons: List<HitboxItem>,
@@ -155,6 +156,7 @@ data class ScoutReport(
         .put("zoneTabs", JSONArray().apply { zoneTabs.forEach { put(it.toJson()) } })
         .put("menuCount", menuCount)
         .put("sampleMenus", JSONArray(sampleMenus))
+        .put("menuCategoryTabs", JSONArray().apply { menuCategoryTabs.forEach { put(it.toJson()) } })
         .put("menuHitboxes", JSONArray().apply { menuHitboxes.forEach { put(it.toJson()) } })
         .put("actionButtons", JSONArray().apply { actionButtons.forEach { put(it.toJson()) } })
         .put("paymentButtons", JSONArray().apply { paymentButtons.forEach { put(it.toJson()) } })

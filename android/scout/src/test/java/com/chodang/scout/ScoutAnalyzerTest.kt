@@ -39,20 +39,27 @@ class ScoutAnalyzerTest {
                 ScoutNode(2, "Button", "a5", "중간계산서", "", true, false, 360, 720, 480, 780),
                 ScoutNode(2, "Button", "a6", "더치페이", "", true, false, 600, 720, 720, 780),
                 ScoutNode(2, "Button", "a7", "주문", "", true, false, 900, 720, 1050, 780),
-                // 실제 식당 음식 메뉴 타일 (clickable=false + 내부 이름/가격)
-                ScoutNode(2, "ViewGroup", "", "", "", false, false, 620, 140, 790, 240),
-                ScoutNode(3, "TextView", "", "김치찌개", "", false, false, 640, 155, 760, 190),
-                ScoutNode(3, "TextView", "", "10,000", "", false, false, 640, 200, 760, 225),
-                ScoutNode(2, "ViewGroup", "", "", "", false, false, 800, 140, 970, 240),
-                ScoutNode(3, "TextView", "", "제육볶음", "", false, false, 820, 155, 940, 190),
-                ScoutNode(3, "TextView", "", "12,000원", "", false, false, 820, 200, 940, 225)
+                // 왼쪽 정산 요약 라벨 ('원'이 붙어도 메뉴로 오인하면 안 됨)
+                ScoutNode(2, "TextView", "s1", "총매출액 0원", "", false, false, 20, 460, 220, 505),
+                ScoutNode(2, "TextView", "s2", "받을금액 0원", "", false, false, 20, 550, 220, 595),
+                // 메뉴 대분류 탭 (음식 그리드 위 [메뉴], [기타])
+                ScoutNode(2, "TextView", "c1", "메뉴", "", false, false, 530, 105, 650, 165),
+                ScoutNode(2, "TextView", "c2", "기타", "", false, false, 660, 105, 780, 165),
+                // 실제 식당 음식 메뉴 타일 (1: clickable=false 단일 노드 "메뉴명 가격원", 2: 이름+가격 분리형)
+                ScoutNode(2, "TextView", "", "김치찌개 10,000원", "", false, false, 530, 210, 680, 300),
+                ScoutNode(2, "TextView", "", "모주 0원", "", false, false, 690, 210, 840, 300),
+                ScoutNode(2, "TextView", "", "세트할인 -3,000원", "", false, false, 850, 210, 1000, 300),
+                ScoutNode(2, "ViewGroup", "", "", "", false, false, 530, 310, 680, 400),
+                ScoutNode(3, "TextView", "", "제육볶음", "", false, false, 545, 325, 665, 355),
+                ScoutNode(3, "TextView", "", "12,000원", "", false, false, 545, 360, 665, 390)
             )
         )
 
         val report = ScoutAnalyzer.analyze(mapOf("tables" to tablesSnap, "order" to orderSnap))
         assertEquals(ScoutGrade.GRADE_A, report.grade)
         assertEquals(2, report.tableCount)
-        assertEquals(listOf("김치찌개", "제육볶음"), report.sampleMenus)
+        assertEquals(listOf("메뉴", "기타"), report.menuCategoryTabs.map { it.label })
+        assertEquals(listOf("김치찌개", "모주", "세트할인", "제육볶음"), report.sampleMenus)
         assertEquals(8, report.actionButtons.size)
         assertEquals("http://192.168.0.100:8765/scout-debug.apk", ScoutUpdater.normalizeApkUrl("192.168.0.100:8765"))
     }
