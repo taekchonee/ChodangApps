@@ -3,14 +3,23 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-<title>기기 역할 및 매장 연결</title>
+<title>포스 선발대 안내</title>
 <style>
-  :root{--bg:#f8fafc;--card:#fff;--ink:#0f172a;--muted:#64748b;--line:#e2e8f0;--brand:#0f766e;--accent:#2563eb;}
+  :root{--bg:#f8fafc;--card:#fff;--ink:#0f172a;--muted:#475569;--line:#e2e8f0;--brand:#0f766e;--accent:#2563eb;}
   *{box-sizing:border-box;font-family:-apple-system,BlinkMacSystemFont,"Malgun Gothic",sans-serif;}
-  body{margin:0;background:var(--bg);color:var(--ink);padding:16px;max-width:560px;margin:auto;}
-  h1{font-size:20px;margin:4px 0 4px;}
-  .sub{font-size:13px;color:var(--muted);margin-bottom:14px;}
-  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px;}
+  body{margin:0;background:var(--bg);color:var(--ink);padding:20px 16px;max-width:620px;margin:auto;}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:22px;margin-bottom:14px;box-shadow:0 4px 16px rgba(15,23,42,.04);}
+  h1{font-size:22px;margin:0 0 8px;line-height:1.35;}
+  .sub{font-size:14px;color:var(--muted);line-height:1.6;margin:0 0 14px;}
+  .notice-list{background:#f1f5f9;border-radius:14px;padding:14px 16px;margin:14px 0;}
+  .notice-item{display:flex;gap:10px;align-items:flex-start;font-size:14px;line-height:1.5;margin:8px 0;}
+  .notice-item b{color:var(--ink);}
+  .btn{padding:13px 16px;border:none;border-radius:12px;font-size:16px;font-weight:800;cursor:pointer;}
+  .btn-primary{background:var(--brand);color:#fff;width:100%;margin-top:8px;}
+  .btn-outline{background:#fff;border:1px solid var(--line);color:var(--ink);font-size:13px;padding:10px 14px;}
+  .link-row{text-align:center;margin-top:16px;font-size:13px;color:var(--muted);}
+  .link-btn{background:none;border:none;color:var(--accent);font-weight:700;font-size:13px;text-decoration:underline;cursor:pointer;padding:4px 6px;}
+  .mdns-banner{background:#ecfdf5;border:1px solid #6ee7b7;border-radius:12px;padding:10px 14px;margin-bottom:12px;display:flex;justify-content:space-between;align-items:center;gap:8px;}
   .role-btn{width:100%;text-align:left;background:#fff;border:1.5px solid var(--line);border-radius:12px;padding:12px 14px;margin-bottom:8px;cursor:pointer;display:flex;justify-content:space-between;align-items:center;}
   .role-btn.active{border-color:var(--brand);background:#f0fdfa;}
   .role-title{font-size:15px;font-weight:700;}
@@ -19,86 +28,116 @@
   .role-btn.active .badge{background:var(--brand);color:#fff;}
   .row{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;}
   input,select{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:10px;font-size:14px;margin-top:6px;}
-  .btn{padding:11px 14px;border:none;border-radius:10px;font-size:14px;font-weight:700;cursor:pointer;}
-  .btn-primary{background:var(--brand);color:#fff;width:100%;margin-top:10px;}
-  .btn-outline{background:#fff;border:1px solid var(--line);color:var(--ink);flex:1;}
   .pos-item{display:flex;justify-content:space-between;align-items:center;padding:9px 10px;border:1px solid var(--line);border-radius:10px;margin-top:6px;background:#f8fafc;}
   .pill{display:inline-block;font-size:11px;padding:2px 8px;border-radius:99px;background:#dbeafe;color:#1e40af;margin-left:6px;}
   .hidden{display:none;}
 </style>
 </head>
 <body>
-  <h1>매장 스마트 허브 초기 설정</h1>
-  <div class="sub">이 기기가 매장에서 어떤 역할을 맡을지 선택하세요. (언제든 바꿀 수 있습니다)</div>
 
-  <div class="card">
-    <div style="font-weight:700;font-size:14px;margin-bottom:8px;">1. 기기 이름 설정</div>
-    <input id="deviceName" placeholder="예: 홀 1번폰, 주방 태블릿, 카운터 포스">
-  </div>
-
-  <div class="card">
-    <div style="font-weight:700;font-size:14px;margin-bottom:8px;">2. 기기 역할 선택</div>
-    <button class="role-btn" data-role="pos" onclick="pickRole('pos')">
-      <div>
-        <div class="role-title">🖥️ 포스 (메인 허브)</div>
-        <div class="role-desc">포스기에 설치 · 서빙 오버레이 · 주문 허브 · 와이파이 자동 광고</div>
-      </div>
-      <span class="badge">메인</span>
-    </button>
-    <button class="role-btn" data-role="kds" onclick="pickRole('kds')">
-      <div>
-        <div class="role-title">🍳 주방 (KDS 모니터)</div>
-        <div class="role-desc">주방 태블릿 · 실시간 주문서 · 블루투스 스피커 감시</div>
-      </div>
-      <span class="badge">주방</span>
-    </button>
-    <button class="role-btn" data-role="staff" onclick="pickRole('staff')">
-      <div>
-        <div class="role-title">🎧 홀 / 직원 (서빙·이어폰·무전)</div>
-        <div class="role-desc">직원·사장님 폰 · 음성주문 · 실시간 무전 · 할 일/공지</div>
-      </div>
-      <span class="badge">직원</span>
-    </button>
-    <div id="subRoleWrap" class="hidden" style="margin:6px 0 10px 4px;">
-      <label style="font-size:12px;color:var(--muted);">직원 세부 역할</label>
-      <select id="subRole">
-        <option value="hall">홀 서빙 (서빙·음성주문·요청 알림)</option>
-        <option value="kitchen">주방 직원 (조리 알림·무전)</option>
-        <option value="owner">사장님(관리자) (전체 권한)</option>
-      </select>
+  <!-- 1. 첫 화면: 포스 선발대 사전 동의 화면 (기본값) -->
+  <section id="scoutWelcome">
+    <div id="mdnsFoundBanner" class="mdns-banner hidden">
+      <div style="font-size:13px;">✅ 같은 와이파이에서 이미 켜진 포스기를 찾았습니다.</div>
+      <button class="btn btn-outline" style="padding:7px 10px;" onclick="showRoleView()">보조 기기로 연결</button>
     </div>
-    <button class="role-btn" data-role="tablet" onclick="pickRole('tablet')">
-      <div>
-        <div class="role-title">📱 테이블 (손님 셀프 주문)</div>
-        <div class="role-desc">테이블 거치용 · 메뉴판 주문 · 화면 고정(키오스크)</div>
-      </div>
-      <span class="badge">손님</span>
-    </button>
-  </div>
 
-  <div id="pairCard" class="card">
-    <div style="font-weight:700;font-size:14px;">3. 매장 포스기 연결 (와이파이 자동 탐색)</div>
-    <div class="sub" style="margin:4px 0 8px;">같은 와이파이에 있는 포스기를 자동으로 찾습니다.</div>
-    <div id="mdnsList"><div class="role-desc">자동 탐색 중...</div></div>
-    <div class="row">
-      <button class="btn btn-outline" onclick="refreshScan()">🔄 다시 찾기</button>
-      <button class="btn btn-outline" onclick="fallbackScan()">📡 전체 대역 스캔</button>
+    <div class="card">
+      <h1>🕵️ 안녕하세요, 포스 선발대입니다!</h1>
+      <p class="sub">
+        사장님의 포스기에서 저희 앱이 제대로 작동하는지 <b>결제 전에 무료(0원)</b>로 먼저 확인해 드립니다.<br>
+        지금부터 포스기 화면 구성을 잠시 읽어 봐도 될까요?
+      </p>
+
+      <div class="notice-list">
+        <div class="notice-item"><span>⏰</span><div><b>영업시간이 아닌 한가한 시간</b>에 실행해 주세요. (포스 화면을 2~3번 눌러 보셔야 합니다)</div></div>
+        <div class="notice-item"><span>⏱️</span><div>진단이 끝나는 데 걸리는 시간은 <b>약 1~2분</b>입니다.</div></div>
+        <div class="notice-item"><span>🔒</span><div>전화번호·카드번호·매출 금액 같은 민감한 정보는 자동 가림 처리되며, 포스 설정은 절대 바꾸지 않습니다.</div></div>
+      </div>
+
+      <button class="btn btn-primary" onclick="acceptAndStartScout()">✅ 네, 지금 포스기 진단 시작할게요!</button>
     </div>
-    <div style="margin-top:10px;border-top:1px solid var(--line);padding-top:10px;">
-      <div style="font-size:12px;color:var(--muted);">페어링 코드(QR 내용) 또는 직접 입력</div>
-      <input id="pairUri" placeholder="storepos://pair?host=192.168... (비워 두면 위 목록에서 선택)">
+
+    <div class="link-row">
+      포스기는 이미 끝났고, 주방·홀·손님 태블릿으로 쓰시나요?
+      <button class="link-btn" onclick="showRoleView()">보조 기기 연결 화면 열기</button>
+    </div>
+  </section>
+
+  <!-- 2. 보조 기기 연결 및 역할 선택 화면 (숨김 상태 → 필요 시에만 열림) -->
+  <section id="deviceRoleView" class="hidden">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+      <h1 style="font-size:19px;margin:0;">보조 기기 연결 · 역할 변경</h1>
+      <button class="btn btn-outline" onclick="showWelcomeView()">← 선발대 첫 화면</button>
+    </div>
+
+    <div class="card" style="padding:14px;">
+      <div style="font-weight:700;font-size:14px;margin-bottom:6px;">1. 이 기기 이름</div>
+      <input id="deviceName" placeholder="예: 주방 태블릿, 홀 1번폰">
+    </div>
+
+    <div class="card" style="padding:14px;">
+      <div style="font-weight:700;font-size:14px;margin-bottom:8px;">2. 이 기기 역할</div>
+      <button class="role-btn" data-role="pos" onclick="pickRole('pos')">
+        <div>
+          <div class="role-title">🖥️ 포스 (메인 허브)</div>
+          <div class="role-desc">포스기에 설치 · 선발대 진단 · 주문 허브</div>
+        </div>
+        <span class="badge">메인</span>
+      </button>
+      <button class="role-btn" data-role="kds" onclick="pickRole('kds')">
+        <div>
+          <div class="role-title">🍳 주방 (KDS 모니터)</div>
+          <div class="role-desc">주방 태블릿 · 실시간 주문서 · 블루투스 스피커</div>
+        </div>
+        <span class="badge">주방</span>
+      </button>
+      <button class="role-btn" data-role="staff" onclick="pickRole('staff')">
+        <div>
+          <div class="role-title">🎧 홀 / 직원 (서빙·이어폰·무전)</div>
+          <div class="role-desc">직원·사장님 폰 · 음성주문 · 실시간 무전</div>
+        </div>
+        <span class="badge">직원</span>
+      </button>
+      <div id="subRoleWrap" class="hidden" style="margin:6px 0 10px 4px;">
+        <label style="font-size:12px;color:var(--muted);">직원 세부 역할</label>
+        <select id="subRole">
+          <option value="hall">홀 서빙 (서빙·음성주문·요청 알림)</option>
+          <option value="kitchen">주방 직원 (조리 알림·무전)</option>
+          <option value="owner">사장님(관리자)</option>
+        </select>
+      </div>
+      <button class="role-btn" data-role="tablet" onclick="pickRole('tablet')">
+        <div>
+          <div class="role-title">📱 테이블 (손님 셀프 주문)</div>
+          <div class="role-desc">테이블 거치용 · 메뉴판 주문 · 화면 고정</div>
+        </div>
+        <span class="badge">손님</span>
+      </button>
+    </div>
+
+    <div id="pairCard" class="card" style="padding:14px;">
+      <div style="font-weight:700;font-size:14px;">3. 매장 포스기 연결 (와이파이 자동 탐색)</div>
+      <div id="mdnsList" style="margin-top:6px;"><div class="role-desc">자동 탐색 중...</div></div>
       <div class="row">
-        <input id="manualHost" placeholder="포스 IP (예: 192.168.0.39)" style="flex:2;">
-        <input id="manualPort" placeholder="포트" value="8080" style="flex:1;">
+        <button class="btn btn-outline" style="flex:1;" onclick="refreshScan()">🔄 다시 찾기</button>
+        <button class="btn btn-outline" style="flex:1;" onclick="fallbackScan()">📡 전체 대역 스캔</button>
+      </div>
+      <div style="margin-top:10px;border-top:1px solid var(--line);padding-top:10px;">
+        <input id="pairUri" placeholder="storepos://pair?... 페어링 코드 (선택)">
+        <div class="row">
+          <input id="manualHost" placeholder="포스 IP (예: 192.168.0.39)" style="flex:2;">
+          <input id="manualPort" placeholder="포트" value="8080" style="flex:1;">
+        </div>
       </div>
     </div>
-  </div>
 
-  <button class="btn btn-primary" onclick="applyAndStart()">이 역할로 시작하기</button>
+    <button class="btn btn-primary" onclick="applyAndStart()">이 역할로 시작하기</button>
+  </section>
 
 <script>
 const B = window.UnifiedBridge;
-let selectedRole = 'staff';
+let selectedRole = 'kds';
 
 function init() {
   if (!B) return;
@@ -108,10 +147,31 @@ function init() {
     document.getElementById('manualHost').value = st.posHost || '';
     document.getElementById('manualPort').value = st.posPort || 8080;
     document.getElementById('subRole').value = st.subRole || 'hall';
-    pickRole(st.role && st.role !== 'unset' ? st.role : 'staff');
+    // 이미 역할을 한 번 정했던 기기(역할 변경 버튼으로 들어온 경우)라면 바로 역할 화면 표시
+    if (st.role && st.role !== 'unset') {
+      pickRole(st.role);
+    } else {
+      pickRole('kds');
+    }
     B.startMdnsScan();
-    renderMdns(JSON.parse(B.getMdnsResultsJson() || '[]'));
+    const list = JSON.parse(B.getMdnsResultsJson() || '[]');
+    renderMdns(list);
   } catch (e) {}
+}
+
+function acceptAndStartScout() {
+  if (!B) return;
+  B.selectRole('pos', 'owner');
+}
+
+function showRoleView() {
+  document.getElementById('scoutWelcome').classList.add('hidden');
+  document.getElementById('deviceRoleView').classList.remove('hidden');
+}
+
+function showWelcomeView() {
+  document.getElementById('deviceRoleView').classList.add('hidden');
+  document.getElementById('scoutWelcome').classList.remove('hidden');
 }
 
 function pickRole(role) {
@@ -128,9 +188,11 @@ window.__onMdnsUpdate = function(list) {
 };
 
 function renderMdns(list) {
+  const banner = document.getElementById('mdnsFoundBanner');
+  if (list && list.length) banner.classList.remove('hidden');
   const el = document.getElementById('mdnsList');
   if (!list || !list.length) {
-    el.innerHTML = '<div class="role-desc">아직 발견된 포스기가 없습니다. 포스기에서 먼저 [포스(메인 허브)] 역할을 시작하세요.</div>';
+    el.innerHTML = '<div class="role-desc">아직 발견된 포스기가 없습니다. 포스기에서 먼저 진단을 시작하세요.</div>';
     return;
   }
   el.innerHTML = list.map(p => `
@@ -139,7 +201,7 @@ function renderMdns(list) {
         <b>${esc(p.storeName || '매장 포스')}</b> <span class="pill">mDNS 자동</span>
         <div class="role-desc">${esc(p.host)}:${p.port}</div>
       </div>
-      <button class="btn btn-outline" style="flex:0;padding:6px 12px;" onclick="usePos('${esc(p.host)}',${p.port},'${esc(p.storeName || '')}')">선택</button>
+      <button class="btn btn-outline" style="padding:6px 12px;" onclick="usePos('${esc(p.host)}',${p.port},'${esc(p.storeName || '')}')">선택</button>
     </div>
   `).join('');
 }
@@ -163,8 +225,7 @@ function fallbackScan() {
   if (!B) return;
   document.getElementById('mdnsList').innerHTML = '<div class="role-desc">전체 IP 대역 스캔 중 (약 3~4초)...</div>';
   setTimeout(() => {
-    const res = JSON.parse(B.scanLanFallback() || '[]');
-    renderMdns(res);
+    renderMdns(JSON.parse(B.scanLanFallback() || '[]'));
   }, 50);
 }
 
@@ -173,7 +234,6 @@ function applyAndStart() {
   const devName = document.getElementById('deviceName').value.trim();
   if (devName) B.setStoreAndDevice('', devName);
   const sub = document.getElementById('subRole').value || 'hall';
-
   if (selectedRole !== 'pos') {
     const uri = document.getElementById('pairUri').value.trim();
     if (uri) {
