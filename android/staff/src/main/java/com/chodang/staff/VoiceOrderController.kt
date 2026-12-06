@@ -112,6 +112,8 @@ class VoiceOrderController(
     private var lastKeyGroup = ""
     @Volatile private var walkieRecording = false
     @Volatile private var walkieRecordingStartedAt = 0L
+    @Volatile private var orderListening = false
+    @Volatile private var orderListenStartedAt = 0L
     @Volatile private var activeAudioRecord: AudioRecord? = null
     @Volatile private var activeLiveSender: LiveSender? = null
 
@@ -134,7 +136,7 @@ class VoiceOrderController(
         if (state == State.LISTENING) {
             cleanupRecognition()
             setState(State.IDLE, "음성 입력 시간이 초과되었습니다")
-            say("음성이 들리지 않아 취소했습니다.")
+            sayAfterBtRelease("음성이 들리지 않아 취소했습니다.")
         }
     }
 
@@ -188,6 +190,10 @@ class VoiceOrderController(
     /** 1번 클릭(재생/일시정지): 대기→음성 주문/완료 시작 / 진행 중→즉시 취소 */
     fun onOrderAction() {
         main.post {
+            if (state == State.LISTENING && listenMode == ListenMode.ORDER_OR_COOK) {
+                if (!orderListening) return@post
+                if (System.currentTimeMillis() - orderListenStartedAt < WALKIE_STOP_DEBOUNCE_MS) return@post
+            }
             when (state) {
                 State.IDLE -> startListening(ListenMode.ORDER_OR_COOK)
                 State.PROMPTING, State.LISTENING, State.CONFIRMING, State.SENDING -> cancelInternal(silent = false)
@@ -480,22 +486,22 @@ class VoiceOrderController(
     }
 
     /** 블루투스 마이크(SCO)가 실제로 연결될 때까지 기다린 뒤 안정화 버퍼(200ms)를 두고 action 실행 */
-    private fun waitBtReadyThen(token: Int, startAt: Long, action: () -> Unit) {
+    private fun waitBtReadyThen(token: Int, startAt: Long, action: () -> Unit, tag: String = "워키토키") {
         if (Build.VERSION.SDK_INT >= 31) {
             val dev = am.communicationDevice
             val ready = dev != null &&
                 (dev.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO || dev.type == AudioDeviceInfo.TYPE_BLE_HEADSET)
             val elapsed = System.currentTimeMillis() - startAt
             if (ready || elapsed >= BT_SCO_WAIT_TIMEOUT_MS) {
-                if (!ready) logFn("워키토키 BT 연결 대기 초과(${elapsed}ms, $btDeviceLabel) → 진행")
-                else logFn("워키토키 BT 연결됨(${elapsed}ms, $btDeviceLabel)")
+                if (!ready) logFn("$tag BT 연결 대기 초과(${elapsed}ms, $btDeviceLabel) → 진행")
+                else logFn("$tag BT 연결됨(${elapsed}ms, $btDeviceLabel)")
                 main.postDelayed({
                     if (state == State.LISTENING && sessionToken == token) action()
                 }, if (ready) BT_SCO_SETTLE_MS else 0L)
                 return
             }
             main.postDelayed({
-                if (state == State.LISTENING && sessionToken == token) waitBtReadyThen(token, startAt, action)
+                if (state == State.LISTENING && sessionToken == token) waitBtReadyThen(token, startAt, action, tag)
             }, 50L)
             return
         }
@@ -510,8 +516,8 @@ class VoiceOrderController(
                 unregisterScoReceiver()
                 val elapsed = System.currentTimeMillis() - startAt
                 logFn(
-                    if (connected) "워키토키 BT SCO 연결됨(${elapsed}ms)"
-                    else "워키토키 BT SCO 대기 초과(${elapsed}ms) → 진행"
+                    if (connected) "$tag BT SCO 연결됨(${elapsed}ms)"
+                    else "$tag BT SCO 대기 초과(${elapsed}ms) → 진행"
                 )
                 main.postDelayed({
                     if (state == State.LISTENING && sessionToken == token) action()
@@ -551,29 +557,49 @@ class VoiceOrderController(
         main.removeCallbacks(listenTimeout)
         pendingAction = null
         listenMode = mode
+        orderListening = false
         val token = preserveToken ?: ++sessionToken
 
         ensureMicFgsFn()
         setMicFocusHeldFn(true)
-        setState(State.LISTENING, "이어폰 마이크 연결 중… 말씀해 주세요")
+        setState(State.LISTENING, "음성명령 마이크 연결 중…")
 
         val btUsed = startBluetoothMic()
-        val delayMs = if (btUsed) 480L else 120L
-        main.postDelayed({
-            if (state != State.LISTENING || sessionToken != token) return@postDelayed
-            playCueTone(high = true)
+        val t0 = System.currentTimeMillis()
+        main.postDelayed(listenTimeout, 18_000L)
+
+        val startChimeAndRecognize = {
+            if (state == State.LISTENING && sessionToken == token) {
+                // AlertService.setMicFocusHeld(true)의 main.post 이후 통신 포커스를 재확보해 SCO 채널로 3단 벨 보장
+                if (btUsed) requestCommAudioFocus()
+                playWalkieTone(start = true, useCommStream = btUsed) {
+                    main.postDelayed({
+                        if (state != State.LISTENING || sessionToken != token) return@postDelayed
+                        orderListening = true
+                        orderListenStartedAt = System.currentTimeMillis()
+                        main.removeCallbacks(listenTimeout)
+                        main.postDelayed(listenTimeout, 14_000L)
+                        beginSpeechRecognizer(mode, token, btUsed)
+                    }, 180L)
+                }
+            }
+        }
+        if (btUsed) {
+            waitBtReadyThen(token, t0, startChimeAndRecognize, tag = "음성명령")
+        } else {
             main.postDelayed({
-                if (state != State.LISTENING || sessionToken != token) return@postDelayed
-                beginSpeechRecognizer(mode, token)
-            }, 140L)
-        }, delayMs)
-        main.postDelayed(listenTimeout, 14_000L)
+                if (state == State.LISTENING && sessionToken == token) startChimeAndRecognize()
+            }, 120L)
+        }
     }
 
-    private fun beginSpeechRecognizer(mode: ListenMode, token: Int) {
+    private fun beginSpeechRecognizer(mode: ListenMode, token: Int, btUsed: Boolean) {
         runCatching { recognizer?.destroy() }
         val sr = SpeechRecognizer.createSpeechRecognizer(ctx)
         recognizer = sr
+        var endTonePlayed = false
+        var endToneDone = false
+        var pendingAfterEndTone: (() -> Unit)? = null
         sr.setRecognitionListener(object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) {
                 val hint = when {
@@ -592,10 +618,21 @@ class VoiceOrderController(
             override fun onRmsChanged(rmsdB: Float) {}
             override fun onBufferReceived(buffer: ByteArray?) {}
             override fun onEndOfSpeech() {
+                if (state != State.LISTENING || sessionToken != token) return
                 setState(State.LISTENING, if (mode == ListenMode.WALKIE) "전달 내용 정리 중…" else "음성 해석 중…")
+                if (!endTonePlayed) {
+                    endTonePlayed = true
+                    playWalkieTone(start = false, useCommStream = btUsed) {
+                        endToneDone = true
+                        val cb = pendingAfterEndTone
+                        pendingAfterEndTone = null
+                        cb?.invoke()
+                    }
+                }
             }
             override fun onError(error: Int) {
                 if (state != State.LISTENING || sessionToken != token) return
+                pendingAfterEndTone = null
                 cleanupRecognition()
                 val msg = when (error) {
                     SpeechRecognizer.ERROR_NO_MATCH,
@@ -611,60 +648,24 @@ class VoiceOrderController(
             }
             override fun onResults(results: Bundle?) {
                 if (state != State.LISTENING || sessionToken != token) return
-                cleanupRecognition()
                 val list = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
-                if (list.isEmpty()) {
-                    setState(State.IDLE, "인식된 문장이 없습니다")
-                    sayAfterBtRelease("음성을 못 들었습니다. 다시 시도해 주세요.")
-                    return
-                }
-
-                logFn("음성인식 후보(${prefs.role}): ${list.take(3).joinToString(" / ")}")
-                var firstErr = "명령을 이해하지 못했습니다."
-                var firstFatalErr: String? = null
-                var fatalErr: String? = null
-                // 후보 4개를 모두 해석해서, 같은 결과가 여러 후보에서 나오면 그쪽을 고른다 (1순위 후보에 가장 큰 점수)
-                val scored = LinkedHashMap<String, Pair<PendingAction, Int>>()
-                list.take(4).forEachIndexed { idx, cand ->
-                    val action: PendingAction? = when (val cmd = VoiceOrderParser.parseForRole(prefs.role, cand)) {
-                        is VoiceOrderParser.VoiceCommand.Order -> PendingAction.Order(cmd.order)
-                        is VoiceOrderParser.VoiceCommand.Cook -> PendingAction.Cook(cmd.cook)
-                        is VoiceOrderParser.VoiceCommand.Checkout -> PendingAction.Checkout(cmd.checkout)
-                        is VoiceOrderParser.VoiceCommand.Error -> {
-                            if (idx == 0) {
-                                firstErr = cmd.message
-                                if (cmd.fatal) firstFatalErr = cmd.message
-                            }
-                            if (cmd.fatal && fatalErr == null) fatalErr = cmd.message
-                            null
-                        }
-                    }
-                    if (action != null) {
-                        val key = actionKey(action)
-                        val prev = scored[key]
-                        scored[key] = (prev?.first ?: action) to ((prev?.second ?: 0) + (4 - idx))
+                stopRecognizerOnly()
+                val finish = {
+                    if (state == State.LISTENING && sessionToken == token) {
+                        stopBluetoothMic()
+                        processRecognitionResults(list)
                     }
                 }
-                val ranked: List<PendingAction> = scored.values.sortedByDescending { it.second }.map { it.first }
-                val parsedAction: PendingAction? = ranked.firstOrNull()
-                if (firstFatalErr != null || (fatalErr != null && parsedAction == null)) {
-                    val msg = firstFatalErr ?: fatalErr!!
-                    logFn("음성명령 차단: $msg")
-                    setState(State.IDLE, msg)
-                    sayAfterBtRelease(msg)
-                    return
-                }
-                if (scored.size > 1) logFn("음성 해석 후보 ${scored.size}종 → 다수결: " + scored.keys.joinToString(" / "))
-                if (parsedAction == null) {
-                    // 규칙 파서가 못 읽었으면 PC 의 AI 해석(백업)에 한 번 물어본다. 결과는 반드시 복창·대기 확인을 거친다.
-                    askAiBackup(list, firstErr)
-                    return
-                }
-                // 계산 명령(단독 포함)이나 복수 후보(주문 제외)는 포스기 현재 테이블 상태를 먼저 확인한다
-                if ((ranked.size > 1 && ranked.any { it !is PendingAction.Order }) || parsedAction is PendingAction.Checkout) {
-                    refineByFloor(ranked)
+                if (endTonePlayed && !endToneDone) {
+                    pendingAfterEndTone = finish
+                } else if (!endTonePlayed && list.isNotEmpty()) {
+                    endTonePlayed = true
+                    playWalkieTone(start = false, useCommStream = btUsed) {
+                        endToneDone = true
+                        finish()
+                    }
                 } else {
-                    startConfirm(parsedAction)
+                    finish()
                 }
             }
             override fun onPartialResults(partialResults: Bundle?) {}
@@ -687,7 +688,63 @@ class VoiceOrderController(
             cleanupRecognition()
             logFn("음성인식 시작 실패: ${e.message}")
             setState(State.IDLE, "음성 인식을 시작하지 못했습니다")
-            say("음성 인식을 시작하지 못했습니다.")
+            sayAfterBtRelease("음성 인식을 시작하지 못했습니다.")
+        }
+    }
+
+    private fun processRecognitionResults(list: List<String>) {
+        if (list.isEmpty()) {
+            setState(State.IDLE, "인식된 문장이 없습니다")
+            sayAfterBtRelease("음성을 못 들었습니다. 다시 시도해 주세요.")
+            return
+        }
+
+        logFn("음성인식 후보(${prefs.role}): ${list.take(3).joinToString(" / ")}")
+        var firstErr = "명령을 이해하지 못했습니다."
+        var firstFatalErr: String? = null
+        var fatalErr: String? = null
+        // 후보 4개를 모두 해석해서, 같은 결과가 여러 후보에서 나오면 그쪽을 고른다 (1순위 후보에 가장 큰 점수)
+        val scored = LinkedHashMap<String, Pair<PendingAction, Int>>()
+        list.take(4).forEachIndexed { idx, cand ->
+            val action: PendingAction? = when (val cmd = VoiceOrderParser.parseForRole(prefs.role, cand)) {
+                is VoiceOrderParser.VoiceCommand.Order -> PendingAction.Order(cmd.order)
+                is VoiceOrderParser.VoiceCommand.Cook -> PendingAction.Cook(cmd.cook)
+                is VoiceOrderParser.VoiceCommand.Checkout -> PendingAction.Checkout(cmd.checkout)
+                is VoiceOrderParser.VoiceCommand.Error -> {
+                    if (idx == 0) {
+                        firstErr = cmd.message
+                        if (cmd.fatal) firstFatalErr = cmd.message
+                    }
+                    if (cmd.fatal && fatalErr == null) fatalErr = cmd.message
+                    null
+                }
+            }
+            if (action != null) {
+                val key = actionKey(action)
+                val prev = scored[key]
+                scored[key] = (prev?.first ?: action) to ((prev?.second ?: 0) + (4 - idx))
+            }
+        }
+        val ranked: List<PendingAction> = scored.values.sortedByDescending { it.second }.map { it.first }
+        val parsedAction: PendingAction? = ranked.firstOrNull()
+        if (firstFatalErr != null || (fatalErr != null && parsedAction == null)) {
+            val msg = firstFatalErr ?: fatalErr!!
+            logFn("음성명령 차단: $msg")
+            setState(State.IDLE, msg)
+            sayAfterBtRelease(msg)
+            return
+        }
+        if (scored.size > 1) logFn("음성 해석 후보 ${scored.size}종 → 다수결: " + scored.keys.joinToString(" / "))
+        if (parsedAction == null) {
+            // 규칙 파서가 못 읽었으면 PC 의 AI 해석(백업)에 한 번 물어본다. 결과는 반드시 복창·대기 확인을 거친다.
+            askAiBackup(list, firstErr)
+            return
+        }
+        // 계산 명령(단독 포함)이나 복수 후보(주문 제외)는 포스기 현재 테이블 상태를 먼저 확인한다
+        if ((ranked.size > 1 && ranked.any { it !is PendingAction.Order }) || parsedAction is PendingAction.Checkout) {
+            refineByFloor(ranked)
+        } else {
+            startConfirm(parsedAction)
         }
     }
 
@@ -1452,16 +1509,21 @@ class VoiceOrderController(
         }
     }
 
-    private fun cleanupRecognition() {
+    private fun stopRecognizerOnly() {
         main.removeCallbacks(listenTimeout)
+        orderListening = false
+        runCatching { recognizer?.cancel() }
+        runCatching { recognizer?.destroy() }
+        recognizer = null
+    }
+
+    private fun cleanupRecognition() {
+        stopRecognizerOnly()
         main.removeCallbacks(walkieWatchdog)
         walkieRecording = false
         activeAudioRecord?.let { r ->
             runCatching { r.stop() }
         }
-        runCatching { recognizer?.cancel() }
-        runCatching { recognizer?.destroy() }
-        recognizer = null
         stopBluetoothMic()
     }
 
@@ -1472,14 +1534,11 @@ class VoiceOrderController(
                 .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                 .build()
             if (Build.VERSION.SDK_INT >= 26) {
-                if (commFocusRequest == null) {
-                    val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
-                        .setAudioAttributes(attrs)
-                        .build()
-                    commFocusRequest = req
-                    am.requestAudioFocus(req)
-                }
-            } else if (!legacyCommFocusHeld) {
+                val req = commFocusRequest ?: AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
+                    .setAudioAttributes(attrs)
+                    .build().also { commFocusRequest = it }
+                am.requestAudioFocus(req)
+            } else {
                 @Suppress("DEPRECATION")
                 val rc = am.requestAudioFocus(null, AudioManager.STREAM_VOICE_CALL, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
                 if (rc == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) legacyCommFocusHeld = true
