@@ -1,0 +1,31 @@
+{
+  "storeTitle": "스마트 매장 메뉴판",
+  "delayNoticeMin": 20,
+  "categories": [
+    {
+      "id": "main",
+      "name": "식사 메뉴",
+      "items": [
+        { "id": "m1", "name": "대표 정식", "posName": "대표 정식", "price": 12000, "desc": "매장 대표 식사 메뉴", "extra": false, "low": false, "batch": true, "aliases": ["정식", "대표"] },
+        { "id": "m2", "name": "특선 찌개", "posName": "특선 찌개", "price": 11000, "desc": "따뜻한 1인 찌개 반상", "extra": false, "low": false, "batch": true, "aliases": ["찌개"] },
+        { "id": "m3", "name": "불고기 덮밥", "posName": "불고기 덮밥", "price": 11000, "desc": "남녀노소 인기 덮밥", "extra": false, "low": false, "batch": false, "aliases": ["불고기", "덮밥"] },
+        { "id": "m4", "name": "돈까스", "posName": "돈까스", "price": 12000, "desc": "바삭한 수제 돈까스", "extra": false, "low": false, "batch": false, "aliases": ["돈까스", "돈가스"] }
+      ]
+    },
+    {
+      "id": "side",
+      "name": "사이드 · 추가",
+      "items": [
+        { "id": "s1", "name": "공기밥", "posName": "공기밥", "price": 1000, "desc": "갓 지은 공기밥", "extra": true, "low": true, "batch": false, "aliases": ["밥", "공기"] },
+        { "id": "s2", "name": "계란말이", "posName": "계란말이", "price": 7000, "desc": "부드러운 계란말이", "extra": false, "low": false, "batch": false, "aliases": ["계란"] },
+        { "id": "s3", "name": "음료수", "posName": "음료수", "price": 2000, "desc": "콜라 / 사이다", "extra": true, "low": false, "batch": false, "aliases": ["음료", "콜라", "사이다"] }
+      ]
+    }
+  ],
+  "quickRequests": [
+    "물 더 주세요",
+    "앞접시 주세요",
+    "수저·젓가락 주세요",
+    "물티슈 주세요"
+  ]
+}

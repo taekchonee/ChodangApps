@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>기기 역할 및 매장 연결</title>
+<style>
+  :root{--bg:#f8fafc;--card:#fff;--ink:#0f172a;--muted:#64748b;--line:#e2e8f0;--brand:#0f766e;--accent:#2563eb;}
+  *{box-sizing:border-box;font-family:-apple-system,BlinkMacSystemFont,"Malgun Gothic",sans-serif;}
+  body{margin:0;background:var(--bg);color:var(--ink);padding:16px;max-width:560px;margin:auto;}
+  h1{font-size:20px;margin:4px 0 4px;}
+  .sub{font-size:13px;color:var(--muted);margin-bottom:14px;}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px;}
+  .role-btn{width:100%;text-align:left;background:#fff;border:1.5px solid var(--line);border-radius:12px;padding:12px 14px;margin-bottom:8px;cursor:pointer;display:flex;justify-content:space-between;align-items:center;}
+  .role-btn.active{border-color:var(--brand);background:#f0fdfa;}
+  .role-title{font-size:15px;font-weight:700;}
+  .role-desc{font-size:12px;color:var(--muted);margin-top:3px;}
+  .badge{font-size:11px;background:#e2e8f0;padding:3px 8px;border-radius:99px;font-weight:600;}
+  .role-btn.active .badge{background:var(--brand);color:#fff;}
+  .row{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;}
+  input,select{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:10px;font-size:14px;margin-top:6px;}
+  .btn{padding:11px 14px;border:none;border-radius:10px;font-size:14px;font-weight:700;cursor:pointer;}
+  .btn-primary{background:var(--brand);color:#fff;width:100%;margin-top:10px;}
+  .btn-outline{background:#fff;border:1px solid var(--line);color:var(--ink);flex:1;}
+  .pos-item{display:flex;justify-content:space-between;align-items:center;padding:9px 10px;border:1px solid var(--line);border-radius:10px;margin-top:6px;background:#f8fafc;}
+  .pill{display:inline-block;font-size:11px;padding:2px 8px;border-radius:99px;background:#dbeafe;color:#1e40af;margin-left:6px;}
+  .hidden{display:none;}
+</style>
+</head>
+<body>
+  <h1>매장 스마트 허브 초기 설정</h1>
+  <div class="sub">이 기기가 매장에서 어떤 역할을 맡을지 선택하세요. (언제든 바꿀 수 있습니다)</div>
+
+  <div class="card">
+    <div style="font-weight:700;font-size:14px;margin-bottom:8px;">1. 기기 이름 설정</div>
+    <input id="deviceName" placeholder="예: 홀 1번폰, 주방 태블릿, 카운터 포스">
+  </div>
+
+  <div class="card">
+    <div style="font-weight:700;font-size:14px;margin-bottom:8px;">2. 기기 역할 선택</div>
+    <button class="role-btn" data-role="pos" onclick="pickRole('pos')">
+      <div>
+        <div class="role-title">🖥️ 포스 (메인 허브)</div>
+        <div class="role-desc">포스기에 설치 · 서빙 오버레이 · 주문 허브 · 와이파이 자동 광고</div>
+      </div>
+      <span class="badge">메인</span>
+    </button>
+    <button class="role-btn" data-role="kds" onclick="pickRole('kds')">
+      <div>
+        <div class="role-title">🍳 주방 (KDS 모니터)</div>
+        <div class="role-desc">주방 태블릿 · 실시간 주문서 · 블루투스 스피커 감시</div>
+      </div>
+      <span class="badge">주방</span>
+    </button>
+    <button class="role-btn" data-role="staff" onclick="pickRole('staff')">
+      <div>
+        <div class="role-title">🎧 홀 / 직원 (서빙·이어폰·무전)</div>
+        <div class="role-desc">직원·사장님 폰 · 음성주문 · 실시간 무전 · 할 일/공지</div>
+      </div>
+      <span class="badge">직원</span>
+    </button>
+    <div id="subRoleWrap" class="hidden" style="margin:6px 0 10px 4px;">
+      <label style="font-size:12px;color:var(--muted);">직원 세부 역할</label>
+      <select id="subRole">
+        <option value="hall">홀 서빙 (서빙·음성주문·요청 알림)</option>
+        <option value="kitchen">주방 직원 (조리 알림·무전)</option>
+        <option value="owner">사장님(관리자) (전체 권한)</option>
+      </select>
+    </div>
+    <button class="role-btn" data-role="tablet" onclick="pickRole('tablet')">
+      <div>
+        <div class="role-title">📱 테이블 (손님 셀프 주문)</div>
+        <div class="role-desc">테이블 거치용 · 메뉴판 주문 · 화면 고정(키오스크)</div>
+      </div>
+      <span class="badge">손님</span>
+    </button>
+  </div>
+
+  <div id="pairCard" class="card">
+    <div style="font-weight:700;font-size:14px;">3. 매장 포스기 연결 (와이파이 자동 탐색)</div>
+    <div class="sub" style="margin:4px 0 8px;">같은 와이파이에 있는 포스기를 자동으로 찾습니다.</div>
+    <div id="mdnsList"><div class="role-desc">자동 탐색 중...</div></div>
+    <div class="row">
+      <button class="btn btn-outline" onclick="refreshScan()">🔄 다시 찾기</button>
+      <button class="btn btn-outline" onclick="fallbackScan()">📡 전체 대역 스캔</button>
+    </div>
+    <div style="margin-top:10px;border-top:1px solid var(--line);padding-top:10px;">
+      <div style="font-size:12px;color:var(--muted);">페어링 코드(QR 내용) 또는 직접 입력</div>
+      <input id="pairUri" placeholder="storepos://pair?host=192.168... (비워 두면 위 목록에서 선택)">
+      <div class="row">
+        <input id="manualHost" placeholder="포스 IP (예: 192.168.0.39)" style="flex:2;">
+        <input id="manualPort" placeholder="포트" value="8080" style="flex:1;">
+      </div>
+    </div>
+  </div>
+
+  <button class="btn btn-primary" onclick="applyAndStart()">이 역할로 시작하기</button>
+
+<script>
+const B = window.UnifiedBridge;
+let selectedRole = 'staff';
+
+function init() {
+  if (!B) return;
+  try {
+    const st = JSON.parse(B.getStateJson());
+    document.getElementById('deviceName').value = st.deviceName || '';
+    document.getElementById('manualHost').value = st.posHost || '';
+    document.getElementById('manualPort').value = st.posPort || 8080;
+    document.getElementById('subRole').value = st.subRole || 'hall';
+    pickRole(st.role && st.role !== 'unset' ? st.role : 'staff');
+    B.startMdnsScan();
+    renderMdns(JSON.parse(B.getMdnsResultsJson() || '[]'));
+  } catch (e) {}
+}
+
+function pickRole(role) {
+  selectedRole = role;
+  document.querySelectorAll('.role-btn').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.role === role);
+  });
+  document.getElementById('subRoleWrap').classList.toggle('hidden', role !== 'staff');
+  document.getElementById('pairCard').classList.toggle('hidden', role === 'pos');
+}
+
+window.__onMdnsUpdate = function(list) {
+  renderMdns(list || []);
+};
+
+function renderMdns(list) {
+  const el = document.getElementById('mdnsList');
+  if (!list || !list.length) {
+    el.innerHTML = '<div class="role-desc">아직 발견된 포스기가 없습니다. 포스기에서 먼저 [포스(메인 허브)] 역할을 시작하세요.</div>';
+    return;
+  }
+  el.innerHTML = list.map(p => `
+    <div class="pos-item">
+      <div>
+        <b>${esc(p.storeName || '매장 포스')}</b> <span class="pill">mDNS 자동</span>
+        <div class="role-desc">${esc(p.host)}:${p.port}</div>
+      </div>
+      <button class="btn btn-outline" style="flex:0;padding:6px 12px;" onclick="usePos('${esc(p.host)}',${p.port},'${esc(p.storeName || '')}')">선택</button>
+    </div>
+  `).join('');
+}
+
+function usePos(host, port, storeName) {
+  document.getElementById('manualHost').value = host;
+  document.getElementById('manualPort').value = port;
+  if (B) {
+    B.setStoreAndDevice(storeName, document.getElementById('deviceName').value);
+    B.toast(host + ' 선택됨');
+  }
+}
+
+function refreshScan() {
+  if (!B) return;
+  B.startMdnsScan();
+  setTimeout(() => renderMdns(JSON.parse(B.getMdnsResultsJson() || '[]')), 800);
+}
+
+function fallbackScan() {
+  if (!B) return;
+  document.getElementById('mdnsList').innerHTML = '<div class="role-desc">전체 IP 대역 스캔 중 (약 3~4초)...</div>';
+  setTimeout(() => {
+    const res = JSON.parse(B.scanLanFallback() || '[]');
+    renderMdns(res);
+  }, 50);
+}
+
+function applyAndStart() {
+  if (!B) return;
+  const devName = document.getElementById('deviceName').value.trim();
+  if (devName) B.setStoreAndDevice('', devName);
+  const sub = document.getElementById('subRole').value || 'hall';
+
+  if (selectedRole !== 'pos') {
+    const uri = document.getElementById('pairUri').value.trim();
+    if (uri) {
+      const r = JSON.parse(B.pairByUri(uri));
+      if (!r.ok) { B.toast(r.error || '페어링 코드 오류'); return; }
+    } else {
+      const host = document.getElementById('manualHost').value.trim();
+      const port = parseInt(document.getElementById('manualPort').value, 10) || 8080;
+      if (host) B.connectToPos(host, port, '', '');
+    }
+  }
+  B.selectRole(selectedRole, sub);
+}
+
+function esc(s) { return String(s || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+init();
+</script>
+</body>
+</html>

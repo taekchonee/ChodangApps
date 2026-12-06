@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>직원용 매장 도우미</title>
+<style>
+  :root{--bg:#f8fafc;--card:#fff;--ink:#0f172a;--muted:#64748b;--line:#e2e8f0;--brand:#0f766e;--accent:#2563eb;}
+  *{box-sizing:border-box;font-family:-apple-system,BlinkMacSystemFont,"Malgun Gothic",sans-serif;}
+  body{margin:0;background:var(--bg);color:var(--ink);padding:14px;max-width:600px;margin:auto;padding-bottom:76px;}
+  header{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:10px;}
+  .btn{padding:10px 14px;border:1px solid var(--line);border-radius:10px;background:#fff;font-weight:700;font-size:14px;cursor:pointer;}
+  .btn-primary{background:var(--brand);color:#fff;border-color:var(--brand);}
+  .btn-walkie{background:var(--accent);color:#fff;border-color:var(--accent);width:100%;padding:16px;font-size:16px;}
+  .nav{position:fixed;bottom:0;left:0;right:0;background:#fff;border-top:1px solid var(--line);display:flex;justify-content:space-around;padding:8px 0;}
+  .nav button{border:none;background:none;font-weight:700;font-size:13px;color:var(--muted);padding:6px 12px;cursor:pointer;}
+  .nav button.active{color:var(--brand);}
+  input{width:100%;padding:10px;border:1px solid var(--line);border-radius:10px;font-size:14px;margin-top:6px;}
+  .hidden{display:none;}
+</style>
+</head>
+<body>
+  <header>
+    <div>
+      <div style="font-size:18px;font-weight:800;">🎧 매장 직원 도우미</div>
+      <div id="connLine" style="font-size:12px;color:var(--muted);">연결 확인 중...</div>
+    </div>
+    <button class="btn" onclick="openSetup()">역할·설정</button>
+  </header>
+
+  <section id="tab-home">
+    <div class="card">
+      <div style="font-weight:700;margin-bottom:8px;">🎙️ 무전 · 음성 주문</div>
+      <div id="voiceState" style="font-size:12px;color:var(--muted);margin-bottom:8px;">대기 중</div>
+      <div style="display:flex;gap:8px;">
+        <button class="btn btn-primary" style="flex:1;" onclick="startVoice()">🗣️ 음성 주문/결제</button>
+        <button class="btn" style="flex:1;" onpointerdown="startPtt()" onpointerup="stopPtt()" onpointercancel="stopPtt()">📻 누르고 무전</button>
+      </div>
+      <div style="display:flex;gap:8px;margin-top:10px;">
+        <input id="ttsMsg" placeholder="주방·홀에 보낼 음성 메시지">
+        <button class="btn" onclick="sendSay()">방송</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div style="font-weight:700;margin-bottom:6px;">📢 매장 공지</div>
+      <div id="noticeBox" style="font-size:14px;color:var(--ink);">공지 없음</div>
+      <div style="display:flex;gap:8px;margin-top:8px;">
+        <input id="noticeInput" placeholder="공지 문구 입력">
+        <button class="btn" onclick="saveNotice()">등록</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div style="font-weight:700;margin-bottom:6px;">🍳 현재 주방 대기 (<span id="waitCnt">0</span>건)</div>
+      <div id="kitchenPreview" style="font-size:13px;color:var(--muted);">대기 없음</div>
+    </div>
+  </section>
+
+  <section id="tab-todos" class="hidden">
+    <div class="card">
+      <div style="font-weight:700;margin-bottom:6px;">✅ 할 일 목록</div>
+      <div style="display:flex;gap:8px;">
+        <input id="todoInput" placeholder="할 일 추가 (예: 냅킨 보충)">
+        <button class="btn btn-primary" onclick="addTodo()">추가</button>
+      </div>
+      <div id="todosList" style="margin-top:10px;"></div>
+    </div>
+  </section>
+
+  <section id="tab-soldout" class="hidden">
+    <div class="card">
+      <div style="font-weight:700;margin-bottom:6px;">🚫 태블릿 메뉴 품절 관리</div>
+      <div id="soldoutList" style="font-size:14px;">메뉴 불러오는 중...</div>
+    </div>
+  </section>
+
+  <nav class="nav">
+    <button class="active" onclick="showTab('home',this)">홈 · 무전</button>
+    <button onclick="showTab('todos',this)">할 일</button>
+    <button onclick="showTab('soldout',this)">품절 관리</button>
+  </nav>
+
+<script>
+const U = window.UnifiedBridge;
+const SB = window.StaffBridge;
+const API = new URLSearchParams(location.search).get('api') || (SB ? SB.getActiveBase() : '') || '';
+
+window.__onNativeState = function(st) {
+  document.getElementById('connLine').textContent = `${st.storeName || '매장'} · ${st.subRoleLabel || ''} · ${st.alertStatus || ''}`;
+};
+window.__onVoiceState = function(txt) {
+  document.getElementById('voiceState').textContent = txt;
+};
+
+function openSetup() { if (U) U.openSetup(); else if (SB) SB.openSettings(); }
+function startVoice() { if (U) U.startVoiceOrder(); }
+function startPtt() { if (U) U.startWalkie('all'); }
+function stopPtt() { if (U) U.stopWalkie(); }
+
+function showTab(name, btn) {
+  ['home','todos','soldout'].forEach(t => document.getElementById('tab-'+t).classList.toggle('hidden', t !== name));
+  document.querySelectorAll('.nav button').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  if (name === 'soldout') loadSoldOut();
+}
+
+async function sendSay() {
+  const el = document.getElementById('ttsMsg');
+  const txt = el.value.trim();
+  if (!txt) return;
+  await fetch(API + '/api/say?text=' + encodeURIComponent(txt) + '&to=all', { method: 'POST' });
+  el.value = '';
+}
+
+async function saveNotice() {
+  const el = document.getElementById('noticeInput');
+  const txt = el.value.trim();
+  await fetch(API + '/api/notice', { method: 'POST', body: JSON.stringify({ text: txt }) });
+  el.value = '';
+}
+
+async function addTodo() {
+  const el = document.getElementById('todoInput');
+  const txt = el.value.trim();
+  if (!txt) return;
+  await fetch(API + '/api/todos', { method: 'POST', body: JSON.stringify({ action: 'add', text: txt }) });
+  el.value = '';
+}
+
+async function toggleTodo(id, done) {
+  await fetch(API + '/api/todos', { method: 'POST', body: JSON.stringify({ action: 'toggle', id, done }) });
+}
+
+async function loadSoldOut() {
+  try {
+    const d = await (await fetch(API + '/api/tablet/menu')).json();
+    const outSet = new Set(d.soldOut || []);
+    const cats = (d.menu && d.menu.categories) || [];
+    const items = cats.flatMap(c => c.items || []);
+    document.getElementById('soldoutList').innerHTML = items.map(it => {
+      const isOut = outSet.has(it.name);
+      return `<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid var(--line);">
+        <span>${esc(it.name)}</span>
+        <button class="btn" style="${isOut ? 'background:#fee2e2;color:#991b1b;' : ''}" onclick="setSoldOut('${esc(it.name)}',${!isOut})">${isOut ? '품절됨 (풀기)' : '판매 중'}</button>
+      </div>`;
+    }).join('');
+  } catch (e) {}
+}
+
+async function setSoldOut(name, out) {
+  await fetch(API + '/api/tablet/soldout', { method: 'POST', body: JSON.stringify({ name, out }) });
+  loadSoldOut();
+}
+
+function renderState(st) {
+  const active = (st.tickets || []).filter(t => !t.cooked && !t.voided);
+  document.getElementById('waitCnt').textContent = active.length;
+  document.getElementById('kitchenPreview').innerHTML = active.length
+    ? active.map(t => `<div>• <b>${esc(t.table)}번</b>: ${Object.entries(t.items||{}).map(([k,v])=>`${esc(k)} ${v}`).join(', ')}</div>`).join('')
+    : '조리 대기 없음';
+  document.getElementById('noticeBox').textContent = (st.notice && st.notice.text) ? st.notice.text : '등록된 공지 없음';
+  const todos = st.todos || [];
+  document.getElementById('todosList').innerHTML = todos.map(td => `
+    <div style="display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid var(--line);">
+      <input type="checkbox" style="width:auto;margin:0;" ${td.done ? 'checked' : ''} onchange="toggleTodo('${td.id}', this.checked)">
+      <span style="${td.done ? 'text-decoration:line-through;color:var(--muted);' : ''}">${esc(td.text)}</span>
+    </div>
+  `).join('') || '<div style="color:var(--muted);font-size:13px;">등록된 할 일이 없습니다.</div>';
+}
+
+function connectSse() {
+  if (!API) return;
+  const es = new EventSource(API + '/api/events');
+  es.addEventListener('state', ev => renderState(JSON.parse(ev.data)));
+}
+
+async function boot() {
+  if (U) window.__onNativeState(JSON.parse(U.getStateJson()));
+  if (API) {
+    try { renderState(await (await fetch(API + '/api/state')).json()); } catch (e) {}
+    connectSse();
+  }
+}
+function esc(s) { return String(s || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+boot();
+</script>
+</body>
+</html>

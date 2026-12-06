@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>포스 메인 허브 관리</title>
+<style>
+  :root{--bg:#f1f5f9;--card:#fff;--ink:#0f172a;--muted:#64748b;--line:#e2e8f0;--brand:#0f766e;--warn:#d97706;--err:#dc2626;}
+  *{box-sizing:border-box;font-family:-apple-system,BlinkMacSystemFont,"Malgun Gothic",sans-serif;}
+  body{margin:0;background:var(--bg);color:var(--ink);padding:14px;max-width:920px;margin:auto;}
+  header{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px;}
+  .tabs{display:flex;gap:6px;overflow-x:auto;padding-bottom:6px;margin-bottom:10px;}
+  .tab{padding:8px 14px;border-radius:99px;border:1px solid var(--line);background:#fff;font-size:13px;font-weight:700;cursor:pointer;white-space:nowrap;}
+  .tab.active{background:var(--brand);color:#fff;border-color:var(--brand);}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px;}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;}
+  .btn{padding:9px 14px;border-radius:9px;border:1px solid var(--line);background:#fff;font-weight:700;font-size:13px;cursor:pointer;}
+  .btn-primary{background:var(--brand);color:#fff;border-color:var(--brand);}
+  .btn-warn{background:var(--warn);color:#fff;border-color:var(--warn);}
+  .pill{padding:3px 9px;border-radius:99px;font-size:11px;font-weight:700;}
+  .ok{background:#dcfce7;color:#166534;}
+  .bad{background:#fee2e2;color:#991b1b;}
+  textarea{width:100%;min-height:220px;font-family:monospace;font-size:12px;padding:10px;border:1px solid var(--line);border-radius:10px;}
+  input{padding:8px 10px;border:1px solid var(--line);border-radius:8px;font-size:13px;}
+  .hidden{display:none;}
+  .switch{display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid var(--line);}
+</style>
+</head>
+<body>
+  <header>
+    <div>
+      <div style="font-size:18px;font-weight:800;">🖥️ 포스(메인 허브) 관리</div>
+      <div id="statusLine" style="font-size:12px;color:var(--muted);">로딩 중...</div>
+    </div>
+    <div style="display:flex;gap:6px;">
+      <button class="btn" onclick="openSetup()">역할 변경</button>
+      <button class="btn btn-primary" onclick="openAcc()">접근성 설정</button>
+    </div>
+  </header>
+
+  <div class="tabs">
+    <button class="tab active" onclick="showTab('home',this)">실시간 현황·QR</button>
+    <button class="tab" onclick="showTab('poscfg',this)">포스 스캔·규칙</button>
+    <button class="tab" onclick="showTab('modules',this)">모듈·메뉴·백업</button>
+    <button class="tab" onclick="showTab('diag',this)">진단 로그</button>
+  </div>
+
+  <section id="tab-home">
+    <div class="grid">
+      <div class="card">
+        <div style="font-weight:700;margin-bottom:6px;">접근성 및 허브 상태</div>
+        <div style="margin:6px 0;">접근성 서비스: <span id="accBadge" class="pill bad">꺼짐</span></div>
+        <div style="margin:6px 0;">실시간 SSE 연결: <span id="sseBadge" class="pill bad">대기</span></div>
+        <div style="margin:6px 0;">대기 중인 주방 티켓: <b id="ticketCount">0</b>건</div>
+        <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;">
+          <button class="btn btn-primary" onclick="openAcc()">접근성 켜기</button>
+          <button class="btn" onclick="toggleDiag()">진단 오버레이 전환</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div style="font-weight:700;margin-bottom:6px;">기기 연결 페어링 정보 (QR/코드)</div>
+        <div style="font-size:12px;color:var(--muted);margin-bottom:6px;">다른 폰·태블릿에서 mDNS가 안 보이면 아래 코드를 복사해 붙여 넣으세요.</div>
+        <div id="pairBox" style="font-family:monospace;font-size:11px;background:#f8fafc;padding:8px;border-radius:8px;word-break:break-all;">불러오는 중...</div>
+        <div style="margin-top:8px;display:flex;gap:6px;">
+          <button class="btn" onclick="copyPair()">페어링 코드 복사</button>
+          <button class="btn" onclick="loadPair()">새로고침</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div style="font-weight:700;margin-bottom:6px;">연결된 매장 기기</div>
+      <div id="phonesList" style="font-size:13px;color:var(--muted);">조회 중...</div>
+    </div>
+  </section>
+
+  <section id="tab-poscfg" class="hidden">
+    <div class="card">
+      <div style="font-weight:700;margin-bottom:6px;">🔍 [내 포스 화면 스캔] (AI 자가 수리용)</div>
+      <div style="font-size:12px;color:var(--muted);margin-bottom:8px;">
+        포스 앱 화면을 띄운 상태에서 아래 버튼을 누르면, 개인정보·금액을 가린 UI 뼈대(JSON)를 캡처합니다.
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+        <button class="btn btn-primary" onclick="scanPosUi()">내 포스 화면 스캔 실행</button>
+        <button class="btn" onclick="loadPosConfig()">현재 규칙 불러오기</button>
+        <button class="btn btn-warn" onclick="resetPreset()">이지포스 프리셋 복원</button>
+      </div>
+      <textarea id="scanPreview" placeholder="스캔된 UI 트리 JSON이 여기에 표시됩니다."></textarea>
+    </div>
+
+    <div class="card">
+      <div style="font-weight:700;margin-bottom:6px;">⚙️ pos_config.json 규칙 (재빌드 없이 즉시 반영)</div>
+      <textarea id="posCfgEditor"></textarea>
+      <button class="btn btn-primary" style="margin-top:8px;" onclick="savePosConfig()">규칙 저장 및 즉시 적용 (Hot Reload)</button>
+    </div>
+  </section>
+
+  <section id="tab-modules" class="hidden">
+    <div class="card">
+      <div style="font-weight:700;margin-bottom:6px;">활성 공용 모듈 & 옵션 스위치</div>
+      <div class="switch"><span>모듈 1 · 서빙 매니저 (포스 오버레이)</span><input type="checkbox" id="mServing"></div>
+      <div class="switch"><span>모듈 2 · 주방 KDS (주문서·스피커)</span><input type="checkbox" id="mKds"></div>
+      <div class="switch"><span>모듈 3 · 홀↔주방 음성·무전</span><input type="checkbox" id="mVoice"></div>
+      <div class="switch"><span>모듈 4 · 손님 태블릿 셀프 주문</span><input type="checkbox" id="mTablet"></div>
+      <div class="switch"><span>유료 옵션 · 외부 LTE 클라우드 중계</span><input type="checkbox" id="mLte"></div>
+      <button class="btn btn-primary" style="margin-top:10px;" onclick="saveModules()">모듈 설정 저장</button>
+    </div>
+
+    <div class="card">
+      <div style="font-weight:700;margin-bottom:6px;">📋 메뉴 카탈로그 JSON (음성·주방·태블릿 공용)</div>
+      <textarea id="menuEditor"></textarea>
+      <div style="display:flex;gap:8px;margin-top:8px;">
+        <button class="btn btn-primary" onclick="saveMenu()">메뉴 저장</button>
+        <button class="btn" onclick="exportBackup()">전체 데이터 백업 JSON</button>
+      </div>
+    </div>
+  </section>
+
+  <section id="tab-diag" class="hidden">
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+        <b>진단 로그</b>
+        <button class="btn" onclick="loadDiag()">새로고침</button>
+      </div>
+      <pre id="diagBox" style="font-size:12px;background:#0f172a;color:#e2e8f0;padding:10px;border-radius:10px;overflow:auto;max-height:360px;"></pre>
+    </div>
+  </section>
+
+<script>
+const B = window.UnifiedBridge;
+const API = new URLSearchParams(location.search).get('api') || '';
+let lastPairUri = '';
+let diagOn = false;
+
+function showTab(name, btn) {
+  ['home','poscfg','modules','diag'].forEach(t => document.getElementById('tab-'+t).classList.toggle('hidden', t !== name));
+  document.querySelectorAll('.tab').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  if (name === 'poscfg') loadPosConfig();
+  if (name === 'modules') loadMenu();
+  if (name === 'diag') loadDiag();
+}
+
+function openSetup() { if (B) B.openSetup(); }
+function openAcc() { if (B) B.openAccessibilitySettings(); }
+function toggleDiag() { diagOn = !diagOn; if (B) { B.setDiagOverlay(diagOn); B.toast('진단 오버레이 ' + (diagOn ? '켜짐' : '꺼짐')); } }
+
+async function loadPair() {
+  try {
+    const r = await (await fetch(API + '/api/pair/info')).json();
+    lastPairUri = r.pairUri || '';
+    document.getElementById('pairBox').textContent = lastPairUri || '와이파이 IP를 확인 중입니다.';
+  } catch (e) {}
+}
+function copyPair() {
+  if (!lastPairUri) return;
+  navigator.clipboard?.writeText(lastPairUri);
+  if (B) B.toast('페어링 코드 복사됨');
+}
+
+async function refreshHome() {
+  try {
+    const h = await (await fetch(API + '/api/health')).json();
+    const acc = !!h.accessibilityConnected;
+    const ab = document.getElementById('accBadge');
+    ab.textContent = acc ? '연결됨' : '꺼짐 (켜기 필요)';
+    ab.className = 'pill ' + (acc ? 'ok' : 'bad');
+    document.getElementById('statusLine').textContent = `${h.storeName} · IP ${(h.ips||[]).join(', ')}:${h.port}`;
+    if (h.modules) {
+      document.getElementById('mServing').checked = !!h.modules.serving;
+      document.getElementById('mKds').checked = !!h.modules.kds;
+      document.getElementById('mVoice').checked = !!h.modules.voice;
+      document.getElementById('mTablet').checked = !!h.modules.tablet;
+      document.getElementById('mLte').checked = !!h.modules.addonLte;
+    }
+    const ph = await (await fetch(API + '/api/phones')).json();
+    const list = ph.phones || [];
+    document.getElementById('phonesList').innerHTML = list.length
+      ? list.map(p => `<div style="padding:6px 0;border-bottom:1px solid var(--line);"><b>${p.name}</b> (${p.role}) · ${p.ip} · ${p.online ? '<span style="color:#0f766e">온라인</span>' : '오프라인'}</div>`).join('')
+      : '아직 연결된 기기가 없습니다.';
+  } catch (e) {}
+}
+
+function connectSse() {
+  try {
+    const es = new EventSource(API + '/api/events');
+    es.onopen = () => {
+      const b = document.getElementById('sseBadge');
+      b.textContent = '실시간 푸시 연결됨';
+      b.className = 'pill ok';
+    };
+    es.addEventListener('state', ev => {
+      const st = JSON.parse(ev.data);
+      const active = (st.tickets || []).filter(t => !t.cooked && !t.voided).length;
+      document.getElementById('ticketCount').textContent = active;
+    });
+    es.onerror = () => {
+      const b = document.getElementById('sseBadge');
+      b.textContent = '재연결 중';
+      b.className = 'pill bad';
+    };
+  } catch (e) {}
+}
+
+async function scanPosUi() {
+  if (B) {
+    const json = B.triggerPosUiScan();
+    document.getElementById('scanPreview').value = json;
+    return;
+  }
+  const res = await fetch(API + '/api/pos/scan', { method: 'POST' });
+  document.getElementById('scanPreview').value = await res.text();
+}
+
+async function loadPosConfig() {
+  if (B) {
+    document.getElementById('posCfgEditor').value = B.getPosConfigJson();
+    return;
+  }
+  document.getElementById('posCfgEditor').value = await (await fetch(API + '/api/pos/config')).text();
+}
+
+async function savePosConfig() {
+  const txt = document.getElementById('posCfgEditor').value;
+  if (B) {
+    const r = JSON.parse(B.savePosConfigJson(txt));
+    B.toast(r.ok ? 'pos_config 적용됨' : ('오류: ' + r.error));
+    return;
+  }
+  const r = await (await fetch(API + '/api/pos/config', { method: 'POST', body: txt })).json();
+  alert(r.ok ? '적용됨' : r.error);
+}
+
+async function resetPreset() {
+  if (B) {
+    B.resetPosConfigPreset();
+    loadPosConfig();
+    B.toast('이지포스 기본 프리셋으로 복원됨');
+  } else {
+    await fetch(API + '/api/pos/config/reset', { method: 'POST' });
+    loadPosConfig();
+  }
+}
+
+async function saveModules() {
+  const body = {
+    serving: document.getElementById('mServing').checked,
+    kds: document.getElementById('mKds').checked,
+    voice: document.getElementById('mVoice').checked,
+    tablet: document.getElementById('mTablet').checked,
+    addonLte: document.getElementById('mLte').checked
+  };
+  await fetch(API + '/api/modules', { method: 'POST', body: JSON.stringify(body) });
+  if (B) B.toast('모듈 설정 저장됨');
+}
+
+async function loadMenu() {
+  document.getElementById('menuEditor').value = await (await fetch(API + '/api/menu')).text();
+}
+
+async function saveMenu() {
+  const r = await (await fetch(API + '/api/menu', { method: 'POST', body: document.getElementById('menuEditor').value })).json();
+  if (B) B.toast(r.ok ? '메뉴 저장됨' : ('오류: ' + r.error));
+}
+
+async function exportBackup() {
+  const txt = await (await fetch(API + '/api/backup/export')).text();
+  navigator.clipboard?.writeText(txt);
+  if (B) B.toast('백업 JSON이 클립보드에 복사되었습니다.');
+}
+
+async function loadDiag() {
+  const d = await (await fetch(API + '/api/pos/diag')).json();
+  document.getElementById('diagBox').textContent = (d.logs || []).join('\n') || '로그 없음';
+}
+
+loadPair();
+refreshHome();
+connectSse();
+setInterval(refreshHome, 8000);
+</script>
+</body>
+</html>

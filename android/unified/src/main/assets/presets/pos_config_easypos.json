@@ -1,0 +1,44 @@
+{
+  "id": "easypos-default",
+  "displayName": "이지포스 (KICC 기본 프리셋)",
+  "version": 1,
+  "explicitPackage": "",
+  "packagePatterns": ["easypos", "kicc", "easy_pos"],
+  "windows": {
+    "saleClassSuffix": "EasySale",
+    "dialogClassContains": "AlertDialog"
+  },
+  "regexRules": {
+    "tableLabel": "^(\\d{1,3}|포장\\s*\\d{0,3})$",
+    "amount": "[\\d,]{3,}\\s*원",
+    "itemQty": "^(.*\\D)\\s+(\\d{1,3})$",
+    "saleTableHeader": "(테이블|포장)\\s*/\\s*(\\d+)",
+    "priceSuffix": "\\s*-?[0-9][0-9,]*원$"
+  },
+  "selectors": {
+    "closeBtnIdSuffix": "btnClose",
+    "orderListIdSuffix": "lvEasyList",
+    "discountBtnText": "할인",
+    "serviceBtnText": "서비스"
+  },
+  "dialogRules": {
+    "cancelDialogKeyword": "취소",
+    "cancelRegex": "취소\\s*하시겠|취소\\s*되었|취소\\s*완료|주문을\\s*취소|전체\\s*취소\\s*하",
+    "payRegex": "결제(가)?\\s*완료|결제\\s*되었|승인\\s*완료|정상\\s*승인|거스름|받을\\s*금액|받은\\s*금액|영수증\\s*출력"
+  },
+  "orderFlow": {
+    "submitBtnText": "주문",
+    "cardBtnPrimary": "카드",
+    "cardBtnSecondary": "간편결제",
+    "optionPopupTitle": "옵션상품",
+    "cardPromptText": "카드를 읽",
+    "payBlockedText": "결제를 진행할 수 없",
+    "confirmBtnText": "확인"
+  },
+  "receiptSkip": {
+    "enabled": true,
+    "delaySec": 5,
+    "triggerTexts": ["영수증", "출력"],
+    "skipBtnText": "미출력"
+  }
+}
