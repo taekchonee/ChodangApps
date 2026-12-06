@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.PixelFormat
+import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
@@ -15,13 +16,13 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
-import android.widget.Toast
+import kotlin.math.abs
 
 /**
- * 백지 상태 포스 앱 자동 감지 · 단계별 말풍선 안내 + 자동 스캔 플로팅 바.
- * - WAIT_POS: 포스 앱이 열리면 자동으로 감지해 "먼저 테이블 배치부터 살펴볼게요" 안내 후 자동 스캔
- * - WAIT_ORDER: 테이블 확인 후 "빈 테이블을 눌러 메뉴 화면을 열어 주세요" 안내 → 창 전환 시 자동 스캔
- * - READY_REPORT: 진단 완료 안내 및 [결과 보기] 유도
+ * 완전 무인 원터치 포스 선발대 오버레이.
+ * 1) 포스 앱 감지 → 테이블 배치 자동 스캔
+ * 2) 빈 테이블 1곳 자동 선택 및 클릭 ("이제 빈 테이블을 눌러 메뉴 화면을 확인하겠습니다")
+ * 3) 메뉴·주문 화면 자동 스캔 → 창 닫기(원복) → 진단 결과 화면 자동 이동
  */
 class ScoutOverlay(
     private val service: AccessibilityService,
@@ -32,6 +33,7 @@ class ScoutOverlay(
     private enum class Phase {
         WAIT_POS,
         SCANNING_TABLES,
+        CLICKING_EMPTY_TABLE,
         WAIT_ORDER,
         SCANNING_ORDER,
         READY_REPORT
@@ -46,14 +48,13 @@ class ScoutOverlay(
     private var phase: Phase = Phase.WAIT_POS
     private var detectedPosPkg: String = ""
     private var tableWindowClass: String = ""
-    private var autoScanTask: Runnable? = null
+    private var autoTask: Runnable? = null
 
     fun show() {
         if (rootCard == null) {
             createOverlayView()
         }
         resetFlowState()
-        // 이미 뒤에 포스 앱이 열려 있으면 즉시 감지 시작
         val active = findTargetPosRoot()
         if (active != null) {
             onExternalWindowChanged(active.packageName?.toString().orEmpty(), lastWindowClassProvider())
@@ -61,7 +62,7 @@ class ScoutOverlay(
     }
 
     fun hide() {
-        cancelAutoScan()
+        cancelAutoTask()
         rootCard?.let { runCatching { wm.removeView(it) } }
         rootCard = null
         guideText = null
@@ -78,28 +79,25 @@ class ScoutOverlay(
                 tableWindowClass = windowClass
                 phase = Phase.SCANNING_TABLES
                 setGuide("🕵️ 포스 앱을 확인했어요!\n먼저 테이블 배치부터 자동으로 살펴볼게요...")
-                scheduleAutoScan(delayMs = 1500L) { performCapture("tables") }
+                scheduleAutoTask(1400L) { performCapture("tables") }
             }
-            Phase.WAIT_ORDER -> {
+            Phase.CLICKING_EMPTY_TABLE, Phase.WAIT_ORDER -> {
                 if (pkg == detectedPosPkg && windowClass.isNotBlank() && windowClass != tableWindowClass) {
                     phase = Phase.SCANNING_ORDER
-                    setGuide("🕵️ 메뉴·주문 화면이 열렸네요!\n메뉴와 버튼 위치를 자동으로 읽는 중...")
-                    scheduleAutoScan(delayMs = 1200L) { performCapture("order") }
+                    setGuide("🕵️ 메뉴·주문 화면이 열렸어요!\n메뉴와 버튼 위치를 자동으로 읽는 중...")
+                    scheduleAutoTask(1100L) { performCapture("order") }
                 }
             }
-            Phase.READY_REPORT -> {
-                // 사용자가 결제 화면까지 열어 보면 보조 스캔 가능 안내만 유지
-            }
-            Phase.SCANNING_TABLES, Phase.SCANNING_ORDER -> {}
+            else -> {}
         }
     }
 
     private fun resetFlowState() {
-        cancelAutoScan()
+        cancelAutoTask()
         phase = Phase.WAIT_POS
         detectedPosPkg = ""
         tableWindowClass = ""
-        setGuide("🕵️ 진단할 포스 앱을 열어 주세요.\n열리면 자동으로 살펴보기 시작합니다.")
+        setGuide("🕵️ 진단할 포스 앱을 열어 주세요.\n열리면 끝까지 자동으로 진행합니다.")
         refreshButtons()
     }
 
@@ -178,10 +176,10 @@ class ScoutOverlay(
         }
 
     private fun manualCaptureCurrentPhase() {
-        cancelAutoScan()
+        cancelAutoTask()
         when (phase) {
             Phase.WAIT_POS, Phase.SCANNING_TABLES -> performCapture("tables")
-            Phase.WAIT_ORDER, Phase.SCANNING_ORDER -> performCapture("order")
+            Phase.CLICKING_EMPTY_TABLE, Phase.WAIT_ORDER, Phase.SCANNING_ORDER -> performCapture("order")
             Phase.READY_REPORT -> performCapture("payment")
         }
     }
@@ -213,18 +211,34 @@ class ScoutOverlay(
 
         when (stage) {
             "tables" -> {
-                phase = Phase.WAIT_ORDER
-                setGuide(
-                    "✅ 테이블 ${report.tableCount}곳 확인 완료!\n" +
-                        "이제 빈 테이블 아무거나 1곳을 눌러 메뉴 화면을 열어 주세요."
-                )
+                val emptyTable = report.tableHitboxes.firstOrNull {
+                    it.detail.isBlank() && (it.clickable || it.longClickable)
+                }
+                if (emptyTable != null) {
+                    phase = Phase.CLICKING_EMPTY_TABLE
+                    setGuide(
+                        "✅ 테이블 ${report.tableCount}곳 확인!\n" +
+                            "이제 빈 테이블(${emptyTable.label})을 눌러 메뉴 화면을 확인하겠습니다..."
+                    )
+                    refreshButtons()
+                    scheduleAutoTask(1000L) { clickEmptyTableAndProceed(emptyTable) }
+                } else {
+                    phase = Phase.WAIT_ORDER
+                    setGuide(
+                        "✅ 테이블 ${report.tableCount}곳 확인 완료!\n" +
+                            "빈 테이블 1곳을 직접 눌러 메뉴 화면을 열어 주세요."
+                    )
+                    refreshButtons()
+                }
             }
             "order" -> {
                 phase = Phase.READY_REPORT
                 setGuide(
                     "🎉 메뉴 ${report.menuCount}개 · 기능버튼 ${report.actionButtons.size}개 확인 완료!\n" +
-                        "아래 [📊 결과 보기]를 누르면 진단 리포트가 뜹니다. (결제창 촬영도 가능)"
+                        "잠시 뒤 포스 창을 닫고 진단 결과를 보여 드릴게요..."
                 )
+                refreshButtons()
+                scheduleAutoTask(1000L) { closePosOrderWindowAndShowResult() }
             }
             else -> {
                 phase = Phase.READY_REPORT
@@ -232,16 +246,116 @@ class ScoutOverlay(
                     "✅ 결제 화면까지 확인 완료! (결제 버튼 ${report.paymentButtons.size}개)\n" +
                         "[📊 결과 보기]를 눌러 전체 결과를 확인하세요."
                 )
+                refreshButtons()
             }
         }
+    }
+
+    private fun clickEmptyTableAndProceed(target: HitboxItem) {
+        val root = findTargetPosRoot()
+        val clicked = if (root != null) {
+            val node = findClickableNodeNearHitbox(root, target)
+            node != null && performClick(node)
+        } else false
+
+        if (!clicked) {
+            phase = Phase.WAIT_ORDER
+            setGuide(
+                "👆 빈 테이블(${target.label})을 직접 눌러 메뉴 화면을 열어 주세요."
+            )
+            refreshButtons()
+            return
+        }
+
+        // 창 클래스가 안 바뀌는 단일창 포스 대비: 2.2초 후에도 WAIT_ORDER면 자동으로 order 스캔
+        phase = Phase.WAIT_ORDER
         refreshButtons()
+        scheduleAutoTask(2200L) {
+            if (phase == Phase.WAIT_ORDER) {
+                phase = Phase.SCANNING_ORDER
+                setGuide("🕵️ 메뉴 화면을 읽는 중...")
+                performCapture("order")
+            }
+        }
+    }
+
+    private fun closePosOrderWindowAndShowResult() {
+        val root = findTargetPosRoot()
+        var closed = false
+        if (root != null) {
+            val closeNode = findGenericCloseButton(root)
+            if (closeNode != null) {
+                closed = performClick(closeNode)
+            }
+        }
+        if (!closed) {
+            runCatching { service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK) }
+        }
+        scheduleAutoTask(700L) { openResult() }
+    }
+
+    private fun findClickableNodeNearHitbox(root: AccessibilityNodeInfo, target: HitboxItem): AccessibilityNodeInfo? {
+        val cx = (target.left + target.right) / 2
+        val cy = (target.top + target.bottom) / 2
+        var best: AccessibilityNodeInfo? = null
+        var bestDist = Int.MAX_VALUE
+
+        fun walk(n: AccessibilityNodeInfo) {
+            if (!n.isVisibleToUser) return
+            if (n.isClickable || n.parent?.isClickable == true) {
+                val r = Rect().also { n.getBoundsInScreen(it) }
+                if (r.contains(cx, cy)) {
+                    val dist = abs(r.centerX() - cx) + abs(r.centerY() - cy)
+                    if (dist < bestDist) {
+                        bestDist = dist
+                        best = n
+                    }
+                }
+            }
+            for (i in 0 until n.childCount) {
+                n.getChild(i)?.let { walk(it) }
+            }
+        }
+        walk(root)
+        return best
+    }
+
+    private fun findGenericCloseButton(root: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        fun walk(n: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+            if (!n.isVisibleToUser) return null
+            val vid = n.viewIdResourceName.orEmpty().lowercase()
+            val txt = n.text?.toString()?.trim().orEmpty()
+            val desc = n.contentDescription?.toString()?.trim().orEmpty()
+            val isCloseLabel = txt == "닫기" || txt.equals("X", true) || desc == "닫기" ||
+                vid.contains("close") || vid.contains("cancel")
+            if (isCloseLabel && (n.isClickable || n.parent?.isClickable == true)) {
+                return n
+            }
+            for (i in 0 until n.childCount) {
+                n.getChild(i)?.let { child -> walk(child)?.let { return it } }
+            }
+            return null
+        }
+        return walk(root)
+    }
+
+    private fun performClick(n: AccessibilityNodeInfo): Boolean {
+        if (n.isClickable && n.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true
+        var p = n.parent
+        var d = 0
+        while (p != null && d < 3) {
+            if (p.isClickable && p.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true
+            p = p.parent
+            d++
+        }
+        return false
     }
 
     private fun refreshButtons() {
         main.post {
             btnManual?.text = when (phase) {
                 Phase.WAIT_POS, Phase.SCANNING_TABLES -> "📸 테이블 찍기"
-                Phase.WAIT_ORDER, Phase.SCANNING_ORDER -> "📸 메뉴 찍기"
+                Phase.CLICKING_EMPTY_TABLE, Phase.WAIT_ORDER, Phase.SCANNING_ORDER -> "📸 메뉴 찍기"
                 Phase.READY_REPORT -> "📸 결제화면 찍기"
             }
         }
@@ -251,16 +365,16 @@ class ScoutOverlay(
         main.post { guideText?.text = msg }
     }
 
-    private fun scheduleAutoScan(delayMs: Long, action: () -> Unit) {
-        cancelAutoScan()
+    private fun scheduleAutoTask(delayMs: Long, action: () -> Unit) {
+        cancelAutoTask()
         val r = Runnable { action() }
-        autoScanTask = r
+        autoTask = r
         main.postDelayed(r, delayMs)
     }
 
-    private fun cancelAutoScan() {
-        autoScanTask?.let { main.removeCallbacks(it) }
-        autoScanTask = null
+    private fun cancelAutoTask() {
+        autoTask?.let { main.removeCallbacks(it) }
+        autoTask = null
     }
 
     private fun findTargetPosRoot(): AccessibilityNodeInfo? {
