@@ -59,8 +59,6 @@ class VoiceOrderController(
         private const val CHECKOUT_AUTO_SEND_DELAY_MS = 800L
         private const val WALKIE_SAMPLE_RATE = 16_000
         private const val WALKIE_CHUNK_SAMPLES = 640 // 40ms @ 16kHz
-        // 2분 제한 해제 (사장님 요청). 사고로 녹음이 끝없이 이어지는 것만 막는 안전장치 2분
-        private const val WALKIE_MAX_MS = 120_000L
         private const val WALKIE_NO_SPEECH_TIMEOUT_MS = 5_500L
         private const val WALKIE_END_SILENCE_MS = 900L
         private const val WALKIE_LIVE_CHUNK_SAMPLES = 2_560 // 온에어 조각 = 0.16초 @16kHz
@@ -440,7 +438,6 @@ class VoiceOrderController(
                 setState(State.LISTENING, "워키토키 녹음 중… ($dest 생음성 전달 · 말 끝나면 자동 전송)")
                 walkieRecording = true
                 main.removeCallbacks(walkieWatchdog)
-                main.postDelayed(walkieWatchdog, 130_000L)
                 thread(name = "walkie-rec", isDaemon = true) {
                     recordWalkieAudio(token)
                 }
@@ -731,10 +728,6 @@ class VoiceOrderController(
                     }
                 }
 
-                if (elapsed >= WALKIE_MAX_MS) {
-                    hitMaxTime = true
-                    break
-                }
             }
         } catch (e: Exception) {
             logFn("워키토키 녹음 오류: ${e.message}")
