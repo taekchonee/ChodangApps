@@ -465,27 +465,29 @@ function renderStep3(s) {
   const menuLines = shownMenus.length
     ? shownMenus.map(
         (m, idx) =>
-          `    <span class="t-menu">"${esc(m.name)}"</span>: <span class="t-price">"${esc(m.price)}"</span>${idx < shownMenus.length - 1 || moreCount > 0 ? ',' : ''}`
+          `<span class="t-menu-line">    <span class="t-menu">"${esc(m.name)}"</span>: <span class="t-price">"${esc(m.price)}"</span>${idx < shownMenus.length - 1 || moreCount > 0 ? ',' : ''}</span>`
       )
-    : ['    <span class="t-ok">"auto_menu_sync": "ACTIVE"</span>'];
+    : ['<span class="t-menu-line">    <span class="t-ok">"auto_menu_sync": "ACTIVE"</span></span>'];
   if (moreCount > 0) {
-    menuLines.push(`    <span class="t-dim">// ... 외 ${moreCount}개 매장 메뉴 실측 좌표 매핑 완료</span>`);
+    menuLines.push(`    <span class="t-dim">// ... 외 ${moreCount}개 매장 메뉴 실측 좌표 매핑 완료</span>\n`);
   }
 
-  const lines = [
+  const headerLines = [
     `<span class="t-dim">// [${esc(s.storeName || s.code)}] 전용 앱 맞춤 프로파일 생성 완료</span>`,
     `<span class="t-ok">✔ STATUS</span>       : <span class="t-ok">${prov && prov.configReady ? 'VERIFIED & READY' : 'BUILDING...'}</span>`,
-    `<span class="t-key">store_license</span>  : "${esc(s.licenseKey || '-')}"`,
-    `<span class="t-key">floor_zones</span>    : ${r.tableCount || 0} tables (${zones.length ? esc(zones.map((z) => z.label).join(', ')) : 'Single Hall'})`,
-    `<span class="t-key">menu_layout</span>    : ${esc(gridTxt)} grid · [${cats.length ? esc(cats.map((c) => c.label).join(', ')) : '기본'}]`,
-    `<span class="t-key">pay_triggers</span>   : [${pays.length ? esc(pays.map((p) => p.label).slice(0, 3).join(', ')) : 'AUTO'}]`,
+    `<span class="t-muted-line"><span class="t-key">store_license</span>  : "${esc(s.licenseKey || '-')}"</span>`,
+    `<span class="t-muted-line"><span class="t-key">floor_zones</span>    : ${r.tableCount || 0} tables (${zones.length ? esc(zones.map((z) => z.label).join(', ')) : 'Single Hall'})</span>`,
+    `<span class="t-muted-line"><span class="t-key">menu_layout</span>    : ${esc(gridTxt)} grid · [${cats.length ? esc(cats.map((c) => c.label).join(', ')) : '기본'}]</span>`,
+    `<span class="t-muted-line"><span class="t-key">pay_triggers</span>   : [${pays.length ? esc(pays.map((p) => p.label).slice(0, 3).join(', ')) : 'AUTO'}]</span>`,
     `<span class="t-key">synced_menus</span>   : {`,
-    ...menuLines,
-    `  }`,
-    `<span class="t-lock">core_rules</span>     : <span class="t-lock">[ENCRYPTED · LICENSE SEALED]</span>`,
-  ];
+  ].join('\n');
 
-  document.getElementById('customTerminal').innerHTML = lines.join('\n');
+  const footerLines = [
+    `  <span class="t-muted-line">}</span>`,
+    `<span class="t-muted-line"><span class="t-lock">core_rules</span>     : <span class="t-lock">[ENCRYPTED · LICENSE SEALED]</span></span>`,
+  ].join('\n');
+
+  document.getElementById('customTerminal').innerHTML = `${headerLines}\n${menuLines.join('')}${footerLines}`;
   document.getElementById('securityDeliveryNote').textContent =
     `🔒 포스 연동 핵심 코드는 보안 처리되어 라이선스(${s.licenseKey || '-'})가 인증된 사장님 전용 앱에만 자동 적용됩니다.`;
 
