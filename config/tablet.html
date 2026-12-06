@@ -79,6 +79,8 @@ body.on-s1{background:#000}
 .modal.dark .ghost{background:#161412;border-color:#2e2a26;color:var(--ink)}
 #s1 .ptile .pin{border-color:#2e2a26;color:#a89f94}
 #s1 .ptile.sel .pin{background:#8b5a2b;border-color:#c48a4f;color:#fff}
+#s1 .ptile.occ .pin{background:#5a3a1a;border-color:#e0a050;color:#ffe2b8}
+#s1 .ptile.occ.sel .pin{background:#c06a1a;border-color:#ffd08a;color:#fff}
 #s1 .ptile.off .pin{background:#000;color:#4a443d;border-color:#2e2a26}
 #s1 .pill{background:#0d0c0b;border-color:#2e2a26;color:#a89f94}
 #s1 .logo{color:#b79a78}#s1 .logo small{color:#6f675e}
@@ -430,7 +432,15 @@ async function heartbeat() {
     if (S.screen === 's1' && S.menuHash != null && h.menuHash !== S.menuHash) { S.menuHash = h.menuHash; await loadMenu(); }
     if (S.screen === 's2') { renderMenu(); }
   } catch (e) { setConn(false); }
-  if (S.screen === 's1') renderStaff();
+  if (S.screen === 's1') { await loadOcc(); renderStaff(); }
+}
+async function loadOcc() {
+  try {
+    const f = await api('/api/floor/state', { timeout: 3000 });
+    const m = {};
+    (f.tables || []).forEach(t => { const n = parseInt(t.label, 10); if (n && t.occupied) m[n] = t; });
+    S.occ = m;
+  } catch (_) {}
 }
 
 /* ---------------- 화면 전환 ---------------- */
@@ -482,10 +492,10 @@ function renderPlan(box, selected, party) {
   const place = (x, y, w, h) => rot ? [PLAN.h - (y + h), x, h, w] : [x, y, w, h];
   const mk = (label, x, y, w, h, attrs, cls) => {
     const [px, py, pw, ph] = place(x, y, w, h);
-    return `<button class="ptile tap ${cls}" ${attrs} style="left:${px / W * 100}%;top:${py / H * 100}%;width:${pw / W * 100}%;height:${ph / H * 100}%"><span class="pin">${label}${party && selected === label ? `<small>${party}명</small>` : ''}</span></button>`;
+    return `<button class="ptile tap ${cls}" ${attrs} style="left:${px / W * 100}%;top:${py / H * 100}%;width:${pw / W * 100}%;height:${ph / H * 100}%"><span class="pin">${label}${party && selected === label && !(S.occ && S.occ[label]) ? `<small>${party}명</small>` : (S.occ && S.occ[label] ? '<small>식사 중</small>' : '')}</span></button>`;
   };
   box.innerHTML = `<div class="plan" data-w="${W}" data-h="${H}">`
-    + PLAN.tiles.map(([t, x, y, w, h]) => mk(t, x, y, w, h, `data-t="${t}"`, selected === t ? 'sel' : '')).join('')
+    + PLAN.tiles.map(([t, x, y, w, h]) => mk(t, x, y, w, h, `data-t="${t}"`, (selected === t ? 'sel' : '') + (S.occ && S.occ[t] ? ' occ' : ''))).join('')
     + PLAN.off.map(([l, x, y, w, h]) => mk(l, x, y, w, h, 'disabled', 'off')).join('')
     + '</div>';
   fitPlan(box);
@@ -541,17 +551,26 @@ $('s1').addEventListener('click', e => {
   }
   if (b.dataset.t) {
     const t = +b.dataset.t;
+    if (S.occ && S.occ[t]) { askAddOrder(t); return; }
     if (S.table === t) S.party = S.party >= 12 ? 1 : S.party + 1;   // 같은 테이블을 또 누르면 인원 +1
     else { if (S.table != null) S.party = 2; S.table = t; }
     renderStaff(); return;
   }
   if (b.dataset.pd) { S.party = Math.max(1, Math.min(30, S.party + +b.dataset.pd)); renderStaff(); return; }
-  if (b.id === 'handBtn' && !b.disabled) startOrder();
+  if (b.id === 'handBtn' && !b.disabled) { S.addMode = false; startOrder(); }
 });
 
 function setLarge(v) {
   S.large = v; document.body.classList.toggle('large', v); $('largeBtn').classList.toggle('on', v);
   $('largeBtn').textContent = v ? '보통 글씨' : '글씨 크게';
+}
+function askAddOrder(t) {
+  const o = S.occ[t] || {};
+  const items = (o.items || []).map(i => `<li>${esc(i.name)} ${i.qty}</li>`).join('');
+  S.table = t;
+  openModal(`<h3>${t}번 테이블 · 식사 중</h3>${items ? `<ul style="margin:.6rem 0 1rem 1.2rem;line-height:1.7">${items}</ul>` : ''}<p style="color:var(--muted);font-size:.9rem">메뉴를 더 시키려면 '추가 주문'을 누르세요.</p><div class="btnrow"><button class="ghost tap" id="mClose">닫기</button><button class="cta tap" id="addOrderGo">추가 주문</button></div>`, true);
+  $('addOrderGo').onclick = () => { closeModal(); if (S.slot && S.connected) { S.addMode = true; startOrder(); } else toast('포스기 연결을 확인해 주세요'); };
+  renderStaff();
 }
 function startOrder() {
   S.gen++;
@@ -875,7 +894,7 @@ function longPress(el, ms, fn) {
   el.addEventListener('pointerdown', () => { clr(); t = setTimeout(() => { t = 0; fn(); }, ms); });
   ['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => el.addEventListener(ev, clr));
 }
-function updateBadges() { $('tblBadge').textContent = `${S.table}번 테이블`; $('partyBadge').textContent = `${S.party}명`; }
+function updateBadges() { $('tblBadge').textContent = `${S.table}번 테이블${S.addMode ? ' · 추가' : ''}`; $('partyBadge').textContent = `${S.party}명`; }
 longPress($('tblBadge'), 1200, () => {
   if (S.submitting) return;
   openModal(`<h3>테이블 바꾸기</h3><div class="planbox" id="tables2" style="height:min(64vh,36rem);width:100%"></div><div class="btnrow"><button class="ghost tap" id="mClose">닫기</button></div>`);
@@ -1277,7 +1296,7 @@ function spinRoulette() {
 /* ---------------- 다음 손님 준비 (화면 꺼짐 · 로고 길게) ---------------- */
 function resetForNext() {
   S.gen++;
-  S.table = null; S.party = 2; S.cart = []; S.order = null; S.pending = null; S.submitting = false; S.confirmBack = null;
+  S.addMode = false; S.table = null; S.party = 2; S.cart = []; S.order = null; S.pending = null; S.submitting = false; S.confirmBack = null;
   S.req = { rice: '', etc: new Set() }; setLarge(true); S.noodleAsked = '';
   closeAll(); go('s1', true); boot();
 }
