@@ -537,7 +537,8 @@ function settingsHtml() {
   const pin = (Shell && Shell.togglePin) ? `<button class="ghost tap" id="pinBtn" style="margin-top:.6rem">${(() => { try { return Shell.isPinned && Shell.isPinned() ? '화면 고정 풀기' : '화면 고정'; } catch (_) { return '화면 고정'; } })()}</button>` : '';
   const exitMode = (Shell && Shell.exitMode) ? `<button class="ghost tap" id="exitModeBtn" style="margin-top:.6rem">주방 모드로 전환</button>` : '';
   const cart = S.cart.length ? `<p style="font-size:.85rem;color:var(--muted);display:flex;align-items:center;justify-content:space-between;gap:.5rem;margin-top:.8rem"><span>담긴 메뉴 ${cartCount()}개가 남아 있어요</span><button class="ghost tap" id="clearCart" style="min-height:48px;color:var(--red)">비우기</button></p>` : '';
-  return `<div id="settingsBox"><h3>설정</h3><div class="sgrp"><p class="sec-title">이 태블릿 번호</p><div class="slots">${sl}</div></div>
+  const relSlot = S.slot ? `<button class="ghost tap" id="releaseSlotBtn" style="margin-top:.55rem;color:var(--red)">${S.slot}호 점유 해제</button>` : '';
+  return `<div id="settingsBox"><h3>설정</h3><div class="sgrp"><p class="sec-title">이 태블릿 번호</p><div class="slots">${sl}</div>${relSlot}</div>
     <button class="ghost tap" id="refreshBtn">메뉴판 업데이트</button>${pin}${exitMode}${cart}
     <div class="btnrow" style="margin-top:1rem"><button class="cta tap" id="mClose">닫기</button></div></div>`;
 }
@@ -916,6 +917,16 @@ async function claimSlot(no) {
   } catch (_) { toast('포스기와 연결되지 않았어요'); }
   renderStaff();
 }
+async function releaseSlot(no) {
+  if (!no) return;
+  try {
+    const r = await api('/api/tablet/release?' + qs({ slot: no, device: S.device }), { method: 'POST' });
+    if (r.ok) { S.slot = 0; LS.set('slot', 0); toast(no + '호 점유를 해제했어요'); }
+    else toast(r.error || '점유를 해제하지 못했어요');
+    S.boot = Object.assign(S.boot || {}, { slots: r.slots || (S.boot && S.boot.slots) });
+  } catch (_) { toast('포스기와 연결되지 않았어요'); }
+  renderStaff();
+}
 async function doRefresh(b) {
   if (b.disabled) return;
   b.disabled = true; b.textContent = '받는 중…';
@@ -1056,12 +1067,21 @@ $('modal').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.slot) {
     const no = +b.dataset.slot;
-    if (S.slot && S.slot !== no && !b.classList.contains('mine')) {
+    if (b.classList.contains('mine')) {
+      openConfirmModal({ title: '태블릿 점유 해제', msg: `이 기기의 ${no}호 등록을 풀까요?\n다른 태블릿에서 이 번호를 쓸 수 있게 됩니다.`, okId: 'releaseSlotOk', okText: '점유 해제', okRed: true, dark: true, onCancel: () => openModal(settingsHtml(), true) });
+      return;
+    }
+    if (S.slot && S.slot !== no) {
       openConfirmModal({ title: '태블릿 번호 바꾸기', msg: `이 태블릿 번호를 ${S.slot}호에서 ${no}호로 바꿀까요?`, okText: `${no}호로 바꾸기`, okAttr: `data-slot-ok="${no}"`, dark: true, onCancel: () => openModal(settingsHtml(), true) });
       return;
     }
     claimSlot(no); return;
   }
+  if (b.id === 'releaseSlotBtn' && S.slot) {
+    openConfirmModal({ title: '태블릿 점유 해제', msg: `이 기기의 ${S.slot}호 등록을 풀까요?\n다른 태블릿에서 이 번호를 쓸 수 있게 됩니다.`, okId: 'releaseSlotOk', okText: '점유 해제', okRed: true, dark: true, onCancel: () => openModal(settingsHtml(), true) });
+    return;
+  }
+  if (b.id === 'releaseSlotOk') { const no = S.slot; S.confirmBack = null; openModal(settingsHtml(), true); releaseSlot(no); return; }
   if (b.dataset.slotOk) { const no = +b.dataset.slotOk; S.confirmBack = null; openModal(settingsHtml(), true); claimSlot(no); return; }
   if (b.id === 'refreshBtn') { doRefresh(b); return; }
   if (b.id === 'exitModeBtn') { try { Shell.exitMode(); } catch (_) {} return; }

@@ -153,6 +153,18 @@ class TabletHub(
         return true
     }
 
+    /** 태블릿 기기 자체에서 본인이 점유한 슬롯 해제 */
+    @Synchronized fun releaseMine(no: Int, device: String): Pair<Boolean, String> {
+        if (device.length < 8) return false to "기기 번호가 올바르지 않아요."
+        val s = slots.getOrNull(no - 1) ?: return false to "1~8호 중에서 골라 주세요."
+        if (s.device.isEmpty()) return true to ""
+        if (s.device != device) return false to "${no}호는 다른 태블릿이 쓰고 있어요."
+        Diag.add("태블릿 ${no}호 본인 해제 (${device.take(8)})")
+        s.device = ""; s.since = 0L; s.lastSeen = 0L
+        saveSlots()
+        return true to ""
+    }
+
     // ------------------------------------------------------------------
     // 주문
     // ------------------------------------------------------------------

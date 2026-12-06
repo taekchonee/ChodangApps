@@ -991,6 +991,10 @@ class KdsServer(
                 val (claimed, e) = hub.claim(slot, device)
                 ok(org.json.JSONObject().put("ok", claimed).put("error", e).put("slots", hub.slotsJson(device)))
             }
+            method == "POST" && path == "/api/tablet/release" -> {
+                val (released, e) = hub.releaseMine(slot, device)
+                ok(org.json.JSONObject().put("ok", released).put("error", e).put("slots", hub.slotsJson(device)))
+            }
             method == "POST" && path == "/api/tablet/heartbeat" ->
                 ok(org.json.JSONObject().put("ok", hub.heartbeat(slot, device)).put("soldOut", hub.soldOutJson())
                     .put("wait", hub.waitJson()).put("settings", hub.publicSettings())
