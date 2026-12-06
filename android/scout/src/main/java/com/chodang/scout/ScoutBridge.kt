@@ -31,6 +31,8 @@ class ScoutBridge(
             } else {
                 store.pendingAutoScout = false
                 svc.showOverlay()
+                Toast.makeText(activity, "포스 앱을 열고 상단 선발대 바에서 [1.테이블]을 눌러 주세요!", Toast.LENGTH_LONG).show()
+                activity.moveTaskToBack(true)
             }
         }
     }
