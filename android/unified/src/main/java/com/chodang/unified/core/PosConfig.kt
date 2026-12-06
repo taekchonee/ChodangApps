@@ -4,15 +4,17 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * 포스(POS) 화면 인식·터치·영수증 처리 규칙을 코드에서 분리한 동적 설정 모델.
- * 기존 이지포스 하드코딩을 대체하며, [내 포스 화면 스캔] 결과로 교체(Hot Reload)할 수 있습니다.
+ * 포스(POS) 화면 인식·터치·영수증 처리 규칙 모델.
+ * 완전 백지 상태(configured = false)로 시작하며, 어떠한 특정 포스 프리셋도 내장하지 않습니다.
+ * 선발대 진단 후 생성·주입된 pos_config.json이 있을 때만 포스 제어가 활성화됩니다.
  */
 data class PosConfig(
-    val id: String = "easypos-default",
-    val displayName: String = "이지포스 (KICC 기본)",
+    val configured: Boolean = false,
+    val id: String = "unconfigured",
+    val displayName: String = "미설정 (백지 상태)",
     val version: Int = 1,
     val explicitPackage: String = "",
-    val packagePatterns: List<String> = listOf("easypos", "kicc", "easy_pos"),
+    val packagePatterns: List<String> = emptyList(),
     val windows: WindowRules = WindowRules(),
     val regexRules: RegexRules = RegexRules(),
     val selectors: SelectorRules = SelectorRules(),
@@ -21,79 +23,80 @@ data class PosConfig(
     val receiptSkip: ReceiptSkipRules = ReceiptSkipRules()
 ) {
     data class WindowRules(
-        val saleClassSuffix: String = "EasySale",
-        val dialogClassContains: String = "AlertDialog"
+        val saleClassSuffix: String = "",
+        val dialogClassContains: String = ""
     )
 
     data class RegexRules(
-        val tableLabel: String = "^(\\d{1,3}|포장\\s*\\d{0,3})$",
-        val amount: String = "[\\d,]{3,}\\s*원",
-        val itemQty: String = "^(.*\\D)\\s+(\\d{1,3})$",
-        val saleTableHeader: String = "(테이블|포장)\\s*/\\s*(\\d+)",
-        val priceSuffix: String = "\\s*-?[0-9][0-9,]*원$"
+        val tableLabel: String = "",
+        val amount: String = "",
+        val itemQty: String = "",
+        val saleTableHeader: String = "",
+        val priceSuffix: String = ""
     )
 
     data class SelectorRules(
-        val closeBtnIdSuffix: String = "btnClose",
-        val orderListIdSuffix: String = "lvEasyList",
-        val discountBtnText: String = "할인",
-        val serviceBtnText: String = "서비스"
+        val closeBtnIdSuffix: String = "",
+        val orderListIdSuffix: String = "",
+        val discountBtnText: String = "",
+        val serviceBtnText: String = ""
     )
 
     data class DialogRules(
-        val cancelDialogKeyword: String = "취소",
-        val cancelRegex: String = "취소\\s*하시겠|취소\\s*되었|취소\\s*완료|주문을\\s*취소|전체\\s*취소\\s*하",
-        val payRegex: String = "결제(가)?\\s*완료|결제\\s*되었|승인\\s*완료|정상\\s*승인|거스름|받을\\s*금액|받은\\s*금액|영수증\\s*출력"
+        val cancelDialogKeyword: String = "",
+        val cancelRegex: String = "",
+        val payRegex: String = ""
     )
 
     data class OrderFlowRules(
-        val submitBtnText: String = "주문",
-        val cardBtnPrimary: String = "카드",
-        val cardBtnSecondary: String = "간편결제",
-        val optionPopupTitle: String = "옵션상품",
-        val cardPromptText: String = "카드를 읽",
-        val payBlockedText: String = "결제를 진행할 수 없",
-        val confirmBtnText: String = "확인"
+        val submitBtnText: String = "",
+        val cardBtnPrimary: String = "",
+        val cardBtnSecondary: String = "",
+        val optionPopupTitle: String = "",
+        val cardPromptText: String = "",
+        val payBlockedText: String = "",
+        val confirmBtnText: String = ""
     )
 
     data class ReceiptSkipRules(
-        val enabled: Boolean = true,
+        val enabled: Boolean = false,
         val delaySec: Int = 5,
-        val triggerTexts: List<String> = listOf("영수증", "출력"),
-        val skipBtnText: String = "미출력"
+        val triggerTexts: List<String> = emptyList(),
+        val skipBtnText: String = ""
     )
 
-    // 컴파일된 정규식 캐시
-    private val tableLabelRegex = Regex(regexRules.tableLabel)
-    private val amountRegex = Regex(regexRules.amount)
-    private val itemQtyRegex = Regex(regexRules.itemQty)
-    private val saleHeaderRegex = Regex(regexRules.saleTableHeader)
-    private val priceSuffixRegex = Regex(regexRules.priceSuffix)
-    private val cancelRegexCompiled = Regex(dialogRules.cancelRegex)
-    private val payRegexCompiled = Regex(dialogRules.payRegex)
+    private val tableLabelRegex = regexRules.tableLabel.takeIf { it.isNotBlank() }?.let { runCatching { Regex(it) }.getOrNull() }
+    private val amountRegex = regexRules.amount.takeIf { it.isNotBlank() }?.let { runCatching { Regex(it) }.getOrNull() }
+    private val itemQtyRegex = regexRules.itemQty.takeIf { it.isNotBlank() }?.let { runCatching { Regex(it) }.getOrNull() }
+    private val saleHeaderRegex = regexRules.saleTableHeader.takeIf { it.isNotBlank() }?.let { runCatching { Regex(it) }.getOrNull() }
+    private val priceSuffixRegex = regexRules.priceSuffix.takeIf { it.isNotBlank() }?.let { runCatching { Regex(it) }.getOrNull() }
+    private val cancelRegexCompiled = dialogRules.cancelRegex.takeIf { it.isNotBlank() }?.let { runCatching { Regex(it) }.getOrNull() }
+    private val payRegexCompiled = dialogRules.payRegex.takeIf { it.isNotBlank() }?.let { runCatching { Regex(it) }.getOrNull() }
 
     fun matchesPackage(pkg: String): Boolean {
-        if (pkg.isBlank()) return false
+        if (!configured || pkg.isBlank()) return false
         if (explicitPackage.isNotBlank()) return pkg == explicitPackage
         return packagePatterns.any { pat -> pat.isNotBlank() && pkg.contains(pat, ignoreCase = true) }
     }
 
     fun isSaleWindow(windowClass: String): Boolean =
-        windows.saleClassSuffix.isNotBlank() && windowClass.endsWith(windows.saleClassSuffix)
+        configured && windows.saleClassSuffix.isNotBlank() && windowClass.endsWith(windows.saleClassSuffix)
 
     fun isAlertDialog(windowClass: String): Boolean =
-        windows.dialogClassContains.isNotBlank() && windowClass.contains(windows.dialogClassContains)
+        configured && windows.dialogClassContains.isNotBlank() && windowClass.contains(windows.dialogClassContains)
 
-    fun isTableLabel(text: String): Boolean = tableLabelRegex.matches(text.trim())
+    fun isTableLabel(text: String): Boolean =
+        tableLabelRegex?.matches(text.trim()) ?: false
 
     fun parseAmount(text: String): Long? {
-        val m = amountRegex.find(text) ?: return null
+        val m = amountRegex?.find(text) ?: return null
         return m.value.filter { it.isDigit() }.toLongOrNull()
     }
 
     fun parseItemQty(text: String): Pair<String, Int>? {
+        val re = itemQtyRegex ?: return null
         val clean = stripPriceSuffix(text.trim())
-        val m = itemQtyRegex.matchEntire(clean) ?: return null
+        val m = re.matchEntire(clean) ?: return null
         val name = m.groupValues[1].trim()
         val qty = m.groupValues[2].toIntOrNull() ?: return null
         if (name.isEmpty() || qty <= 0) return null
@@ -101,23 +104,28 @@ data class PosConfig(
     }
 
     fun parseSaleTable(text: String): String? {
-        val m = saleHeaderRegex.find(text) ?: return null
-        val kind = m.groupValues[1]
-        val num = m.groupValues[2]
+        val m = saleHeaderRegex?.find(text) ?: return null
+        val kind = m.groupValues.getOrNull(1).orEmpty()
+        val num = m.groupValues.getOrNull(2).orEmpty()
+        if (num.isEmpty()) return kind.ifBlank { null }
         return if (kind == "포장") "포장$num" else num
     }
 
-    fun stripPriceSuffix(text: String): String = text.replace(priceSuffixRegex, "").trim()
+    fun stripPriceSuffix(text: String): String =
+        if (priceSuffixRegex != null) text.replace(priceSuffixRegex, "").trim() else text.trim()
 
-    fun isCancelText(text: String): Boolean = cancelRegexCompiled.containsMatchIn(text)
+    fun isCancelText(text: String): Boolean = cancelRegexCompiled?.containsMatchIn(text) ?: false
 
-    fun isPayText(text: String): Boolean = payRegexCompiled.containsMatchIn(text)
+    fun isPayText(text: String): Boolean = payRegexCompiled?.containsMatchIn(text) ?: false
 
-    fun closeBtnViewId(pkg: String): String = "$pkg:id/${selectors.closeBtnIdSuffix}"
+    fun closeBtnViewId(pkg: String): String =
+        if (selectors.closeBtnIdSuffix.isNotBlank()) "$pkg:id/${selectors.closeBtnIdSuffix}" else ""
 
-    fun orderListViewId(pkg: String): String = "$pkg:id/${selectors.orderListIdSuffix}"
+    fun orderListViewId(pkg: String): String =
+        if (selectors.orderListIdSuffix.isNotBlank()) "$pkg:id/${selectors.orderListIdSuffix}" else ""
 
     fun toJson(): JSONObject = JSONObject()
+        .put("configured", configured)
         .put("id", id)
         .put("displayName", displayName)
         .put("version", version)
@@ -168,14 +176,15 @@ data class PosConfig(
         )
 
     companion object {
+        val EMPTY = PosConfig(configured = false)
+
         fun fromJsonString(raw: String): PosConfig = fromJson(JSONObject(raw))
 
         fun fromJson(obj: JSONObject): PosConfig {
-            val def = PosConfig()
             val patsArr = obj.optJSONArray("packagePatterns")
-            val pats = if (patsArr != null && patsArr.length() > 0) {
+            val pats = if (patsArr != null) {
                 (0 until patsArr.length()).mapNotNull { patsArr.optString(it).takeIf { s -> s.isNotBlank() } }
-            } else def.packagePatterns
+            } else emptyList()
 
             val w = obj.optJSONObject("windows")
             val r = obj.optJSONObject("regexRules")
@@ -185,52 +194,57 @@ data class PosConfig(
             val rs = obj.optJSONObject("receiptSkip")
 
             val trigArr = rs?.optJSONArray("triggerTexts")
-            val trigs = if (trigArr != null && trigArr.length() > 0) {
+            val trigs = if (trigArr != null) {
                 (0 until trigArr.length()).mapNotNull { trigArr.optString(it).takeIf { x -> x.isNotBlank() } }
-            } else def.receiptSkip.triggerTexts
+            } else emptyList()
+
+            val explicitPkg = obj.optString("explicitPackage", "")
+            val hasIdentity = explicitPkg.isNotBlank() || pats.isNotEmpty()
+            val configured = obj.optBoolean("configured", hasIdentity)
 
             return PosConfig(
-                id = obj.optString("id", def.id).ifBlank { def.id },
-                displayName = obj.optString("displayName", def.displayName).ifBlank { def.displayName },
-                version = obj.optInt("version", def.version),
-                explicitPackage = obj.optString("explicitPackage", def.explicitPackage),
+                configured = configured,
+                id = obj.optString("id", "custom-pos").ifBlank { "custom-pos" },
+                displayName = obj.optString("displayName", "사용자 지정 포스").ifBlank { "사용자 지정 포스" },
+                version = obj.optInt("version", 1),
+                explicitPackage = explicitPkg,
                 packagePatterns = pats,
                 windows = WindowRules(
-                    saleClassSuffix = w?.optString("saleClassSuffix", def.windows.saleClassSuffix) ?: def.windows.saleClassSuffix,
-                    dialogClassContains = w?.optString("dialogClassContains", def.windows.dialogClassContains) ?: def.windows.dialogClassContains
+                    saleClassSuffix = w?.optString("saleClassSuffix", "").orEmpty(),
+                    dialogClassContains = w?.optString("dialogClassContains", "").orEmpty()
                 ),
                 regexRules = RegexRules(
-                    tableLabel = r?.optString("tableLabel", def.regexRules.tableLabel) ?: def.regexRules.tableLabel,
-                    amount = r?.optString("amount", def.regexRules.amount) ?: def.regexRules.amount,
-                    itemQty = r?.optString("itemQty", def.regexRules.itemQty) ?: def.regexRules.itemQty,
-                    saleTableHeader = r?.optString("saleTableHeader", def.regexRules.saleTableHeader) ?: def.regexRules.saleTableHeader,
-                    priceSuffix = r?.optString("priceSuffix", def.regexRules.priceSuffix) ?: def.regexRules.priceSuffix
+                    tableLabel = r?.optString("tableLabel", "").orEmpty(),
+                    amount = r?.optString("amount", "").orEmpty(),
+                    itemQty = r?.optString("itemQty", "").orEmpty(),
+                    saleTableHeader = r?.optString("saleTableHeader", "").orEmpty(),
+                    priceSuffix = r?.optString("priceSuffix", "").orEmpty()
                 ),
                 selectors = SelectorRules(
-                    closeBtnIdSuffix = s?.optString("closeBtnIdSuffix", def.selectors.closeBtnIdSuffix) ?: def.selectors.closeBtnIdSuffix,
-                    orderListIdSuffix = s?.optString("orderListIdSuffix", def.selectors.orderListIdSuffix) ?: def.selectors.orderListIdSuffix,
-                    discountBtnText = s?.optString("discountBtnText", def.selectors.discountBtnText) ?: def.selectors.discountBtnText,
-                    serviceBtnText = s?.optString("serviceBtnText", def.selectors.serviceBtnText) ?: def.selectors.serviceBtnText
+                    closeBtnIdSuffix = s?.optString("closeBtnIdSuffix", "").orEmpty(),
+                    orderListIdSuffix = s?.optString("orderListIdSuffix", "").orEmpty(),
+                    discountBtnText = s?.optString("discountBtnText", "").orEmpty(),
+                    serviceBtnText = s?.optString("serviceBtnText", "").orEmpty()
                 ),
                 dialogRules = DialogRules(
-                    cancelDialogKeyword = d?.optString("cancelDialogKeyword", def.dialogRules.cancelDialogKeyword) ?: def.dialogRules.cancelDialogKeyword,
-                    cancelRegex = d?.optString("cancelRegex", def.dialogRules.cancelRegex) ?: def.dialogRules.cancelRegex,
-                    payRegex = d?.optString("payRegex", def.dialogRules.payRegex) ?: def.dialogRules.payRegex
+                    cancelDialogKeyword = d?.optString("cancelDialogKeyword", "").orEmpty(),
+                    cancelRegex = d?.optString("cancelRegex", "").orEmpty(),
+                    payRegex = d?.optString("payRegex", "").orEmpty()
                 ),
                 orderFlow = OrderFlowRules(
-                    submitBtnText = o?.optString("submitBtnText", def.orderFlow.submitBtnText) ?: def.orderFlow.submitBtnText,
-                    cardBtnPrimary = o?.optString("cardBtnPrimary", def.orderFlow.cardBtnPrimary) ?: def.orderFlow.cardBtnPrimary,
-                    cardBtnSecondary = o?.optString("cardBtnSecondary", def.orderFlow.cardBtnSecondary) ?: def.orderFlow.cardBtnSecondary,
-                    optionPopupTitle = o?.optString("optionPopupTitle", def.orderFlow.optionPopupTitle) ?: def.orderFlow.optionPopupTitle,
-                    cardPromptText = o?.optString("cardPromptText", def.orderFlow.cardPromptText) ?: def.orderFlow.cardPromptText,
-                    payBlockedText = o?.optString("payBlockedText", def.orderFlow.payBlockedText) ?: def.orderFlow.payBlockedText,
-                    confirmBtnText = o?.optString("confirmBtnText", def.orderFlow.confirmBtnText) ?: def.orderFlow.confirmBtnText
+                    submitBtnText = o?.optString("submitBtnText", "").orEmpty(),
+                    cardBtnPrimary = o?.optString("cardBtnPrimary", "").orEmpty(),
+                    cardBtnSecondary = o?.optString("cardBtnSecondary", "").orEmpty(),
+                    optionPopupTitle = o?.optString("optionPopupTitle", "").orEmpty(),
+                    cardPromptText = o?.optString("cardPromptText", "").orEmpty(),
+                    payBlockedText = o?.optString("payBlockedText", "").orEmpty(),
+                    confirmBtnText = o?.optString("confirmBtnText", "").orEmpty()
                 ),
                 receiptSkip = ReceiptSkipRules(
-                    enabled = rs?.optBoolean("enabled", def.receiptSkip.enabled) ?: def.receiptSkip.enabled,
-                    delaySec = rs?.optInt("delaySec", def.receiptSkip.delaySec) ?: def.receiptSkip.delaySec,
+                    enabled = rs?.optBoolean("enabled", false) ?: false,
+                    delaySec = rs?.optInt("delaySec", 5) ?: 5,
                     triggerTexts = trigs,
-                    skipBtnText = rs?.optString("skipBtnText", def.receiptSkip.skipBtnText) ?: def.receiptSkip.skipBtnText
+                    skipBtnText = rs?.optString("skipBtnText", "").orEmpty()
                 )
             )
         }

@@ -4,11 +4,11 @@ import android.content.Context
 
 /**
  * pos_config.json 저장·조회·핫리로드 관리자.
- * SQLite(PosLedgerDb)에 사용자 커스텀 규칙을 저장하고, 없으면 이지포스 기본 프리셋을 사용합니다.
+ * 최초 실행 시 어떤 포스 규칙도 가정하지 않고 완전 백지 상태(PosConfig.EMPTY)로 시작합니다.
  */
 object PosConfigStore {
     @Volatile
-    private var cached: PosConfig = PosConfig()
+    private var cached: PosConfig = PosConfig.EMPTY
 
     @Volatile
     private var loadedFromContext = false
@@ -25,40 +25,30 @@ object PosConfigStore {
         return cached
     }
 
+    fun isConfigured(context: Context? = null): Boolean = current(context).configured
+
     private fun loadInitial(app: Context) {
         val db = PosLedgerDb.get(app)
         val saved = db.getKv(PosLedgerDb.KV_POS_CONFIG)
         if (saved.isNotBlank()) {
             runCatching { cached = PosConfig.fromJsonString(saved) }
-            return
-        }
-        val preset = runCatching {
-            app.assets.open("presets/pos_config_easypos.json").bufferedReader().use { it.readText() }
-        }.getOrNull()
-        if (!preset.isNullOrBlank()) {
-            runCatching {
-                cached = PosConfig.fromJsonString(preset)
-                db.putKv(PosLedgerDb.KV_POS_CONFIG, cached.toJson().toString(2))
-            }
+        } else {
+            cached = PosConfig.EMPTY
         }
     }
 
     fun reloadFromJson(context: Context, jsonStr: String): Result<PosConfig> = runCatching {
-        val parsed = PosConfig.fromJsonString(jsonStr)
+        val parsed = PosConfig.fromJsonString(jsonStr).copy(configured = true)
         PosLedgerDb.get(context).putKv(PosLedgerDb.KV_POS_CONFIG, parsed.toJson().toString(2))
         cached = parsed
         loadedFromContext = true
         parsed
     }
 
-    fun resetToEasyPosPreset(context: Context): PosConfig {
-        val preset = runCatching {
-            context.assets.open("presets/pos_config_easypos.json").bufferedReader().use { it.readText() }
-        }.getOrNull()
-        val cfg = if (!preset.isNullOrBlank()) PosConfig.fromJsonString(preset) else PosConfig()
-        PosLedgerDb.get(context).putKv(PosLedgerDb.KV_POS_CONFIG, cfg.toJson().toString(2))
-        cached = cfg
+    fun clearConfig(context: Context): PosConfig {
+        PosLedgerDb.get(context).putKv(PosLedgerDb.KV_POS_CONFIG, "")
+        cached = PosConfig.EMPTY
         loadedFromContext = true
-        return cfg
+        return cached
     }
 }

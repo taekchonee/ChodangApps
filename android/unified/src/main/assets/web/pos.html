@@ -3,11 +3,11 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-<title>포스 메인 허브 관리</title>
+<title>포스 메인 허브 · 백지 선발대 진단</title>
 <style>
-  :root{--bg:#f1f5f9;--card:#fff;--ink:#0f172a;--muted:#64748b;--line:#e2e8f0;--brand:#0f766e;--warn:#d97706;--err:#dc2626;}
+  :root{--bg:#f1f5f9;--card:#fff;--ink:#0f172a;--muted:#64748b;--line:#e2e8f0;--brand:#0f766e;--blue:#2563eb;--warn:#d97706;--err:#dc2626;}
   *{box-sizing:border-box;font-family:-apple-system,BlinkMacSystemFont,"Malgun Gothic",sans-serif;}
-  body{margin:0;background:var(--bg);color:var(--ink);padding:14px;max-width:920px;margin:auto;}
+  body{margin:0;background:var(--bg);color:var(--ink);padding:14px;max-width:960px;margin:auto;}
   header{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px;}
   .tabs{display:flex;gap:6px;overflow-x:auto;padding-bottom:6px;margin-bottom:10px;}
   .tab{padding:8px 14px;border-radius:99px;border:1px solid var(--line);background:#fff;font-size:13px;font-weight:700;cursor:pointer;white-space:nowrap;}
@@ -16,20 +16,24 @@
   .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;}
   .btn{padding:9px 14px;border-radius:9px;border:1px solid var(--line);background:#fff;font-weight:700;font-size:13px;cursor:pointer;}
   .btn-primary{background:var(--brand);color:#fff;border-color:var(--brand);}
+  .btn-blue{background:var(--blue);color:#fff;border-color:var(--blue);}
   .btn-warn{background:var(--warn);color:#fff;border-color:var(--warn);}
-  .pill{padding:3px 9px;border-radius:99px;font-size:11px;font-weight:700;}
+  .pill{padding:3px 9px;border-radius:99px;font-size:11px;font-weight:700;display:inline-block;}
   .ok{background:#dcfce7;color:#166534;}
+  .warn{background:#fef3c7;color:#92400e;}
   .bad{background:#fee2e2;color:#991b1b;}
-  textarea{width:100%;min-height:220px;font-family:monospace;font-size:12px;padding:10px;border:1px solid var(--line);border-radius:10px;}
-  input{padding:8px 10px;border:1px solid var(--line);border-radius:8px;font-size:13px;}
+  .neutral{background:#e2e8f0;color:#334155;}
+  textarea{width:100%;min-height:190px;font-family:monospace;font-size:12px;padding:10px;border:1px solid var(--line);border-radius:10px;}
   .hidden{display:none;}
   .switch{display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid var(--line);}
+  canvas{width:100%;max-width:640px;background:#0f172a;border-radius:12px;border:1px solid #334155;display:block;margin-top:8px;}
+  .stat-row{display:flex;justify-content:space-between;padding:5px 0;border-bottom:1px dashed var(--line);font-size:13px;}
 </style>
 </head>
 <body>
   <header>
     <div>
-      <div style="font-size:18px;font-weight:800;">🖥️ 포스(메인 허브) 관리</div>
+      <div style="font-size:18px;font-weight:800;">🕵️ 포스 허브 (백지 상태 선발대 진단)</div>
       <div id="statusLine" style="font-size:12px;color:var(--muted);">로딩 중...</div>
     </div>
     <div style="display:flex;gap:6px;">
@@ -39,31 +43,76 @@
   </header>
 
   <div class="tabs">
-    <button class="tab active" onclick="showTab('home',this)">실시간 현황·QR</button>
-    <button class="tab" onclick="showTab('poscfg',this)">포스 스캔·규칙</button>
+    <button class="tab active" onclick="showTab('scout',this)">🕵️ 선발대 무료 진단</button>
+    <button class="tab" onclick="showTab('home',this)">허브·QR·기기</button>
+    <button class="tab" onclick="showTab('poscfg',this)">pos_config 규칙</button>
     <button class="tab" onclick="showTab('modules',this)">모듈·메뉴·백업</button>
     <button class="tab" onclick="showTab('diag',this)">진단 로그</button>
   </div>
 
-  <section id="tab-home">
+  <!-- 1. 선발대 무료 사전 진단 탭 -->
+  <section id="tab-scout">
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+        <div>
+          <div style="font-weight:800;font-size:15px;">결제 전 무료 호환성 검사 (API 비용 0원)</div>
+          <div style="font-size:12px;color:var(--muted);margin-top:2px;">
+            이 앱은 어떤 포스 규칙도 미리 넣지 않은 백지 상태입니다. 선발대를 띄워 포스 화면을 찍어 보세요.
+          </div>
+        </div>
+        <span id="cfgStateBadge" class="pill neutral">포스 규칙: 백지 상태</span>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;">
+        <button class="btn" onclick="openAcc()">1단계: 접근성 켜기 (<span id="accMini">확인중</span>)</button>
+        <button class="btn btn-blue" onclick="launchScout()">2단계: 포스 위로 선발대 띄우기 🕵️</button>
+        <button class="btn" onclick="refreshScout()">🔄 진단 결과 새로고침</button>
+        <button class="btn" onclick="clearScout()">🗑️ 초기화</button>
+      </div>
+    </div>
+
     <div class="grid">
       <div class="card">
-        <div style="font-weight:700;margin-bottom:6px;">접근성 및 허브 상태</div>
+        <div style="font-weight:700;margin-bottom:6px;">판정 결과</div>
+        <div id="gradeBadge" class="pill neutral" style="font-size:13px;padding:6px 12px;">미진단</div>
+        <p id="gradeSummary" style="font-size:13px;color:var(--ink);line-height:1.5;margin:10px 0;"></p>
+        <div class="stat-row"><span>감지된 포스 앱</span><b id="scPkg">-</b></div>
+        <div class="stat-row"><span>테이블 히트박스</span><b id="scTables">0곳</b></div>
+        <div class="stat-row"><span>메뉴 버튼</span><b id="scMenus">0개</b></div>
+        <div class="stat-row"><span>주문·기능 버튼</span><b id="scActions">0개</b></div>
+        <div class="stat-row"><span>결제·영수증 버튼</span><b id="scPay">0개</b></div>
+        <div id="scWarnings" style="margin-top:8px;font-size:12px;color:var(--warn);"></div>
+        <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;">
+          <button class="btn btn-primary" onclick="copyScoutSession()">2단계 AI용 스캔 묶음 복사</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div style="font-weight:700;">🗺️ 감지된 유효 히트박스 미리보기</div>
+        <div style="font-size:12px;color:var(--muted);">초록=테이블 · 파랑=메뉴 · 주황=기능/결제</div>
+        <canvas id="hitboxCanvas" width="640" height="400"></canvas>
+        <div id="sampleMenuBox" style="font-size:12px;color:var(--muted);margin-top:8px;"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 2. 허브·QR·기기 탭 -->
+  <section id="tab-home" class="hidden">
+    <div class="grid">
+      <div class="card">
+        <div style="font-weight:700;margin-bottom:6px;">허브 상태</div>
         <div style="margin:6px 0;">접근성 서비스: <span id="accBadge" class="pill bad">꺼짐</span></div>
         <div style="margin:6px 0;">실시간 SSE 연결: <span id="sseBadge" class="pill bad">대기</span></div>
         <div style="margin:6px 0;">대기 중인 주방 티켓: <b id="ticketCount">0</b>건</div>
         <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;">
-          <button class="btn btn-primary" onclick="openAcc()">접근성 켜기</button>
           <button class="btn" onclick="toggleDiag()">진단 오버레이 전환</button>
         </div>
       </div>
 
       <div class="card">
-        <div style="font-weight:700;margin-bottom:6px;">기기 연결 페어링 정보 (QR/코드)</div>
-        <div style="font-size:12px;color:var(--muted);margin-bottom:6px;">다른 폰·태블릿에서 mDNS가 안 보이면 아래 코드를 복사해 붙여 넣으세요.</div>
+        <div style="font-weight:700;margin-bottom:6px;">기기 연결 페어링 코드</div>
         <div id="pairBox" style="font-family:monospace;font-size:11px;background:#f8fafc;padding:8px;border-radius:8px;word-break:break-all;">불러오는 중...</div>
         <div style="margin-top:8px;display:flex;gap:6px;">
-          <button class="btn" onclick="copyPair()">페어링 코드 복사</button>
+          <button class="btn" onclick="copyPair()">코드 복사</button>
           <button class="btn" onclick="loadPair()">새로고침</button>
         </div>
       </div>
@@ -75,27 +124,22 @@
     </div>
   </section>
 
+  <!-- 3. pos_config 규칙 탭 -->
   <section id="tab-poscfg" class="hidden">
     <div class="card">
-      <div style="font-weight:700;margin-bottom:6px;">🔍 [내 포스 화면 스캔] (AI 자가 수리용)</div>
+      <div style="font-weight:700;margin-bottom:6px;">⚙️ pos_config.json (2단계 AI 생성 결과 적용/테스트)</div>
       <div style="font-size:12px;color:var(--muted);margin-bottom:8px;">
-        포스 앱 화면을 띄운 상태에서 아래 버튼을 누르면, 개인정보·금액을 가린 UI 뼈대(JSON)를 캡처합니다.
+        기본값은 완전히 비어 있습니다. 선발대 진단 후 생성된 JSON을 붙여 넣으면 앱 재빌드 없이 즉시 포스 제어가 켜집니다.
       </div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
-        <button class="btn btn-primary" onclick="scanPosUi()">내 포스 화면 스캔 실행</button>
-        <button class="btn" onclick="loadPosConfig()">현재 규칙 불러오기</button>
-        <button class="btn btn-warn" onclick="resetPreset()">이지포스 프리셋 복원</button>
-      </div>
-      <textarea id="scanPreview" placeholder="스캔된 UI 트리 JSON이 여기에 표시됩니다."></textarea>
-    </div>
-
-    <div class="card">
-      <div style="font-weight:700;margin-bottom:6px;">⚙️ pos_config.json 규칙 (재빌드 없이 즉시 반영)</div>
       <textarea id="posCfgEditor"></textarea>
-      <button class="btn btn-primary" style="margin-top:8px;" onclick="savePosConfig()">규칙 저장 및 즉시 적용 (Hot Reload)</button>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
+        <button class="btn btn-primary" onclick="savePosConfig()">규칙 저장 및 즉시 적용</button>
+        <button class="btn btn-warn" onclick="clearPosConfig()">백지 상태로 초기화</button>
+      </div>
     </div>
   </section>
 
+  <!-- 4. 모듈·메뉴·백업 탭 -->
   <section id="tab-modules" class="hidden">
     <div class="card">
       <div style="font-weight:700;margin-bottom:6px;">활성 공용 모듈 & 옵션 스위치</div>
@@ -108,15 +152,16 @@
     </div>
 
     <div class="card">
-      <div style="font-weight:700;margin-bottom:6px;">📋 메뉴 카탈로그 JSON (음성·주방·태블릿 공용)</div>
+      <div style="font-weight:700;margin-bottom:6px;">📋 메뉴 카탈로그 JSON</div>
       <textarea id="menuEditor"></textarea>
       <div style="display:flex;gap:8px;margin-top:8px;">
         <button class="btn btn-primary" onclick="saveMenu()">메뉴 저장</button>
-        <button class="btn" onclick="exportBackup()">전체 데이터 백업 JSON</button>
+        <button class="btn" onclick="exportBackup()">전체 데이터 백업 복사</button>
       </div>
     </div>
   </section>
 
+  <!-- 5. 진단 로그 탭 -->
   <section id="tab-diag" class="hidden">
     <div class="card">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
@@ -134,9 +179,10 @@ let lastPairUri = '';
 let diagOn = false;
 
 function showTab(name, btn) {
-  ['home','poscfg','modules','diag'].forEach(t => document.getElementById('tab-'+t).classList.toggle('hidden', t !== name));
+  ['scout','home','poscfg','modules','diag'].forEach(t => document.getElementById('tab-'+t).classList.toggle('hidden', t !== name));
   document.querySelectorAll('.tab').forEach(b => b.classList.remove('active'));
   btn.classList.add('active');
+  if (name === 'scout') refreshScout();
   if (name === 'poscfg') loadPosConfig();
   if (name === 'modules') loadMenu();
   if (name === 'diag') loadDiag();
@@ -146,26 +192,100 @@ function openSetup() { if (B) B.openSetup(); }
 function openAcc() { if (B) B.openAccessibilitySettings(); }
 function toggleDiag() { diagOn = !diagOn; if (B) { B.setDiagOverlay(diagOn); B.toast('진단 오버레이 ' + (diagOn ? '켜짐' : '꺼짐')); } }
 
+async function launchScout() {
+  if (B) {
+    const r = JSON.parse(B.startScoutOverlay());
+    if (!r.ok) B.toast(r.reason || '접근성 권한 필요');
+    return;
+  }
+  const r = await (await fetch(API + '/api/scout/start', { method: 'POST' })).json();
+  if (!r.ok) alert(r.reason || '실패');
+}
+
+async function refreshScout() {
+  try {
+    const r = B ? JSON.parse(B.getScoutReportJson()) : await (await fetch(API + '/api/scout/report')).json();
+    const gb = document.getElementById('gradeBadge');
+    gb.textContent = r.gradeTitle || r.grade;
+    gb.className = 'pill ' + (r.grade === 'GRADE_A' ? 'ok' : r.grade === 'GRADE_B' ? 'warn' : r.grade === 'GRADE_C' ? 'bad' : 'neutral');
+    document.getElementById('gradeSummary').textContent = r.summary || '';
+    document.getElementById('scPkg').textContent = r.detectedPackage || '미감지';
+    document.getElementById('scTables').textContent = (r.tableCount || 0) + '곳';
+    document.getElementById('scMenus').textContent = (r.menuCount || 0) + '개';
+    document.getElementById('scActions').textContent = ((r.actionButtons || []).length) + '개';
+    document.getElementById('scPay').textContent = ((r.paymentButtons || []).length) + '개';
+    document.getElementById('scWarnings').innerHTML = (r.warnings || []).map(w => '⚠️ ' + esc(w)).join('<br>');
+    document.getElementById('sampleMenuBox').textContent = (r.sampleMenus && r.sampleMenus.length)
+      ? '감지된 메뉴 예시: ' + r.sampleMenus.join(', ')
+      : '';
+    drawHitboxes(r);
+  } catch (e) {}
+}
+
+function drawHitboxes(r) {
+  const cv = document.getElementById('hitboxCanvas');
+  const ctx = cv.getContext('2d');
+  const sw = r.screenW || 1280;
+  const sh = r.screenH || 800;
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  const sx = cv.width / sw;
+  const sy = cv.height / sh;
+
+  const drawGroup = (list, color) => {
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    ctx.lineWidth = 2;
+    ctx.font = '11px sans-serif';
+    (list || []).forEach(b => {
+      const x = b.left * sx, y = b.top * sy, w = Math.max(4, (b.right - b.left) * sx), h = Math.max(4, (b.bottom - b.top) * sy);
+      ctx.globalAlpha = 0.18;
+      ctx.fillRect(x, y, w, h);
+      ctx.globalAlpha = 1;
+      ctx.strokeRect(x, y, w, h);
+      if (b.label) ctx.fillText(String(b.label).slice(0, 8), x + 3, Math.min(y + 13, cv.height - 3));
+    });
+  };
+  drawGroup(r.tableHitboxes, '#10b981');
+  drawGroup(r.menuHitboxes, '#3b82f6');
+  drawGroup(r.actionButtons, '#f59e0b');
+  drawGroup(r.paymentButtons, '#f59e0b');
+}
+
+async function copyScoutSession() {
+  const txt = B ? B.getScoutSessionJson() : await (await fetch(API + '/api/scout/session')).text();
+  navigator.clipboard?.writeText(txt);
+  if (B) B.toast('2단계 AI 분석용 스캔 JSON이 복사되었습니다.');
+}
+
+async function clearScout() {
+  if (B) B.clearScoutSession();
+  else await fetch(API + '/api/scout/clear', { method: 'POST' });
+  refreshScout();
+  if (B) B.toast('선발대 스캔 기록을 초기화했습니다.');
+}
+
 async function loadPair() {
   try {
     const r = await (await fetch(API + '/api/pair/info')).json();
     lastPairUri = r.pairUri || '';
-    document.getElementById('pairBox').textContent = lastPairUri || '와이파이 IP를 확인 중입니다.';
+    document.getElementById('pairBox').textContent = lastPairUri || '와이파이 IP 확인 중';
   } catch (e) {}
 }
-function copyPair() {
-  if (!lastPairUri) return;
-  navigator.clipboard?.writeText(lastPairUri);
-  if (B) B.toast('페어링 코드 복사됨');
-}
+function copyPair() { if (lastPairUri) { navigator.clipboard?.writeText(lastPairUri); if (B) B.toast('복사됨'); } }
 
 async function refreshHome() {
   try {
     const h = await (await fetch(API + '/api/health')).json();
     const acc = !!h.accessibilityConnected;
+    document.getElementById('accMini').textContent = acc ? '켜짐' : '꺼짐';
     const ab = document.getElementById('accBadge');
-    ab.textContent = acc ? '연결됨' : '꺼짐 (켜기 필요)';
+    ab.textContent = acc ? '연결됨' : '꺼짐';
     ab.className = 'pill ' + (acc ? 'ok' : 'bad');
+
+    const cfgBadge = document.getElementById('cfgStateBadge');
+    cfgBadge.textContent = h.posConfigured ? '포스 규칙: 적용됨' : '포스 규칙: 백지 상태';
+    cfgBadge.className = 'pill ' + (h.posConfigured ? 'ok' : 'neutral');
+
     document.getElementById('statusLine').textContent = `${h.storeName} · IP ${(h.ips||[]).join(', ')}:${h.port}`;
     if (h.modules) {
       document.getElementById('mServing').checked = !!h.modules.serving;
@@ -177,7 +297,7 @@ async function refreshHome() {
     const ph = await (await fetch(API + '/api/phones')).json();
     const list = ph.phones || [];
     document.getElementById('phonesList').innerHTML = list.length
-      ? list.map(p => `<div style="padding:6px 0;border-bottom:1px solid var(--line);"><b>${p.name}</b> (${p.role}) · ${p.ip} · ${p.online ? '<span style="color:#0f766e">온라인</span>' : '오프라인'}</div>`).join('')
+      ? list.map(p => `<div style="padding:6px 0;border-bottom:1px solid var(--line);"><b>${esc(p.name)}</b> (${esc(p.role)}) · ${esc(p.ip)} · ${p.online ? '<span style="color:#0f766e">온라인</span>' : '오프라인'}</div>`).join('')
       : '아직 연결된 기기가 없습니다.';
   } catch (e) {}
 }
@@ -194,53 +314,29 @@ function connectSse() {
       const st = JSON.parse(ev.data);
       const active = (st.tickets || []).filter(t => !t.cooked && !t.voided).length;
       document.getElementById('ticketCount').textContent = active;
+      refreshScout();
     });
-    es.onerror = () => {
-      const b = document.getElementById('sseBadge');
-      b.textContent = '재연결 중';
-      b.className = 'pill bad';
-    };
   } catch (e) {}
 }
 
-async function scanPosUi() {
-  if (B) {
-    const json = B.triggerPosUiScan();
-    document.getElementById('scanPreview').value = json;
-    return;
-  }
-  const res = await fetch(API + '/api/pos/scan', { method: 'POST' });
-  document.getElementById('scanPreview').value = await res.text();
-}
-
 async function loadPosConfig() {
-  if (B) {
-    document.getElementById('posCfgEditor').value = B.getPosConfigJson();
-    return;
-  }
-  document.getElementById('posCfgEditor').value = await (await fetch(API + '/api/pos/config')).text();
+  document.getElementById('posCfgEditor').value = B ? B.getPosConfigJson() : await (await fetch(API + '/api/pos/config')).text();
 }
-
 async function savePosConfig() {
   const txt = document.getElementById('posCfgEditor').value;
   if (B) {
     const r = JSON.parse(B.savePosConfigJson(txt));
-    B.toast(r.ok ? 'pos_config 적용됨' : ('오류: ' + r.error));
-    return;
-  }
-  const r = await (await fetch(API + '/api/pos/config', { method: 'POST', body: txt })).json();
-  alert(r.ok ? '적용됨' : r.error);
-}
-
-async function resetPreset() {
-  if (B) {
-    B.resetPosConfigPreset();
-    loadPosConfig();
-    B.toast('이지포스 기본 프리셋으로 복원됨');
+    B.toast(r.ok ? '규칙 적용됨' : ('오류: ' + r.error));
   } else {
-    await fetch(API + '/api/pos/config/reset', { method: 'POST' });
-    loadPosConfig();
+    await fetch(API + '/api/pos/config', { method: 'POST', body: txt });
   }
+  refreshHome();
+}
+async function clearPosConfig() {
+  if (B) { B.clearPosConfig(); B.toast('백지 상태로 초기화됨'); }
+  else await fetch(API + '/api/pos/config/clear', { method: 'POST' });
+  loadPosConfig();
+  refreshHome();
 }
 
 async function saveModules() {
@@ -254,27 +350,13 @@ async function saveModules() {
   await fetch(API + '/api/modules', { method: 'POST', body: JSON.stringify(body) });
   if (B) B.toast('모듈 설정 저장됨');
 }
+async function loadMenu() { document.getElementById('menuEditor').value = await (await fetch(API + '/api/menu')).text(); }
+async function saveMenu() { await fetch(API + '/api/menu', { method: 'POST', body: document.getElementById('menuEditor').value }); if (B) B.toast('메뉴 저장됨'); }
+async function exportBackup() { const t = await (await fetch(API + '/api/backup/export')).text(); navigator.clipboard?.writeText(t); if (B) B.toast('백업 복사됨'); }
+async function loadDiag() { const d = await (await fetch(API + '/api/pos/diag')).json(); document.getElementById('diagBox').textContent = (d.logs || []).join('\n') || '로그 없음'; }
+function esc(s) { return String(s || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 
-async function loadMenu() {
-  document.getElementById('menuEditor').value = await (await fetch(API + '/api/menu')).text();
-}
-
-async function saveMenu() {
-  const r = await (await fetch(API + '/api/menu', { method: 'POST', body: document.getElementById('menuEditor').value })).json();
-  if (B) B.toast(r.ok ? '메뉴 저장됨' : ('오류: ' + r.error));
-}
-
-async function exportBackup() {
-  const txt = await (await fetch(API + '/api/backup/export')).text();
-  navigator.clipboard?.writeText(txt);
-  if (B) B.toast('백업 JSON이 클립보드에 복사되었습니다.');
-}
-
-async function loadDiag() {
-  const d = await (await fetch(API + '/api/pos/diag')).json();
-  document.getElementById('diagBox').textContent = (d.logs || []).join('\n') || '로그 없음';
-}
-
+refreshScout();
 loadPair();
 refreshHome();
 connectSse();

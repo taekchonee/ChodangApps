@@ -20,6 +20,7 @@ import com.chodang.unified.net.NsdDiscoverer
 import com.chodang.unified.net.PosHubService
 import com.chodang.unified.net.TransportSelector
 import com.chodang.unified.pos.ServeAccessibilityService
+import com.chodang.unified.scout.PosScoutStore
 import org.json.JSONObject
 import java.net.URLEncoder
 
@@ -59,6 +60,7 @@ class UnifiedBridge(
             .put("alertConnected", StaffAlertService.isConnected)
             .put("alertStatus", StaffAlertService.statusText)
             .put("accessibilityConnected", ServeAccessibilityService.instance != null)
+            .put("posConfigured", PosConfigStore.isConfigured(activity))
             .put("btStatus", btGuard.statusJson())
             .put("modules", db.getEntitlement().toJson())
             .put("extensionSlot", ext.slotName)
@@ -196,9 +198,36 @@ class UnifiedBridge(
     }
 
     @JavascriptInterface
-    fun resetPosConfigPreset(): String {
-        val cfg = PosConfigStore.resetToEasyPosPreset(activity)
+    fun isPosConfigured(): Boolean = PosConfigStore.isConfigured(activity)
+
+    @JavascriptInterface
+    fun clearPosConfig(): String {
+        val cfg = PosConfigStore.clearConfig(activity)
         return JSONObject().put("ok", true).put("config", cfg.toJson()).toString()
+    }
+
+    @JavascriptInterface
+    fun startScoutOverlay(): String {
+        val svc = ServeAccessibilityService.instance
+            ?: return JSONObject().put("ok", false).put("reason", "먼저 접근성(포스 서빙 표시) 권한을 켜 주세요.").toString()
+        svc.startScoutOverlay()
+        return JSONObject().put("ok", true).toString()
+    }
+
+    @JavascriptInterface
+    fun stopScoutOverlay() {
+        ServeAccessibilityService.instance?.stopScoutOverlay()
+    }
+
+    @JavascriptInterface
+    fun getScoutReportJson(): String = PosScoutStore.getReport(activity).toJson().toString(2)
+
+    @JavascriptInterface
+    fun getScoutSessionJson(): String = PosScoutStore.getSessionJson(activity).toString(2)
+
+    @JavascriptInterface
+    fun clearScoutSession() {
+        PosScoutStore.clear(activity)
     }
 
     @JavascriptInterface

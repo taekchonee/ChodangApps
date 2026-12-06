@@ -23,6 +23,7 @@ import com.chodang.unified.core.PosConfig
 import com.chodang.unified.core.PosConfigStore
 import com.chodang.unified.core.PosLedgerDb
 import com.chodang.unified.core.RolePrefs
+import com.chodang.unified.scout.PosScoutOverlay
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -84,6 +85,7 @@ class ServeAccessibilityService : AccessibilityService() {
 
     private lateinit var receiptSkipper: ReceiptSkipper
     private lateinit var voiceRunner: VoiceOrderRunner
+    private lateinit var scoutOverlay: PosScoutOverlay
 
     private val periodicScan = object : Runnable {
         override fun run() {
@@ -121,6 +123,12 @@ class ServeAccessibilityService : AccessibilityService() {
         runtime.orderRunner = voiceRunner
 
         attachOverlayView()
+        scoutOverlay = PosScoutOverlay(
+            service = this,
+            wm = wm,
+            lastWindowClassProvider = { lastWindowClass },
+            onCaptured = { _ -> runtime.onPushStateChanged?.invoke() }
+        )
         receiptSkipper.start()
         main.postDelayed(periodicScan, 800L)
         DiagLog.add("접근성 서비스 연결됨 (${PosConfigStore.current(this).displayName})")
@@ -128,6 +136,7 @@ class ServeAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         main.removeCallbacks(periodicScan)
+        runCatching { scoutOverlay.hide() }
         runCatching { receiptSkipper.stop() }
         detachAllOverlays()
         runtime.orderRunner = null
@@ -139,9 +148,12 @@ class ServeAccessibilityService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
+        val pkg = event.packageName?.toString().orEmpty()
+        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && pkg != packageName) {
+            lastWindowClass = event.className?.toString().orEmpty()
+        }
         if (prefs.role != DeviceRole.POS) return
         val cfg = PosConfigStore.current(this)
-        val pkg = event.packageName?.toString().orEmpty()
         if (!cfg.matchesPackage(pkg)) return
 
         val now = System.currentTimeMillis()
@@ -206,6 +218,16 @@ class ServeAccessibilityService : AccessibilityService() {
     }
 
     fun lastScannedTree(): JSONObject = lastCapturedTree
+
+    fun startScoutOverlay() {
+        main.post { scoutOverlay.show() }
+    }
+
+    fun stopScoutOverlay() {
+        main.post { scoutOverlay.hide() }
+    }
+
+    fun isScoutRunning(): Boolean = ::scoutOverlay.isInitialized && scoutOverlay.isShowing
 
     private fun isSaleOpen(): Boolean = PosConfigStore.current(this).isSaleWindow(lastWindowClass)
 

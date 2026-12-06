@@ -11,6 +11,7 @@ import com.chodang.unified.pos.DiagLog
 import com.chodang.unified.pos.PosCoreRuntime
 import com.chodang.unified.pos.ServeAccessibilityService
 import com.chodang.unified.pos.VoiceOrderRunner
+import com.chodang.unified.scout.PosScoutStore
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedInputStream
@@ -202,6 +203,7 @@ class PosHubServer(
                     .put("port", port)
                     .put("ips", JSONArray(ips))
                     .put("accessibilityConnected", ServeAccessibilityService.instance != null)
+                    .put("posConfigured", PosConfigStore.isConfigured(app))
                     .put("modules", db.getEntitlement().toJson())
                 writeJson(out, 200, o.toString())
             }
@@ -475,9 +477,37 @@ class PosHubServer(
                 }
             }
 
-            path == "/api/pos/config/reset" && method == "POST" -> {
-                val cfg = PosConfigStore.resetToEasyPosPreset(app)
+            path == "/api/pos/config/clear" && method == "POST" -> {
+                val cfg = PosConfigStore.clearConfig(app)
                 writeJson(out, 200, JSONObject().put("ok", true).put("config", cfg.toJson()).toString())
+            }
+
+            path == "/api/scout/report" -> {
+                writeJson(out, 200, PosScoutStore.getReport(app).toJson().toString(2))
+            }
+
+            path == "/api/scout/session" -> {
+                writeJson(out, 200, PosScoutStore.getSessionJson(app).toString(2))
+            }
+
+            path == "/api/scout/clear" && method == "POST" -> {
+                PosScoutStore.clear(app)
+                writeJson(out, 200, """{"ok":true}""")
+            }
+
+            path == "/api/scout/start" && method == "POST" -> {
+                val svc = ServeAccessibilityService.instance
+                if (svc != null) {
+                    svc.startScoutOverlay()
+                    writeJson(out, 200, """{"ok":true}""")
+                } else {
+                    writeJson(out, 200, """{"ok":false,"reason":"먼저 접근성 권한을 켜 주세요."}""")
+                }
+            }
+
+            path == "/api/scout/stop" && method == "POST" -> {
+                ServeAccessibilityService.instance?.stopScoutOverlay()
+                writeJson(out, 200, """{"ok":true}""")
             }
 
             path == "/api/pos/scan" -> {
