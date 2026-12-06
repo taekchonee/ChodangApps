@@ -142,7 +142,8 @@
         <p id="gradeSummary" style="font-size:14px;line-height:1.55;margin:10px 0;"></p>
         <div class="stat-row"><span>감지된 포스 앱</span><b id="scPkg">-</b></div>
         <div class="stat-row"><span>테이블 히트박스</span><b id="scTables">0곳</b></div>
-        <div class="stat-row"><span>메뉴 버튼</span><b id="scMenus">0개</b></div>
+        <div class="stat-row"><span>구역·층 탭</span><b id="scZones">0개</b></div>
+        <div class="stat-row"><span>식당 메뉴 버튼</span><b id="scMenus">0개</b></div>
         <div class="stat-row"><span>주문·기능 버튼</span><b id="scActions">0개</b></div>
         <div class="stat-row"><span>결제·영수증 버튼</span><b id="scPay">0개</b></div>
         <div id="scWarnings" style="margin-top:8px;font-size:12px;color:var(--warn);"></div>
@@ -153,7 +154,7 @@
 
       <div class="card">
         <div style="font-weight:700;">🗺️ 감지된 유효 히트박스 미리보기</div>
-        <div style="font-size:12px;color:var(--muted);">초록=테이블 · 파랑=메뉴 · 주황=기능/결제</div>
+        <div style="font-size:12px;color:var(--muted);">초록=테이블 · 보라=구역·층 탭 · 파랑=식당 메뉴 · 주황=주문·기능</div>
         <canvas id="hitboxCanvas" width="640" height="400"></canvas>
         <div id="sampleMenuBox" style="font-size:12px;color:var(--muted);margin-top:8px;"></div>
       </div>
@@ -238,6 +239,10 @@ function refresh() {
       document.getElementById('gradeSummary').textContent = r.summary || '';
       document.getElementById('scPkg').textContent = r.detectedPackage || '-';
       document.getElementById('scTables').textContent = (r.tableCount || 0) + '곳';
+      const zones = r.zoneTabs || [];
+      document.getElementById('scZones').textContent = zones.length
+        ? zones.length + '개 (' + zones.map(z => z.label).join(', ') + ')'
+        : '0개';
       document.getElementById('scMenus').textContent = (r.menuCount || 0) + '개';
       document.getElementById('scActions').textContent = ((r.actionButtons || []).length) + '개';
       document.getElementById('scPay').textContent = ((r.paymentButtons || []).length) + '개';
@@ -272,6 +277,7 @@ function drawHitboxes(r) {
     });
   };
   drawGroup(r.tableHitboxes, '#10b981');
+  drawGroup(r.zoneTabs, '#a855f7');
   drawGroup(r.menuHitboxes, '#3b82f6');
   drawGroup(r.actionButtons, '#f59e0b');
   drawGroup(r.paymentButtons, '#f59e0b');

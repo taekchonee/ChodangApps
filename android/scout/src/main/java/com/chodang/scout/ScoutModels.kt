@@ -133,6 +133,7 @@ data class ScoutReport(
     val screenH: Int,
     val tableCount: Int,
     val tableHitboxes: List<HitboxItem>,
+    val zoneTabs: List<HitboxItem> = emptyList(),
     val menuCount: Int,
     val sampleMenus: List<String>,
     val menuHitboxes: List<HitboxItem>,
@@ -151,6 +152,7 @@ data class ScoutReport(
         .put("screenH", screenH)
         .put("tableCount", tableCount)
         .put("tableHitboxes", JSONArray().apply { tableHitboxes.forEach { put(it.toJson()) } })
+        .put("zoneTabs", JSONArray().apply { zoneTabs.forEach { put(it.toJson()) } })
         .put("menuCount", menuCount)
         .put("sampleMenus", JSONArray(sampleMenus))
         .put("menuHitboxes", JSONArray().apply { menuHitboxes.forEach { put(it.toJson()) } })

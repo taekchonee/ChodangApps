@@ -53,6 +53,7 @@ object ScoutAnalyzer {
         val primary = tablesSnap ?: orderSnap ?: paymentSnap!!
 
         val tableHitboxes = tablesSnap?.let { extractTableHitboxes(it) } ?: emptyList()
+        val zoneTabs = tablesSnap?.let { extractZoneTabs(it, tableHitboxes) } ?: emptyList()
         val (menuHitboxes, actionButtons) = orderSnap?.let { extractOrderElements(it) } ?: (emptyList<HitboxItem>() to emptyList())
         val paymentButtons = paymentSnap?.let { extractPaymentButtons(it) } ?: emptyList()
 
@@ -114,6 +115,7 @@ object ScoutAnalyzer {
             screenH = primary.screenH,
             tableCount = tCnt,
             tableHitboxes = tableHitboxes,
+            zoneTabs = zoneTabs,
             menuCount = mCnt,
             sampleMenus = menuHitboxes.map { it.label }.distinct().take(16),
             menuHitboxes = menuHitboxes,
@@ -186,6 +188,48 @@ object ScoutAnalyzer {
             HitboxItem(n.primaryLabel, n.left, n.top, n.right, n.bottom, n.clickable, n.longClickable)
         }
         return deduplicateByBounds(filterRepeatedSizeCluster(gridCandidates))
+    }
+
+    /**
+     * 테이블 그리드 바로 위 가로 띠에서 '구역·층 탭'(예: 테이블, 1층, 2층, 홀, 룸 등)을 추출합니다.
+     */
+    fun extractZoneTabs(snap: ScoutStageSnapshot, tableHitboxes: List<HitboxItem>): List<HitboxItem> {
+        val zoneWordRe = Regex("(테이블|홀|룸|테라스|야외|본관|별관|단체|창가|\\d+층|\\d+관)")
+        val toolbarSkip = setOf("직전영수증", "상품등록", "메뉴OFF", "메뉴ON", "총매출", "매출", "닫기", "X", "검색", "설정", "마감", "남은 서빙 없음")
+        val minY = (snap.screenH * 0.07).toInt()
+        val maxY = if (tableHitboxes.isNotEmpty()) (tableHitboxes.minOf { it.top } + 16) else (snap.screenH * 0.30).toInt()
+
+        val candidates = snap.nodes.filter { n ->
+            val lbl = n.primaryLabel
+            lbl.isNotBlank() &&
+                lbl.length <= 12 &&
+                lbl !in toolbarSkip &&
+                !TABLE_NUM_RE.matches(lbl) &&
+                n.top in minY..maxY &&
+                n.width in 45..280 &&
+                n.height in 24..115 &&
+                (zoneWordRe.containsMatchIn(lbl) || n.clickable)
+        }
+        if (candidates.isEmpty()) return emptyList()
+
+        // 구역/층 키워드가 있는 탭이 위치한 가로줄을 우선 선택해 우측으로 확장된 탭까지 함께 포착
+        val anchor = candidates.firstOrNull { zoneWordRe.containsMatchIn(it.primaryLabel) } ?: candidates.first()
+        val rowTabs = candidates
+            .filter { abs(it.centerY - anchor.centerY) <= 32 }
+            .sortedBy { it.left }
+            .map { n ->
+                HitboxItem(
+                    label = n.primaryLabel,
+                    left = n.left,
+                    top = n.top,
+                    right = n.right,
+                    bottom = n.bottom,
+                    clickable = n.clickable,
+                    longClickable = n.longClickable,
+                    detail = "zone"
+                )
+            }
+        return deduplicateByBounds(rowTabs)
     }
 
     /**

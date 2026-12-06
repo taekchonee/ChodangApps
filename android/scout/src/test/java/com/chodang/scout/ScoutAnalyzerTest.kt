@@ -68,6 +68,9 @@ class ScoutAnalyzerTest {
             screenH = 800,
             nodes = listOf(
                 ScoutNode(1, "Button", "b1", "총매출", "", true, false, 950, 20, 1080, 70),
+                // 테이블 그리드 위 구역·층 탭 (1층, 2층)
+                ScoutNode(1, "Button", "z1", "1층", "", true, false, 200, 110, 310, 160),
+                ScoutNode(1, "Button", "z2", "2층", "", true, false, 320, 110, 430, 160),
                 ScoutNode(1, "Button", "b2", "분할", "", true, false, 10, 220, 120, 270),
                 ScoutNode(1, "Button", "b3", "이동", "", true, false, 10, 280, 120, 330),
                 ScoutNode(1, "TextView", "cnt0", "0", "", false, false, 90, 480, 120, 510),
@@ -84,6 +87,8 @@ class ScoutAnalyzerTest {
         assertEquals(listOf("11", "12", "포장0"), tables.map { it.label })
         assertEquals(200, tables[0].left)
         assertEquals(380, tables[0].right)
+        val zones = ScoutAnalyzer.extractZoneTabs(mixedSnap, tables)
+        assertEquals(listOf("1층", "2층"), zones.map { it.label })
     }
 
     @Test
