@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">포스 선발대</string>
+    <string name="service_label">포스 선발대 진단</string>
+    <string name="service_desc">포스 화면의 테이블과 메뉴 버튼 위치를 읽기 전용으로 촬영해 호환성(가능 여부)만 사전 진단합니다.</string>
+</resources>

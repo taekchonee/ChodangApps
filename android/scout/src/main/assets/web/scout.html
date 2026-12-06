@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>포스 선발대</title>
+<style>
+  :root{--bg:#f8fafc;--card:#fff;--ink:#0f172a;--muted:#475569;--line:#e2e8f0;--brand:#0f766e;--blue:#2563eb;--warn:#d97706;--err:#dc2626;}
+  *{box-sizing:border-box;font-family:-apple-system,BlinkMacSystemFont,"Malgun Gothic",sans-serif;}
+  body{margin:0;background:var(--bg);color:var(--ink);padding:18px 16px;max-width:920px;margin:auto;}
+  .welcome-wrap{max-width:600px;margin:10px auto;}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:20px;margin-bottom:12px;box-shadow:0 4px 16px rgba(15,23,42,.04);}
+  h1{font-size:22px;margin:0 0 8px;line-height:1.35;}
+  .sub{font-size:14px;color:var(--muted);line-height:1.6;margin:0 0 12px;}
+  .notice-list{background:#f1f5f9;border-radius:14px;padding:12px 16px;margin:12px 0;}
+  .notice-item{display:flex;gap:10px;align-items:flex-start;font-size:14px;line-height:1.5;margin:8px 0;}
+  .btn{padding:11px 14px;border:1px solid var(--line);border-radius:11px;background:#fff;font-size:14px;font-weight:700;cursor:pointer;}
+  .btn-primary{background:var(--brand);color:#fff;border-color:var(--brand);width:100%;padding:15px;font-size:16px;}
+  .btn-blue{background:var(--blue);color:#fff;border-color:var(--blue);}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px;}
+  .pill{padding:4px 10px;border-radius:99px;font-size:12px;font-weight:800;display:inline-block;}
+  .ok{background:#dcfce7;color:#166534;}
+  .warn{background:#fef3c7;color:#92400e;}
+  .bad{background:#fee2e2;color:#991b1b;}
+  .neutral{background:#e2e8f0;color:#334155;}
+  .stat-row{display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px dashed var(--line);font-size:13px;}
+  canvas{width:100%;max-width:640px;background:#0f172a;border-radius:12px;border:1px solid #334155;display:block;margin-top:8px;}
+  .hidden{display:none;}
+  .dev-bar{text-align:center;margin-top:12px;}
+  .dev-btn{background:none;border:none;color:#94a3b8;font-size:12px;cursor:pointer;padding:6px 10px;}
+  input{width:100%;padding:9px 11px;border:1px solid var(--line);border-radius:9px;font-size:13px;}
+</style>
+</head>
+<body>
+
+  <!-- 1. 첫 화면: 선발대 인사 & 사전 동의 -->
+  <section id="welcomeView" class="welcome-wrap">
+    <div class="card">
+      <h1>🕵️ 안녕하세요, 포스 선발대입니다!</h1>
+      <p class="sub">
+        사장님의 포스기에서 저희 솔루션이 제대로 작동하는지 <b>결제 전에 무료(0원)</b>로 먼저 확인해 드립니다.<br>
+        지금부터 포스기 화면 구성을 잠시 읽어 봐도 될까요?
+      </p>
+
+      <div class="notice-list">
+        <div class="notice-item"><span>⏰</span><div><b>영업시간이 아닌 한가한 시간</b>에 실행해 주세요. (포스 화면을 2~3번 눌러 보셔야 합니다)</div></div>
+        <div class="notice-item"><span>⏱️</span><div>진단이 끝나는 데 걸리는 시간은 <b>약 1~2분</b>입니다.</div></div>
+        <div class="notice-item"><span>🔒</span><div>전화번호·카드번호·긴 숫자는 자동 가림 처리되며, 포스 설정은 절대 바꾸지 않습니다.</div></div>
+      </div>
+
+      <button class="btn btn-primary" onclick="startScout()">✅ 네, 지금 포스기 진단 시작할게요!</button>
+    </div>
+
+    <div class="dev-bar">
+      <button class="dev-btn" onclick="onUpdateClick()">🔄 앱 업데이트</button>
+      <button class="dev-btn" onclick="toggleUpdatePanel()">주소 설정</button>
+    </div>
+  </section>
+
+  <!-- 2. 진단 결과 화면 -->
+  <section id="reportView" class="hidden">
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+      <div>
+        <div style="font-size:19px;font-weight:800;">🕵️ 내 포스기 무료 진단 결과</div>
+        <div id="accStateLine" style="font-size:12px;color:var(--muted);">접근성 상태 확인 중...</div>
+      </div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+        <button class="btn btn-blue" onclick="startScout()">선발대 다시 띄우기</button>
+        <button class="btn" onclick="resetScout()">초기화</button>
+        <button class="btn" onclick="onUpdateClick()">🔄 업데이트</button>
+      </div>
+    </div>
+
+    <div class="grid">
+      <div class="card">
+        <div style="font-weight:700;margin-bottom:8px;">판정 등급 (API 비용 0원)</div>
+        <div id="gradeBadge" class="pill neutral">-</div>
+        <p id="gradeSummary" style="font-size:13px;line-height:1.55;margin:10px 0;"></p>
+        <div class="stat-row"><span>감지된 포스 앱</span><b id="scPkg">-</b></div>
+        <div class="stat-row"><span>테이블 히트박스</span><b id="scTables">0곳</b></div>
+        <div class="stat-row"><span>메뉴 버튼</span><b id="scMenus">0개</b></div>
+        <div class="stat-row"><span>주문·기능 버튼</span><b id="scActions">0개</b></div>
+        <div class="stat-row"><span>결제·영수증 버튼</span><b id="scPay">0개</b></div>
+        <div id="scWarnings" style="margin-top:8px;font-size:12px;color:var(--warn);"></div>
+        <div style="margin-top:12px;">
+          <button class="btn" style="width:100%;" onclick="copySession()">📋 2단계 AI 설정용 스캔 데이터 복사</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div style="font-weight:700;">🗺️ 감지된 유효 히트박스 미리보기</div>
+        <div style="font-size:12px;color:var(--muted);">초록=테이블 · 파랑=메뉴 · 주황=기능/결제</div>
+        <canvas id="hitboxCanvas" width="640" height="400"></canvas>
+        <div id="sampleMenuBox" style="font-size:12px;color:var(--muted);margin-top:8px;"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 인라인 개발용 업데이트 주소 입력창 (WebView prompt() 대신 사용) -->
+  <div id="updatePanel" class="card hidden" style="max-width:600px;margin:10px auto;padding:14px;">
+    <div style="font-size:12px;color:var(--muted);margin-bottom:6px;">개발 PC 업데이트 주소 (1번 저장하면 다음엔 원클릭 업데이트)</div>
+    <div style="display:flex;gap:8px;">
+      <input id="devUrlInput" placeholder="예: 192.168.0.100:8765" style="flex:2;">
+      <button class="btn btn-blue" style="flex:1;" onclick="runInputUpdate()">다운로드</button>
+      <button class="btn" onclick="document.getElementById('updatePanel').classList.add('hidden')">닫기</button>
+    </div>
+  </div>
+
+<script>
+const B = window.ScoutBridge;
+
+function refresh() {
+  if (!B) return;
+  try {
+    const st = JSON.parse(B.getStateJson());
+    const r = st.report || {};
+    const scanned = r.grade && r.grade !== 'NOT_SCANNED';
+    document.getElementById('welcomeView').classList.toggle('hidden', scanned);
+    document.getElementById('reportView').classList.toggle('hidden', !scanned);
+    document.getElementById('accStateLine').textContent = st.accessibilityConnected
+      ? '접근성 연결됨'
+      : '접근성 꺼짐 (선발대 다시 띄우기를 눌러 켜 주세요)';
+
+    if (scanned) {
+      const gb = document.getElementById('gradeBadge');
+      gb.textContent = r.gradeTitle || r.grade;
+      gb.className = 'pill ' + (r.grade === 'GRADE_A' ? 'ok' : r.grade === 'GRADE_B' ? 'warn' : 'bad');
+      document.getElementById('gradeSummary').textContent = r.summary || '';
+      document.getElementById('scPkg').textContent = r.detectedPackage || '-';
+      document.getElementById('scTables').textContent = (r.tableCount || 0) + '곳';
+      document.getElementById('scMenus').textContent = (r.menuCount || 0) + '개';
+      document.getElementById('scActions').textContent = ((r.actionButtons || []).length) + '개';
+      document.getElementById('scPay').textContent = ((r.paymentButtons || []).length) + '개';
+      document.getElementById('scWarnings').innerHTML = (r.warnings || []).map(w => '⚠️ ' + esc(w)).join('<br>');
+      document.getElementById('sampleMenuBox').textContent = (r.sampleMenus && r.sampleMenus.length)
+        ? '감지된 메뉴 예시: ' + r.sampleMenus.join(', ')
+        : '';
+      drawHitboxes(r);
+    }
+  } catch (e) {}
+}
+
+window.__onScoutResume = refresh;
+
+function startScout() {
+  if (B) B.startScoutFlow();
+}
+
+function resetScout() {
+  if (!B) return;
+  B.clearSession();
+  refresh();
+}
+
+function copySession() {
+  if (B) B.copySessionToClipboard();
+}
+
+function drawHitboxes(r) {
+  const cv = document.getElementById('hitboxCanvas');
+  const ctx = cv.getContext('2d');
+  const sw = r.screenW || 1280;
+  const sh = r.screenH || 800;
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  const sx = cv.width / sw;
+  const sy = cv.height / sh;
+
+  const drawGroup = (list, color) => {
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    ctx.lineWidth = 2;
+    ctx.font = '11px sans-serif';
+    (list || []).forEach(b => {
+      const x = b.left * sx, y = b.top * sy, w = Math.max(4, (b.right - b.left) * sx), h = Math.max(4, (b.bottom - b.top) * sy);
+      ctx.globalAlpha = 0.2;
+      ctx.fillRect(x, y, w, h);
+      ctx.globalAlpha = 1;
+      ctx.strokeRect(x, y, w, h);
+      if (b.label) ctx.fillText(String(b.label).slice(0, 8), x + 3, Math.min(y + 13, cv.height - 3));
+    });
+  };
+  drawGroup(r.tableHitboxes, '#10b981');
+  drawGroup(r.menuHitboxes, '#3b82f6');
+  drawGroup(r.actionButtons, '#f59e0b');
+  drawGroup(r.paymentButtons, '#f59e0b');
+}
+
+function toggleUpdatePanel() {
+  const p = document.getElementById('updatePanel');
+  p.classList.toggle('hidden');
+  if (B && !document.getElementById('devUrlInput').value) {
+    document.getElementById('devUrlInput').value = B.getDevUpdateUrl() || '';
+  }
+}
+
+function onUpdateClick() {
+  if (!B) return;
+  const saved = B.getDevUpdateUrl();
+  if (saved) B.runDevUpdate(saved);
+  else toggleUpdatePanel();
+}
+
+function runInputUpdate() {
+  if (!B) return;
+  const u = document.getElementById('devUrlInput').value.trim();
+  if (!u) { B.toast('주소를 입력해 주세요'); return; }
+  B.runDevUpdate(u);
+}
+
+function esc(s) { return String(s || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+refresh();
+</script>
+</body>
+</html>
