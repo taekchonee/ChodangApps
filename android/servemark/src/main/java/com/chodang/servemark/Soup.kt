@@ -46,6 +46,12 @@ class Soup(context: Context) {
         const val RICE_DONE_SAY = "취사가 완료되었습니다. 밥을 저어주세요"
         const val RICE_STIR_DELAY_MS = 5L * 60_000L
         const val PHASE_COOKING = "cooking"
+        /** 뜸 깜빡임 방지: 취사중 → 보온/대기로 내려간 신호는 이 시간 동안 계속 유지돼야 인정 (전력이 250W 근처에서 흔들림) */
+        const val COOKER_DROP_CONFIRM_MS = 3L * 60_000L
+        /** 타이머가 끝나도 밥솥이 아직 취사 중(뜸)이면 완료를 미루는 최대 시간 */
+        const val RICE_STEAM_MAX_MS = 10L * 60_000L
+        /** 취사 중 전력 기록 간격 */
+        const val COOKER_LOG_EVERY_MS = 60_000L
         const val PHASE_WARMING = "warming"
         const val PHASE_IDLE = "idle"
         /** 1/4 바트 : 1/2 바트 = 1 : 1.5 → 1배치의 0.4 / 0.6 */
@@ -250,16 +256,26 @@ class Soup(context: Context) {
     /** HA 스마트플러그 실시간 전력량 기반 3단계(취사중·보온중·대기중) 반영 (/api/dash?cooker=...&power=...) */
     @Synchronized fun updateCookerStatus(status: String, powerWatts: Double? = null): String {
         val now = System.currentTimeMillis()
-        val nextPhase = normalizeCookerPhase(status, powerWatts)
-        if (nextPhase.isEmpty()) return ""
+        val rawNext = normalizeCookerPhase(status, powerWatts)
+        if (rawNext.isEmpty()) return ""
         val prevPhase = rawCookerPhase(now)
         val prevSince = prefs.getLong("cooker_phase_since", 0L)
+        // 뜸 깜빡임 방지: 취사중 → 보온/대기로 내려간 신호는 3분 계속 유지돼야 인정하고, 그 전에는 취사중으로 둔다
+        var dropSince = prefs.getLong("cooker_drop_since", 0L)
+        val nextPhase = if (prevPhase == PHASE_COOKING && rawNext != PHASE_COOKING) {
+            if (dropSince <= 0L) dropSince = now
+            if (now - dropSince < COOKER_DROP_CONFIRM_MS) PHASE_COOKING else rawNext
+        } else {
+            dropSince = 0L
+            rawNext
+        }
         val label = phaseLabel(nextPhase)
         val ed = prefs.edit()
             .putString("cooker_phase", nextPhase)
             .putString("cooker_status", label)
             .putLong("cooker_status_at", now)
             .putString("cooker_status_day", today(now))
+            .putLong("cooker_drop_since", dropSince)
         var autoFinishCook = false
         if (prevPhase != nextPhase) {
             when (nextPhase) {
@@ -288,6 +304,12 @@ class Soup(context: Context) {
             Diag.add("밥솥 단계 변경: ${phaseLabel(prevPhase)} → $label$pTag")
         } else if (nextPhase != PHASE_IDLE && prevSince <= 0L) {
             ed.putLong("cooker_phase_since", now)
+        }
+        if (powerWatts != null && (nextPhase == PHASE_COOKING || prevPhase == PHASE_COOKING) &&
+            now - prefs.getLong("cooker_log_at", 0L) >= COOKER_LOG_EVERY_MS) {
+            ed.putLong("cooker_log_at", now)
+            val hold = if (rawNext != nextPhase) " (보온 전환 확인 중)" else ""
+            Diag.add("밥솥 전력 ${"%.0f".format(powerWatts)}W · ${phaseLabel(nextPhase)}$hold")
         }
         ed.apply()
         if (autoFinishCook) {
@@ -864,7 +886,16 @@ class Soup(context: Context) {
         if (!started(RICE)) return
         ensureRiceDay(now)
         val c = cooking()
-        val done = c.filter { it <= now }
+        // 뜸: 타이머가 끝나도 밥솥이 아직 취사 중이면 완료를 미루고, 최대 10분까지 기다린다
+        val steaming = rawCookerPhase(now) == PHASE_COOKING
+        val done = c.filter { it <= now && !(steaming && now - it < RICE_STEAM_MAX_MS) }
+        if (steaming && done.size < c.count { it <= now }) {
+            val logAt = prefs.getLong("steam_log_at", 0L)
+            if (now - logAt >= COOKER_LOG_EVERY_MS) {
+                prefs.edit().putLong("steam_log_at", now).apply()
+                Diag.add("공기밥 타이머 끝 · 밥솥 아직 취사 중 → 뜸으로 보고 완료를 기다림 (최대 10분)")
+            }
+        }
         if (done.isNotEmpty()) {
             c.removeAll(done)
             val pots = ricePotsForAdd()
