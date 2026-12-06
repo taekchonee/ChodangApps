@@ -28,6 +28,7 @@ class Kitchen(context: Context) {
         private const val PREPAID_DONE_KEEP = 3 * 60_000L
         /** 취소 표시를 남겨 두는 시간 */
         const val CANCEL_SHOW = 90_000L
+        private const val MAX_RECENT_SERVED = 8
 
         /** 조리가 필요한 메뉴인지 */
         fun forKitchen(name: String) = EXTRA.none { name.contains(it) }
@@ -36,6 +37,8 @@ class Kitchen(context: Context) {
 
     /** 추가 주문 한 줄 (메뉴, 수량, 추가된 시각) */
     data class Add(val name: String, var qty: Int, val at: Long)
+
+    data class ServedRecord(val table: String, val summary: String, val count: Int, val at: Long)
 
     data class Ticket(
         val id: Long,
@@ -86,6 +89,7 @@ class Kitchen(context: Context) {
     private var countJjamppong = 0
     private var countJeyuk = 0
     private val menuCounts = LinkedHashMap<String, Int>()
+    private val recentServed = mutableListOf<ServedRecord>()
 
     private fun todayStr(now: Long) = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date(now))
 
@@ -98,6 +102,7 @@ class Kitchen(context: Context) {
         countJjamppong = 0
         countJeyuk = 0
         menuCounts.clear()
+        recentServed.clear()
         saveStats()
     }
 
@@ -121,6 +126,10 @@ class Kitchen(context: Context) {
     private fun saveStats() {
         val mc = JSONObject()
         menuCounts.forEach { (k, v) -> if (v > 0) mc.put(k, v) }
+        val rs = JSONArray()
+        recentServed.forEach { r ->
+            rs.put(JSONObject().put("table", r.table).put("summary", r.summary).put("count", r.count).put("at", r.at))
+        }
         prefs.edit()
             .putString("stats_day", statsDay)
             .putLong("paid_sales", paidSales)
@@ -128,7 +137,45 @@ class Kitchen(context: Context) {
             .putInt("cnt_jjamppong", countJjamppong)
             .putInt("cnt_jeyuk", countJeyuk)
             .putString("menu_counts", mc.toString())
+            .putString("recent_served", rs.toString())
             .apply()
+    }
+
+    private fun summarizeTickets(list: List<Ticket>): Pair<String, Int> {
+        val merged = LinkedHashMap<String, Int>()
+        list.forEach { t ->
+            t.items.forEach { (k, q) ->
+                if (q > 0 && forKitchen(k)) merged[k] = (merged[k] ?: 0) + q
+            }
+        }
+        val count = merged.values.sum()
+        if (merged.isEmpty()) return "" to 0
+        val entries = merged.entries.toList()
+        val head = entries.take(2).joinToString(" · ") { "${it.key} ${it.value}" }
+        val summary = if (entries.size > 2) "$head 외 ${entries.size - 2}" else head
+        return summary to count
+    }
+
+    private fun recordRecentServed(table: String, ticketsDone: List<Ticket>, now: Long) {
+        ensureStatsDay(now)
+        val (summary, count) = summarizeTickets(ticketsDone)
+        if (summary.isBlank()) return
+        recentServed.add(0, ServedRecord(table, summary, count, now))
+        while (recentServed.size > MAX_RECENT_SERVED) recentServed.removeAt(recentServed.lastIndex)
+        saveStats()
+    }
+
+    @Synchronized fun recentServedJson(now: Long = System.currentTimeMillis()): JSONArray {
+        ensureStatsDay(now)
+        val arr = JSONArray()
+        recentServed.filter { todayStr(it.at) == statsDay }.take(6).forEach { r ->
+            arr.put(JSONObject()
+                .put("table", r.table)
+                .put("summary", r.summary)
+                .put("count", r.count)
+                .put("at", r.at))
+        }
+        return arr
     }
 
     @Synchronized fun recordSale(amount: Long, now: Long = System.currentTimeMillis()) {
@@ -381,7 +428,11 @@ class Kitchen(context: Context) {
             var c = tickets.removeAll { it.table == table && it.voided == 0L && !(it.cooked == 0L && needsCooking(it.items)) }
             tickets.filter { it.table == table && it.voided == 0L }.forEach { it.prepaid = true; c = true }
             c
-        } else tickets.removeAll { it.table == table && it.voided == 0L }
+        } else {
+            val directDone = tickets.filter { it.table == table && it.voided == 0L && it.served == 0L && it.cooked > 0L }
+            if (directDone.isNotEmpty()) recordRecentServed(table, directDone, System.currentTimeMillis())
+            tickets.removeAll { it.table == table && it.voided == 0L }
+        }
         if (forget) { lastItems.remove(table); start.remove(table); unserved.remove(table) }
         if (changed || forget) save()
     }
@@ -397,15 +448,25 @@ class Kitchen(context: Context) {
     /** 홀 서빙완료: 그 테이블 주문표를 주방 화면에서 숨깁니다. */
     @Synchronized fun serve(table: String, now: Long) {
         unserved.remove(table)
-        tickets.filter { it.table == table && it.voided == 0L && it.served == 0L }.forEach { it.served = now }
+        val target = tickets.filter { it.table == table && it.voided == 0L && it.served == 0L }
+        target.forEach { it.served = now }
+        if (target.isNotEmpty()) recordRecentServed(table, target, now)
         save()
     }
 
     /** 서빙완료 해제(잘못 누름): 가장 최근 숨긴 주문표만 되살립니다. */
     @Synchronized fun unserve(table: String) {
         unserved += table
-        tickets.filter { it.table == table && it.served > 0L && it.voided == 0L }
-            .maxByOrNull { it.served }?.let { it.served = 0L }
+        val restored = tickets.filter { it.table == table && it.served > 0L && it.voided == 0L }
+            .maxByOrNull { it.served }
+        if (restored != null) {
+            restored.served = 0L
+            val idx = recentServed.indexOfFirst { it.table == table }
+            if (idx >= 0) {
+                recentServed.removeAt(idx)
+                saveStats()
+            }
+        }
         save()
     }
 
@@ -630,6 +691,21 @@ class Kitchen(context: Context) {
         }
         val now = System.currentTimeMillis()
         ensureStatsDay(now)
+        recentServed.clear()
+        runCatching {
+            val rs = JSONArray(prefs.getString("recent_served", "[]") ?: "[]")
+            for (i in 0 until rs.length()) {
+                val o = rs.getJSONObject(i)
+                val at = o.optLong("at", 0L)
+                if (at > 0L && todayStr(at) == statsDay && recentServed.size < MAX_RECENT_SERVED) {
+                    val tbl = o.optString("table").trim()
+                    val sum = o.optString("summary").trim()
+                    if (tbl.isNotEmpty() && sum.isNotEmpty()) {
+                        recentServed += ServedRecord(tbl, sum, o.optInt("count", 0), at)
+                    }
+                }
+            }
+        }
         runCatching {
             val arr = JSONArray(prefs.getString("tickets", "[]"))
             for (i in 0 until arr.length()) {

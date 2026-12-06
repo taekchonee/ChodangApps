@@ -451,6 +451,52 @@ class TabletHub(
         return JSONObject().put("taken", taken).put("online", online).put("offline", off)
     }
 
+    /** KDS 대기 화면용 태블릿 요약 (waitJson 호출 시 Kitchen 락을 먼저 잡으므로 외부 synchronized 금지) */
+    fun summaryJson(now: Long = System.currentTimeMillis()): JSONObject {
+        val w = waitJson()
+        return synchronized(this) {
+            var taken = 0
+            var online = 0
+            val offlineNos = JSONArray()
+            slots.forEach { s ->
+                if (s.device.isNotEmpty()) {
+                    taken++
+                    if (now - s.lastSeen < 90_000L) online++ else offlineNos.put(s.no)
+                }
+            }
+            val today = dayFmt.format(Date(now))
+            val todayList = orders.values.filter { dayFmt.format(Date(it.createdAt)) == today }
+            val todayOrders = todayList.size
+            val pendingOrders = todayList.count { it.status == "PENDING" || it.status == "PROCESSING" }
+            val failedOrders = todayList.count { it.status == "FAILED" }
+            val recent = JSONArray()
+            todayList.takeLast(3).reversed().forEach { o ->
+                val head = o.posItems.take(2).joinToString(" · ") { "${it.name} ${it.qty}" }
+                val sum = if (o.posItems.size > 2) "$head 외 ${o.posItems.size - 2}" else head
+                recent.put(JSONObject()
+                    .put("table", o.table)
+                    .put("slot", o.slot)
+                    .put("status", o.status)
+                    .put("at", o.createdAt)
+                    .put("summary", sum))
+            }
+            val alertCount = alerts.count { now - it.at < ALERT_SHOW_MS }
+            JSONObject()
+                .put("totalSlots", SLOT_COUNT)
+                .put("taken", taken)
+                .put("online", online)
+                .put("offlineNos", offlineNos)
+                .put("todayOrders", todayOrders)
+                .put("pendingOrders", pendingOrders)
+                .put("failedOrders", failedOrders)
+                .put("alertCount", alertCount)
+                .put("soldOutCount", soldOut.size)
+                .put("waitMin", w.optInt("waitMin"))
+                .put("delay", w.optBoolean("delay"))
+                .put("recent", recent)
+        }
+    }
+
     @Synchronized fun adminJson(): JSONObject {
         val now = System.currentTimeMillis()
         val sl = JSONArray()

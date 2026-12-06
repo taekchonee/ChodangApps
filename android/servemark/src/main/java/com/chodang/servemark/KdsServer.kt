@@ -218,7 +218,11 @@ class KdsServer(
             .put("tofuTemp", if (tofuValid) dashTofuTemp else "")
             .put("tofuUpdatedAt", if (tofuValid) dashTofuAt else 0L)
             .put("cooker", soup.cookerStatus().ifEmpty { dashCookerStatus }))
-        tablet?.let { obj.put("tabletAlerts", it.alertsJson()) }
+        obj.put("recentServed", kitchen.recentServedJson(now))
+        tablet?.let {
+            obj.put("tabletAlerts", it.alertsJson())
+            obj.put("tabletSummary", it.summaryJson(now))
+        }
         return obj.toString()
     }
 
