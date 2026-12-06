@@ -51,6 +51,7 @@ class ScoutOverlay(
     private var detectedPosPkg: String = ""
     private var tableWindowClass: String = ""
     private var lastCapturedTables: List<HitboxItem> = emptyList()
+    private var orderRetryDone: Boolean = false
     private var autoTask: Runnable? = null
 
     fun show() {
@@ -101,6 +102,7 @@ class ScoutOverlay(
         detectedPosPkg = ""
         tableWindowClass = ""
         lastCapturedTables = emptyList()
+        orderRetryDone = false
         setGuide("🕵️ 진단할 포스 앱을 열어 주세요.\n열리면 끝까지 자동으로 진행합니다.")
         refreshButtons()
     }
@@ -249,6 +251,14 @@ class ScoutOverlay(
                 }
             }
             "order" -> {
+                if (report.menuCount == 0 && !orderRetryDone) {
+                    orderRetryDone = true
+                    phase = Phase.SCANNING_ORDER
+                    setGuide("🕵️ 메뉴판을 불러오는 중이에요...\n잠시만 기다려 주세요...")
+                    refreshButtons()
+                    scheduleAutoTask(1200L) { performCapture("order") }
+                    return
+                }
                 phase = Phase.READY_REPORT
                 setGuide(
                     "🎉 메뉴 ${report.menuCount}개 · 기능버튼 ${report.actionButtons.size}개 확인 완료!\n" +

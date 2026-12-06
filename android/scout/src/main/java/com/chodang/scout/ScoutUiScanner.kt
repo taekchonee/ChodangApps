@@ -23,8 +23,8 @@ object ScoutUiScanner {
         stage: String,
         screenW: Int,
         screenH: Int,
-        maxDepth: Int = 18,
-        maxNodes: Int = 1500
+        maxDepth: Int = 40,
+        maxNodes: Int = 3000
     ): ScoutStageSnapshot {
         val w = screenW.coerceAtLeast(1)
         val h = screenH.coerceAtLeast(1)

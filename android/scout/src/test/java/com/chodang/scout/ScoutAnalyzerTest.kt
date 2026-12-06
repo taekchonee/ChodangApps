@@ -42,16 +42,16 @@ class ScoutAnalyzerTest {
                 // 왼쪽 정산 요약 라벨 ('원'이 붙어도 메뉴로 오인하면 안 됨)
                 ScoutNode(2, "TextView", "s1", "총매출액 0원", "", false, false, 20, 460, 220, 505),
                 ScoutNode(2, "TextView", "s2", "받을금액 0원", "", false, false, 20, 550, 220, 595),
-                // 메뉴 대분류 탭 (음식 그리드 위 [메뉴], [기타])
-                ScoutNode(2, "TextView", "c1", "메뉴", "", false, false, 530, 105, 650, 165),
-                ScoutNode(2, "TextView", "c2", "기타", "", false, false, 660, 105, 780, 165),
+                // 메뉴 대분류 탭 (음식 그리드 위 [메뉴], [기타]) - 깊은 트리(depth 24)
+                ScoutNode(24, "TextView", "c1", "메뉴", "", false, false, 530, 105, 650, 165),
+                ScoutNode(24, "TextView", "c2", "기타", "", false, false, 660, 105, 780, 165),
                 // 실제 식당 음식 메뉴 타일 (1: clickable=false 단일 노드 "메뉴명 가격원", 2: 이름+가격 분리형)
-                ScoutNode(2, "TextView", "", "김치찌개 10,000원", "", false, false, 530, 210, 680, 300),
-                ScoutNode(2, "TextView", "", "모주 0원", "", false, false, 690, 210, 840, 300),
-                ScoutNode(2, "TextView", "", "세트할인 -3,000원", "", false, false, 850, 210, 1000, 300),
-                ScoutNode(2, "ViewGroup", "", "", "", false, false, 530, 310, 680, 400),
-                ScoutNode(3, "TextView", "", "제육볶음", "", false, false, 545, 325, 665, 355),
-                ScoutNode(3, "TextView", "", "12,000원", "", false, false, 545, 360, 665, 390)
+                ScoutNode(24, "TextView", "", "김치찌개 10,000원", "", false, false, 530, 210, 680, 300),
+                ScoutNode(24, "TextView", "", "모주 0원", "", false, false, 690, 210, 840, 300),
+                ScoutNode(24, "TextView", "", "세트할인 -3,000원", "", false, false, 850, 210, 1000, 300),
+                ScoutNode(24, "ViewGroup", "", "", "", false, false, 530, 310, 680, 400),
+                ScoutNode(25, "TextView", "", "제육볶음", "", false, false, 545, 325, 665, 355),
+                ScoutNode(25, "TextView", "", "12,000원", "", false, false, 545, 360, 665, 390)
             )
         )
 
