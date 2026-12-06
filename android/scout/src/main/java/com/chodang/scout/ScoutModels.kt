@@ -104,7 +104,8 @@ data class HitboxItem(
     val bottom: Int,
     val clickable: Boolean,
     val longClickable: Boolean,
-    val detail: String = ""
+    val detail: String = "",
+    val price: String = ""
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("label", label)
@@ -115,6 +116,24 @@ data class HitboxItem(
         .put("clickable", clickable)
         .put("longClickable", longClickable)
         .put("detail", detail)
+        .put("price", price)
+}
+
+data class MenuGridInfo(
+    val left: Int,
+    val top: Int,
+    val right: Int,
+    val bottom: Int,
+    val cols: Int,
+    val rows: Int
+) {
+    fun toJson(): JSONObject = JSONObject()
+        .put("left", left)
+        .put("top", top)
+        .put("right", right)
+        .put("bottom", bottom)
+        .put("cols", cols)
+        .put("rows", rows)
 }
 
 enum class ScoutGrade(val code: String, val title: String) {
@@ -134,10 +153,13 @@ data class ScoutReport(
     val tableCount: Int,
     val tableHitboxes: List<HitboxItem>,
     val zoneTabs: List<HitboxItem> = emptyList(),
+    val tablesByZone: Map<String, List<HitboxItem>> = emptyMap(),
     val menuCount: Int,
     val sampleMenus: List<String>,
     val menuCategoryTabs: List<HitboxItem> = emptyList(),
     val menuHitboxes: List<HitboxItem>,
+    val menusByCategory: Map<String, List<HitboxItem>> = emptyMap(),
+    val menuGrid: MenuGridInfo? = null,
     val actionButtons: List<HitboxItem>,
     val paymentButtons: List<HitboxItem>,
     val recommendedModules: List<String>,
@@ -154,10 +176,17 @@ data class ScoutReport(
         .put("tableCount", tableCount)
         .put("tableHitboxes", JSONArray().apply { tableHitboxes.forEach { put(it.toJson()) } })
         .put("zoneTabs", JSONArray().apply { zoneTabs.forEach { put(it.toJson()) } })
+        .put("tablesByZone", JSONObject().apply {
+            tablesByZone.forEach { (k, v) -> put(k, JSONArray().apply { v.forEach { put(it.toJson()) } }) }
+        })
         .put("menuCount", menuCount)
         .put("sampleMenus", JSONArray(sampleMenus))
         .put("menuCategoryTabs", JSONArray().apply { menuCategoryTabs.forEach { put(it.toJson()) } })
         .put("menuHitboxes", JSONArray().apply { menuHitboxes.forEach { put(it.toJson()) } })
+        .put("menusByCategory", JSONObject().apply {
+            menusByCategory.forEach { (k, v) -> put(k, JSONArray().apply { v.forEach { put(it.toJson()) } }) }
+        })
+        .apply { if (menuGrid != null) put("menuGrid", menuGrid.toJson()) }
         .put("actionButtons", JSONArray().apply { actionButtons.forEach { put(it.toJson()) } })
         .put("paymentButtons", JSONArray().apply { paymentButtons.forEach { put(it.toJson()) } })
         .put("recommendedModules", JSONArray(recommendedModules))

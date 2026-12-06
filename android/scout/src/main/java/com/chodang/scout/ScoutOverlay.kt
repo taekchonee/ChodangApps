@@ -52,6 +52,8 @@ class ScoutOverlay(
     private var tableWindowClass: String = ""
     private var lastCapturedTables: List<HitboxItem> = emptyList()
     private var orderRetryDone: Boolean = false
+    private val zoneQueue = ArrayDeque<HitboxItem>()
+    private val categoryQueue = ArrayDeque<HitboxItem>()
     private var autoTask: Runnable? = null
 
     fun show() {
@@ -103,6 +105,8 @@ class ScoutOverlay(
         tableWindowClass = ""
         lastCapturedTables = emptyList()
         orderRetryDone = false
+        zoneQueue.clear()
+        categoryQueue.clear()
         setGuide("🕵️ 진단할 포스 앱을 열어 주세요.\n열리면 끝까지 자동으로 진행합니다.")
         refreshButtons()
     }
@@ -229,28 +233,25 @@ class ScoutOverlay(
 
         val report = store.saveStage(snap)
 
-        when (stage) {
-            "tables" -> {
-                lastCapturedTables = report.tableHitboxes
-                val emptyTable = report.tableHitboxes.firstOrNull { it.detail.isBlank() }
-                if (emptyTable != null) {
-                    phase = Phase.CLICKING_EMPTY_TABLE
-                    setGuide(
-                        "✅ 테이블 ${report.tableCount}곳 확인!\n" +
-                            "이제 빈 테이블(${emptyTable.label})을 눌러 메뉴 화면을 확인하겠습니다..."
-                    )
-                    refreshButtons()
-                    scheduleAutoTask(1000L) { clickEmptyTableAndProceed(emptyTable) }
-                } else {
-                    phase = Phase.WAIT_ORDER
-                    setGuide(
-                        "✅ 테이블 ${report.tableCount}곳 확인 완료!\n" +
-                            "빈 테이블 1곳을 직접 눌러 메뉴 화면을 열어 주세요."
-                    )
-                    refreshButtons()
+        when {
+            stage == "tables" -> {
+                val currentZoneTables = ScoutAnalyzer.extractTableHitboxes(snap)
+                lastCapturedTables = currentZoneTables
+                val tabs = report.zoneTabs.take(ScoutAnalyzer.MAX_ZONE_TABS)
+                if (tabs.size >= 2 && zoneQueue.isEmpty()) {
+                    store.saveStage(snap.copy(stage = "tables:${tabs.first().label}"))
+                    tabs.drop(1).forEach { zoneQueue.addLast(it) }
+                    advanceZoneOrClickTable(report, currentZoneTables)
+                    return
                 }
+                proceedEmptyTableOrWait(report, currentZoneTables)
             }
-            "order" -> {
+            stage.startsWith("tables:") -> {
+                val currentZoneTables = ScoutAnalyzer.extractTableHitboxes(snap)
+                lastCapturedTables = currentZoneTables
+                advanceZoneOrClickTable(report, currentZoneTables)
+            }
+            stage == "order" -> {
                 if (report.menuCount == 0 && !orderRetryDone) {
                     orderRetryDone = true
                     phase = Phase.SCANNING_ORDER
@@ -259,13 +260,17 @@ class ScoutOverlay(
                     scheduleAutoTask(1200L) { performCapture("order") }
                     return
                 }
-                phase = Phase.READY_REPORT
-                setGuide(
-                    "🎉 메뉴 ${report.menuCount}개 · 기능버튼 ${report.actionButtons.size}개 확인 완료!\n" +
-                        "잠시 뒤 포스 창을 닫고 진단 결과를 보여 드릴게요..."
-                )
-                refreshButtons()
-                scheduleAutoTask(1000L) { closePosOrderWindowAndShowResult() }
+                val cats = report.menuCategoryTabs.take(ScoutAnalyzer.MAX_MENU_CATEGORY_TABS)
+                if (cats.size >= 2 && categoryQueue.isEmpty()) {
+                    store.saveStage(snap.copy(stage = "order:${cats.first().label}"))
+                    cats.drop(1).forEach { categoryQueue.addLast(it) }
+                    advanceCategoryOrFinish(report)
+                    return
+                }
+                finishOrderAndShowResult(report)
+            }
+            stage.startsWith("order:") -> {
+                advanceCategoryOrFinish(report)
             }
             else -> {
                 phase = Phase.READY_REPORT
@@ -278,20 +283,85 @@ class ScoutOverlay(
         }
     }
 
-    private fun clickEmptyTableAndProceed(target: HitboxItem) {
+    private fun advanceZoneOrClickTable(report: ScoutReport, currentZoneTables: List<HitboxItem>) {
+        val nextZone = zoneQueue.removeFirstOrNull()
+        if (nextZone != null) {
+            setGuide(
+                "🕵️ 누적 테이블 ${report.tableCount}곳 확인!\n" +
+                    "다른 구역(${nextZone.label}) 테이블 배치도 살펴볼게요..."
+            )
+            refreshButtons()
+            scheduleAutoTask(800L) {
+                tapHitbox(nextZone)
+                scheduleAutoTask(1000L) { performCapture("tables:${nextZone.label}") }
+            }
+            return
+        }
+        proceedEmptyTableOrWait(report, currentZoneTables)
+    }
+
+    private fun proceedEmptyTableOrWait(report: ScoutReport, currentZoneTables: List<HitboxItem>) {
+        val emptyTable = currentZoneTables.firstOrNull { it.detail.isBlank() }
+            ?: report.tableHitboxes.firstOrNull { it.detail.isBlank() }
+        if (emptyTable != null) {
+            phase = Phase.CLICKING_EMPTY_TABLE
+            setGuide(
+                "✅ 총 테이블 ${report.tableCount}곳 확인!\n" +
+                    "이제 빈 테이블(${emptyTable.label})을 눌러 메뉴 화면을 확인하겠습니다..."
+            )
+            refreshButtons()
+            scheduleAutoTask(1000L) { clickEmptyTableAndProceed(emptyTable) }
+        } else {
+            phase = Phase.WAIT_ORDER
+            setGuide(
+                "✅ 총 테이블 ${report.tableCount}곳 확인 완료!\n" +
+                    "빈 테이블 1곳을 직접 눌러 메뉴 화면을 열어 주세요."
+            )
+            refreshButtons()
+        }
+    }
+
+    private fun advanceCategoryOrFinish(report: ScoutReport) {
+        val nextCat = categoryQueue.removeFirstOrNull()
+        if (nextCat != null) {
+            setGuide(
+                "🕵️ 누적 메뉴 ${report.menuCount}개 확인!\n" +
+                    "다음 대분류 [${nextCat.label}] 탭을 살펴볼게요..."
+            )
+            refreshButtons()
+            scheduleAutoTask(700L) {
+                tapHitbox(nextCat)
+                scheduleAutoTask(900L) { performCapture("order:${nextCat.label}") }
+            }
+            return
+        }
+        finishOrderAndShowResult(report)
+    }
+
+    private fun finishOrderAndShowResult(report: ScoutReport) {
+        phase = Phase.READY_REPORT
+        val catInfo = if (report.menuCategoryTabs.size >= 2) "(${report.menuCategoryTabs.size}개 분류)" else ""
+        setGuide(
+            "🎉 메뉴 ${report.menuCount}개${catInfo} · 기능버튼 ${report.actionButtons.size}개 확인 완료!\n" +
+                "잠시 뒤 포스 창을 닫고 진단 결과를 보여 드릴게요..."
+        )
+        refreshButtons()
+        scheduleAutoTask(1000L) { closePosOrderWindowAndShowResult() }
+    }
+
+    private fun tapHitbox(target: HitboxItem): Boolean {
         val root = findTargetPosRoot()
-        var triggered = false
         if (root != null) {
             val node = findClickableNodeNearHitbox(root, target)
-            if (node != null && node.isClickable) {
-                triggered = performClick(node)
-            }
+            if (node != null && node.isClickable && performClick(node)) return true
         }
-        if (!triggered) {
-            val cx = (target.left + target.right) / 2f
-            val cy = (target.top + target.bottom) / 2f
-            triggered = dispatchTapGesture(cx, cy)
-        }
+        val cx = (target.left + target.right) / 2f
+        val cy = (target.top + target.bottom) / 2f
+        return dispatchTapGesture(cx, cy)
+    }
+
+    private fun clickEmptyTableAndProceed(target: HitboxItem) {
+        val triggered = tapHitbox(target)
 
         if (!triggered) {
             phase = Phase.WAIT_ORDER

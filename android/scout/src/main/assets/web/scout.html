@@ -241,20 +241,40 @@ function refresh() {
       document.getElementById('scPkg').textContent = r.detectedPackage || '-';
       document.getElementById('scTables').textContent = (r.tableCount || 0) + '곳';
       const zones = r.zoneTabs || [];
+      const tbz = r.tablesByZone || {};
+      const zoneSummary = zones.length
+        ? zones.map(z => tbz[z.label] ? (z.label + ' ' + tbz[z.label].length + '곳') : z.label).join(', ')
+        : Object.keys(tbz).filter(k => k !== '기본').map(k => k + ' ' + tbz[k].length + '곳').join(', ');
       document.getElementById('scZones').textContent = zones.length
-        ? zones.length + '개 (' + zones.map(z => z.label).join(', ') + ')'
+        ? zones.length + '개 (' + zoneSummary + ')'
         : '0개';
       const cats = r.menuCategoryTabs || [];
+      const grid = r.menuGrid;
+      const gridLabel = (grid && grid.cols >= 2 && grid.rows >= 2) ? ' · ' + grid.cols + '×' + grid.rows + ' 격자' : '';
       document.getElementById('scMenuCats').textContent = cats.length
-        ? cats.length + '개 (' + cats.map(c => c.label).join(', ') + ')'
-        : '0개';
-      document.getElementById('scMenus').textContent = (r.menuCount || 0) + '개';
+        ? cats.length + '개 (' + cats.map(c => c.label).join(', ') + ')' + gridLabel
+        : (gridLabel ? '0개' + gridLabel : '0개');
+      document.getElementById('scMenus').textContent = (r.menuCount || 0) + '개' + (gridLabel ? ' (' + grid.cols + '×' + grid.rows + ')' : '');
       document.getElementById('scActions').textContent = ((r.actionButtons || []).length) + '개';
-      document.getElementById('scPay').textContent = ((r.paymentButtons || []).length) + '개';
+      const pays = r.paymentButtons || [];
+      document.getElementById('scPay').textContent = pays.length
+        ? pays.length + '개 (' + pays.map(p => p.label).slice(0, 4).join(', ') + ')'
+        : '0개';
       document.getElementById('scWarnings').innerHTML = (r.warnings || []).map(w => '⚠️ ' + esc(w)).join('<br>');
-      document.getElementById('sampleMenuBox').textContent = (r.sampleMenus && r.sampleMenus.length)
-        ? '감지된 메뉴 예시: ' + r.sampleMenus.join(', ')
-        : '';
+      const menuSource = (Object.keys(r.menusByCategory || {}).length
+        ? Object.values(r.menusByCategory).flat()
+        : (r.menuHitboxes || []));
+      const uniqueMenus = [];
+      const seenMenuNames = new Set();
+      menuSource.forEach(m => {
+        if (m && m.label && !seenMenuNames.has(m.label)) {
+          seenMenuNames.add(m.label);
+          uniqueMenus.push(m.price ? (m.label + '(' + m.price + ')') : m.label);
+        }
+      });
+      document.getElementById('sampleMenuBox').textContent = uniqueMenus.length
+        ? '감지된 메뉴 예시: ' + uniqueMenus.slice(0, 18).join(', ')
+        : ((r.sampleMenus && r.sampleMenus.length) ? '감지된 메뉴 예시: ' + r.sampleMenus.join(', ') : '');
       drawHitboxes(r);
     }
   } catch (e) {}
@@ -284,6 +304,15 @@ function drawHitboxes(r) {
   drawGroup(r.tableHitboxes, '#10b981');
   drawGroup(r.zoneTabs, '#a855f7');
   drawGroup(r.menuCategoryTabs, '#ef4444');
+  if (r.menuGrid && r.menuGrid.right > r.menuGrid.left) {
+    const g = r.menuGrid;
+    ctx.save();
+    ctx.strokeStyle = '#60a5fa';
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([5, 4]);
+    ctx.strokeRect(g.left * sx, g.top * sy, (g.right - g.left) * sx, (g.bottom - g.top) * sy);
+    ctx.restore();
+  }
   drawGroup(r.menuHitboxes, '#3b82f6');
   drawGroup(r.actionButtons, '#f59e0b');
   drawGroup(r.paymentButtons, '#f59e0b');

@@ -8,6 +8,9 @@ import kotlin.math.abs
  * - 주문 화면: POS 기능 버튼(삭제·할인·카드·주문 등)과 실제 식당 음식 메뉴 타일(메뉴명+가격)을 엄격히 분리
  */
 object ScoutAnalyzer {
+    const val MAX_ZONE_TABS = 5
+    const val MAX_MENU_CATEGORY_TABS = 5
+
     private val TABLE_NUM_RE = Regex("^([1-9]\\d{0,2}|[Tt]-?\\d{1,3}|[A-Za-z][1-9]\\d{0,2}번?|테이블\\s*[1-9]\\d{0,2}|홀\\s*[1-9]\\d{0,2}|포장\\s*\\d{0,3})$")
     private val INLINE_WON_PRICE_RE = Regex("\\s*-?[0-9][0-9,]*\\s*원$")
     private val INLINE_PRICE_RE = Regex("\\s*(-?[0-9][0-9,]*\\s*원|-?[0-9]{1,3}(,[0-9]{3})+)$")
@@ -33,6 +36,7 @@ object ScoutAnalyzer {
         "메뉴명", "주문내역", "품명", "상품명"
     )
     private val PAY_KEYWORDS = listOf("결제", "카드", "현금", "영수증", "출력", "미출력", "승인", "확인", "취소")
+    private val ORDER_PAY_KEYWORDS = listOf("현금", "카드", "간편결제", "영수증")
 
     fun analyze(snapshots: Map<String, ScoutStageSnapshot>): ScoutReport {
         if (snapshots.isEmpty()) {
@@ -55,29 +59,77 @@ object ScoutAnalyzer {
             )
         }
 
-        val tablesSnap = snapshots["tables"]
-        val orderSnap = snapshots["order"]
+        val zoneSnaps = snapshots.filterKeys { it.startsWith("tables:") }
+        val tablesSnap = snapshots["tables"] ?: zoneSnaps.values.firstOrNull()
+        val catSnaps = snapshots.filterKeys { it.startsWith("order:") }
+        val orderSnap = snapshots["order"] ?: catSnaps.values.firstOrNull()
         val paymentSnap = snapshots["payment"]
         val primary = tablesSnap ?: orderSnap ?: paymentSnap!!
 
-        val tableHitboxes = tablesSnap?.let { extractTableHitboxes(it) } ?: emptyList()
-        val zoneTabs = tablesSnap?.let { extractZoneTabs(it, tableHitboxes) } ?: emptyList()
-        val (menuHitboxes, rawActionButtons) = orderSnap?.let { extractOrderElements(it) } ?: (emptyList<HitboxItem>() to emptyList())
-        val menuCategoryTabs = orderSnap?.let { extractMenuCategoryTabs(it, menuHitboxes) } ?: emptyList()
+        val repTableHitboxes = tablesSnap?.let { extractTableHitboxes(it) } ?: emptyList()
+        val zoneTabs = if (zoneSnaps.isNotEmpty()) {
+            zoneSnaps.values.flatMap { s -> extractZoneTabs(s, extractTableHitboxes(s)) }
+                .distinctBy { it.label }
+                .take(MAX_ZONE_TABS)
+        } else {
+            tablesSnap?.let { extractZoneTabs(it, repTableHitboxes) } ?: emptyList()
+        }
+
+        val tablesByZone = LinkedHashMap<String, List<HitboxItem>>()
+        if (zoneSnaps.isNotEmpty()) {
+            zoneSnaps.forEach { (k, snap) ->
+                val zoneName = k.removePrefix("tables:").ifBlank { "기본" }
+                tablesByZone[zoneName] = extractTableHitboxes(snap)
+            }
+        } else if (tablesSnap != null && repTableHitboxes.isNotEmpty()) {
+            val zName = zoneTabs.firstOrNull()?.label ?: "기본"
+            tablesByZone[zName] = repTableHitboxes
+        }
+        val tableHitboxes = repTableHitboxes.ifEmpty { tablesByZone.values.firstOrNull().orEmpty() }
+
+        val (repMenuHitboxes, rawActionButtons) = orderSnap?.let { extractOrderElements(it) }
+            ?: (emptyList<HitboxItem>() to emptyList())
+        val menuCategoryTabs = if (catSnaps.isNotEmpty()) {
+            catSnaps.values.flatMap { s -> extractMenuCategoryTabs(s, repMenuHitboxes) }
+                .distinctBy { it.label }
+                .take(MAX_MENU_CATEGORY_TABS)
+        } else {
+            orderSnap?.let { extractMenuCategoryTabs(it, repMenuHitboxes) } ?: emptyList()
+        }
+
+        val menusByCategory = LinkedHashMap<String, List<HitboxItem>>()
+        if (catSnaps.isNotEmpty()) {
+            catSnaps.forEach { (k, snap) ->
+                val catName = k.removePrefix("order:").ifBlank { "전체" }
+                val (mList, _) = extractOrderElements(snap)
+                menusByCategory[catName] = mList
+            }
+        } else if (orderSnap != null && repMenuHitboxes.isNotEmpty()) {
+            val cName = menuCategoryTabs.firstOrNull()?.label ?: "기본"
+            menusByCategory[cName] = repMenuHitboxes
+        }
+        val allMenus = if (menusByCategory.isNotEmpty()) menusByCategory.values.flatten() else repMenuHitboxes
+        val menuHitboxes = repMenuHitboxes.ifEmpty { menusByCategory.values.firstOrNull().orEmpty() }
+        val menuGrid = inferMenuGrid(allMenus)
+
         val actionButtons = rawActionButtons.filterNot { act ->
             menuCategoryTabs.any { cat ->
                 abs(act.left - cat.left) <= 12 && abs(act.top - cat.top) <= 12
             }
         }
-        val paymentButtons = paymentSnap?.let { extractPaymentButtons(it) } ?: emptyList()
+        val directPayButtons = paymentSnap?.let { extractPaymentButtons(it) } ?: emptyList()
+        val orderPayButtons = actionButtons.filter { btn ->
+            ORDER_PAY_KEYWORDS.any { kw -> btn.label.contains(kw) }
+        }
+        val paymentButtons = deduplicateByBounds(directPayButtons + orderPayButtons)
 
         val warnings = mutableListOf<String>()
         if (tablesSnap == null) warnings += "1단계(테이블 화면)가 아직 촬영되지 않았습니다."
         if (orderSnap == null) warnings += "2단계(메뉴·주문 화면)가 아직 촬영되지 않았습니다."
-        if (paymentSnap == null) warnings += "3단계(결제·영수증 화면)는 선택 항목이며 미촬영 상태입니다."
+        if (paymentSnap == null && paymentButtons.isEmpty()) warnings += "3단계(결제·영수증 화면)는 선택 항목이며 미촬영 상태입니다."
 
-        val tCnt = tableHitboxes.size
-        val mCnt = menuHitboxes.size
+        val tCnt = if (tablesByZone.isNotEmpty()) tablesByZone.values.sumOf { it.size } else tableHitboxes.size
+        val mCnt = if (menusByCategory.isNotEmpty()) menusByCategory.values.sumOf { it.size } else menuHitboxes.size
         val aCnt = actionButtons.size
 
         val (grade, summary, recs) = when {
@@ -90,10 +142,12 @@ object ScoutAnalyzer {
                 )
             }
             tCnt >= 2 && mCnt >= 2 -> {
+                val zonePart = if (tablesByZone.size >= 2) "(${tablesByZone.size}개 구역·층)" else ""
                 val catPart = if (menuCategoryTabs.isNotEmpty()) ", 메뉴 대분류 ${menuCategoryTabs.size}개" else ""
+                val gridPart = if (menuGrid != null && menuGrid.cols >= 2 && menuGrid.rows >= 2) "(${menuGrid.cols}×${menuGrid.rows} 격자)" else ""
                 Triple(
                     ScoutGrade.GRADE_A,
-                    "테이블 ${tCnt}곳${catPart}와 식당 메뉴 ${mCnt}개, 주문·기능 버튼 ${aCnt}개가 모두 정상 인식되었습니다. 4대 모듈 모두 사용 가능합니다.",
+                    "테이블 ${tCnt}곳${zonePart}${catPart}와 식당 메뉴 ${mCnt}개${gridPart}, 주문·기능 버튼 ${aCnt}개가 모두 정상 인식되었습니다. 4대 모듈 모두 사용 가능합니다.",
                     listOf("serving", "kds", "voice", "tablet")
                 )
             }
@@ -131,10 +185,13 @@ object ScoutAnalyzer {
             tableCount = tCnt,
             tableHitboxes = tableHitboxes,
             zoneTabs = zoneTabs,
+            tablesByZone = tablesByZone,
             menuCount = mCnt,
-            sampleMenus = menuHitboxes.map { it.label }.distinct().take(16),
+            sampleMenus = allMenus.map { it.label }.distinct().take(25),
             menuCategoryTabs = menuCategoryTabs,
             menuHitboxes = menuHitboxes,
+            menusByCategory = menusByCategory,
+            menuGrid = menuGrid,
             actionButtons = actionButtons,
             paymentButtons = paymentButtons,
             recommendedModules = recs,
@@ -245,7 +302,7 @@ object ScoutAnalyzer {
                     detail = "zone"
                 )
             }
-        return deduplicateByBounds(rowTabs)
+        return deduplicateByBounds(rowTabs).take(MAX_ZONE_TABS)
     }
 
     /**
@@ -284,7 +341,8 @@ object ScoutAnalyzer {
                 bottom = n.bottom,
                 clickable = n.clickable,
                 longClickable = n.longClickable,
-                detail = raw
+                detail = raw,
+                price = extractPrice(raw)
             )
         }
 
@@ -334,7 +392,8 @@ object ScoutAnalyzer {
                 bottom = tile.bottom,
                 clickable = tile.clickable,
                 longClickable = tile.longClickable,
-                detail = pNode.primaryLabel
+                detail = pNode.primaryLabel,
+                price = pNode.primaryLabel.trim()
             )
         }
 
@@ -432,8 +491,46 @@ object ScoutAnalyzer {
                     detail = "category"
                 )
             }
-        return deduplicateByBounds(rowTabs)
+        return deduplicateByBounds(rowTabs).take(MAX_MENU_CATEGORY_TABS)
     }
+
+    /**
+     * 감지된 메뉴 타일들의 전체 바운더리 및 실제 열×행(MxN) 격자 구조를 동적으로 추론한다.
+     * 특정 격자(예: 5×5)를 고정 가정하지 않고 4×3, 5×5 등 사장님 커스텀 배치에 맞춰 자동 계산한다.
+     */
+    fun inferMenuGrid(menus: List<HitboxItem>): MenuGridInfo? {
+        if (menus.isEmpty()) return null
+        val left = menus.minOf { it.left }
+        val top = menus.minOf { it.top }
+        val right = menus.maxOf { it.right }
+        val bottom = menus.maxOf { it.bottom }
+
+        val avgW = menus.map { (it.right - it.left).coerceAtLeast(1) }.average()
+        val avgH = menus.map { (it.bottom - it.top).coerceAtLeast(1) }.average()
+        val xTol = (avgW * 0.45).toInt().coerceAtLeast(25)
+        val yTol = (avgH * 0.45).toInt().coerceAtLeast(20)
+
+        val cols = countClusters(menus.map { (it.left + it.right) / 2 }, xTol)
+        val rows = countClusters(menus.map { (it.top + it.bottom) / 2 }, yTol)
+        return MenuGridInfo(left = left, top = top, right = right, bottom = bottom, cols = cols, rows = rows)
+    }
+
+    private fun countClusters(centers: List<Int>, tol: Int): Int {
+        if (centers.isEmpty()) return 0
+        val sorted = centers.sorted()
+        var clusters = 1
+        var anchor = sorted.first()
+        for (c in sorted) {
+            if (c - anchor > tol) {
+                clusters++
+                anchor = c
+            }
+        }
+        return clusters
+    }
+
+    private fun extractPrice(raw: String): String =
+        (INLINE_WON_PRICE_RE.find(raw) ?: INLINE_PRICE_RE.find(raw))?.value?.trim().orEmpty()
 
     private fun deduplicateMenuTiles(items: List<HitboxItem>): List<HitboxItem> {
         val out = mutableListOf<HitboxItem>()
