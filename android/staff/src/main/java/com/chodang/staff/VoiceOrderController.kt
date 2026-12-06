@@ -70,6 +70,10 @@ class VoiceOrderController(
         private const val WALKIE_LIVE_CHUNK_SAMPLES = 2_560 // 온에어 조각 = 0.16초 @16kHz
         private const val BT_SCO_WAIT_TIMEOUT_MS = 2_000L
         private const val BT_SCO_SETTLE_MS = 200L
+        private const val ORDER_SILENCE_COMMIT_MS = 2_200L      // 워키토키와 동일한 무음 확정 대기(2.2초)
+        private const val ORDER_CONTINUE_MIN_WAIT_MS = 1_500L   // 엔진 조기 종료 시 최소 이어듣기 여유(1.5초)
+        private const val ORDER_LISTEN_MAX_MS = 25_000L         // 다중 메뉴 낭독 전체 상한(25초)
+        private const val ORDER_MAX_SEGMENTS = 6                // 이어듣기 최대 구간 수
     }
 
     enum class State { IDLE, PROMPTING, LISTENING, CONFIRMING, SENDING }
@@ -114,6 +118,13 @@ class VoiceOrderController(
     @Volatile private var walkieRecordingStartedAt = 0L
     @Volatile private var orderListening = false
     @Volatile private var orderListenStartedAt = 0L
+    @Volatile private var orderFinalizing = false
+    private val orderSegments = mutableListOf<List<String>>()
+    private var orderActivePartial = ""
+    private var orderActiveToken = 0
+    private var orderActiveBtUsed = false
+    private var orderSilenceCommitRunnable: Runnable? = null
+    private var orderRestartRunnable: Runnable? = null
     @Volatile private var activeAudioRecord: AudioRecord? = null
     @Volatile private var activeLiveSender: LiveSender? = null
 
@@ -134,9 +145,18 @@ class VoiceOrderController(
 
     private val listenTimeout = Runnable {
         if (state == State.LISTENING) {
-            cleanupRecognition()
-            setState(State.IDLE, "음성 입력 시간이 초과되었습니다")
-            sayAfterBtRelease("음성이 들리지 않아 취소했습니다.")
+            if (listenMode == ListenMode.ORDER_OR_COOK &&
+                !orderFinalizing &&
+                sessionToken == orderActiveToken &&
+                (orderSegments.isNotEmpty() || orderActivePartial.isNotBlank())
+            ) {
+                val merged = collectCurrentOrderCandidates()
+                finalizeOrderSession(orderActiveToken, orderActiveBtUsed, merged)
+            } else {
+                cleanupRecognition()
+                setState(State.IDLE, "음성 입력 시간이 초과되었습니다")
+                sayAfterBtRelease("음성이 들리지 않아 취소했습니다.")
+            }
         }
     }
 
@@ -558,6 +578,9 @@ class VoiceOrderController(
         pendingAction = null
         listenMode = mode
         orderListening = false
+        orderFinalizing = false
+        orderSegments.clear()
+        orderActivePartial = ""
         val token = preserveToken ?: ++sessionToken
 
         ensureMicFgsFn()
@@ -566,7 +589,7 @@ class VoiceOrderController(
 
         val btUsed = startBluetoothMic()
         val t0 = System.currentTimeMillis()
-        main.postDelayed(listenTimeout, 18_000L)
+        main.postDelayed(listenTimeout, 28_000L)
 
         val startChimeAndRecognize = {
             if (state == State.LISTENING && sessionToken == token) {
@@ -578,7 +601,7 @@ class VoiceOrderController(
                         orderListening = true
                         orderListenStartedAt = System.currentTimeMillis()
                         main.removeCallbacks(listenTimeout)
-                        main.postDelayed(listenTimeout, 14_000L)
+                        main.postDelayed(listenTimeout, ORDER_LISTEN_MAX_MS)
                         beginSpeechRecognizer(mode, token, btUsed)
                     }, 180L)
                 }
@@ -597,12 +620,69 @@ class VoiceOrderController(
         runCatching { recognizer?.destroy() }
         val sr = SpeechRecognizer.createSpeechRecognizer(ctx)
         recognizer = sr
-        var endTonePlayed = false
-        var endToneDone = false
-        var pendingAfterEndTone: (() -> Unit)? = null
+        orderActiveToken = token
+        orderActiveBtUsed = btUsed
+        orderFinalizing = false
+        orderSegments.clear()
+        orderActivePartial = ""
+
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ko-KR")
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "ko-KR")
+            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 4)
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            // 안드로이드 13 이상: 우리 가게 메뉴 이름·테이블 번호를 미리 알려 줘서 "초당"이 "초등"으로 들리는 일을 줄임
+            if (Build.VERSION.SDK_INT >= 33) {
+                putStringArrayListExtra("android.speech.extra.BIASING_STRINGS", ArrayList(VoiceOrderParser.biasPhrases()))
+            }
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2_500L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 2_200L)
+        }
+
+        var segmentCount = 0
+        var sawPartialInSegment = false
+        var lastPartialChangeAt = 0L
+        var busyRetried = false
+        var finalized = false
+
+        fun cancelOrderTimers() {
+            orderSilenceCommitRunnable?.let { main.removeCallbacks(it) }
+            orderSilenceCommitRunnable = null
+            orderRestartRunnable?.let { main.removeCallbacks(it) }
+            orderRestartRunnable = null
+        }
+
+        fun commitNow() {
+            if (finalized || orderFinalizing || state != State.LISTENING || sessionToken != token) return
+            finalized = true
+            cancelOrderTimers()
+            val merged = collectCurrentOrderCandidates()
+            finalizeOrderSession(token, btUsed, merged)
+        }
+
+        fun scheduleContinue(waitMs: Long, restartDelayMs: Long = 60L) {
+            cancelOrderTimers()
+            val commitTask = Runnable { commitNow() }
+            orderSilenceCommitRunnable = commitTask
+            main.postDelayed(commitTask, waitMs)
+            val restartTask = Runnable {
+                orderRestartRunnable = null
+                if (finalized || orderFinalizing || state != State.LISTENING || sessionToken != token) return@Runnable
+                sawPartialInSegment = false
+                orderActivePartial = ""
+                runCatching { sr.startListening(intent) }.onFailure { commitNow() }
+            }
+            orderRestartRunnable = restartTask
+            main.postDelayed(restartTask, restartDelayMs)
+        }
+
         sr.setRecognitionListener(object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) {
+                if (finalized || orderFinalizing || state != State.LISTENING || sessionToken != token) return
                 val hint = when {
+                    orderSegments.isNotEmpty() ->
+                        "듣는 중… 「${orderSegments.joinToString(" ") { it.first() }}」 (이어서 말씀하세요)"
                     mode == ListenMode.WALKIE && prefs.role == Prefs.ROLE_STAFF ->
                         "워키토키 듣는 중… (홀 서버에게 전달)"
                     mode == ListenMode.WALKIE ->
@@ -614,25 +694,35 @@ class VoiceOrderController(
                 }
                 setState(State.LISTENING, hint)
             }
-            override fun onBeginningOfSpeech() {}
+            override fun onBeginningOfSpeech() {
+                if (finalized || orderFinalizing || state != State.LISTENING || sessionToken != token) return
+                orderSilenceCommitRunnable?.let { main.removeCallbacks(it) }
+                orderSilenceCommitRunnable = null
+                lastPartialChangeAt = System.currentTimeMillis()
+            }
             override fun onRmsChanged(rmsdB: Float) {}
             override fun onBufferReceived(buffer: ByteArray?) {}
             override fun onEndOfSpeech() {
-                if (state != State.LISTENING || sessionToken != token) return
-                setState(State.LISTENING, if (mode == ListenMode.WALKIE) "전달 내용 정리 중…" else "음성 해석 중…")
-                if (!endTonePlayed) {
-                    endTonePlayed = true
-                    playWalkieTone(start = false, useCommStream = btUsed) {
-                        endToneDone = true
-                        val cb = pendingAfterEndTone
-                        pendingAfterEndTone = null
-                        cb?.invoke()
-                    }
+                if (finalized || orderFinalizing || state != State.LISTENING || sessionToken != token) return
+                val cur = (orderSegments.map { it.first() } + listOfNotNull(orderActivePartial.takeIf { it.isNotEmpty() }))
+                    .joinToString(" ")
+                if (cur.isNotEmpty()) {
+                    setState(State.LISTENING, "듣는 중… 「$cur」")
                 }
             }
             override fun onError(error: Int) {
-                if (state != State.LISTENING || sessionToken != token) return
-                pendingAfterEndTone = null
+                if (finalized || orderFinalizing || state != State.LISTENING || sessionToken != token) return
+                if (orderSegments.isNotEmpty() || orderActivePartial.isNotBlank()) {
+                    if (error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY && !busyRetried) {
+                        busyRetried = true
+                        scheduleContinue(ORDER_CONTINUE_MIN_WAIT_MS, restartDelayMs = 180L)
+                        return
+                    }
+                    commitNow()
+                    return
+                }
+                finalized = true
+                cancelOrderTimers()
                 cleanupRecognition()
                 val msg = when (error) {
                     SpeechRecognizer.ERROR_NO_MATCH,
@@ -647,49 +737,111 @@ class VoiceOrderController(
                 sayAfterBtRelease(msg)
             }
             override fun onResults(results: Bundle?) {
-                if (state != State.LISTENING || sessionToken != token) return
-                val list = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
-                stopRecognizerOnly()
-                val finish = {
-                    if (state == State.LISTENING && sessionToken == token) {
-                        stopBluetoothMic()
-                        processRecognitionResults(list)
+                if (finalized || orderFinalizing || state != State.LISTENING || sessionToken != token) return
+                cancelOrderTimers()
+                val list = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                    ?.map { it.trim() }
+                    ?.filter { it.isNotEmpty() }
+                    .orEmpty()
+                orderActivePartial = ""
+                if (list.isEmpty()) {
+                    if (orderSegments.isNotEmpty()) {
+                        commitNow()
+                    } else {
+                        finalized = true
+                        cleanupRecognition()
+                        setState(State.IDLE, "인식된 문장이 없습니다")
+                        sayAfterBtRelease("음성을 못 들었습니다. 다시 시도해 주세요.")
                     }
+                    return
                 }
-                if (endTonePlayed && !endToneDone) {
-                    pendingAfterEndTone = finish
-                } else if (!endTonePlayed && list.isNotEmpty()) {
-                    endTonePlayed = true
-                    playWalkieTone(start = false, useCommStream = btUsed) {
-                        endToneDone = true
-                        finish()
-                    }
+                orderSegments.add(list)
+                segmentCount++
+                busyRetried = false
+                val silenceElapsed = if (sawPartialInSegment && lastPartialChangeAt > 0L) {
+                    System.currentTimeMillis() - lastPartialChangeAt
+                } else 0L
+                if (segmentCount >= ORDER_MAX_SEGMENTS ||
+                    (sawPartialInSegment && silenceElapsed >= ORDER_SILENCE_COMMIT_MS)
+                ) {
+                    commitNow()
                 } else {
-                    finish()
+                    val remainMs = (ORDER_SILENCE_COMMIT_MS - silenceElapsed)
+                        .coerceIn(ORDER_CONTINUE_MIN_WAIT_MS, ORDER_SILENCE_COMMIT_MS)
+                    val preview = orderSegments.joinToString(" ") { it.first() }
+                    setState(State.LISTENING, "듣는 중… 「$preview」 (이어서 말씀하세요)")
+                    scheduleContinue(remainMs)
                 }
             }
-            override fun onPartialResults(partialResults: Bundle?) {}
+            override fun onPartialResults(partialResults: Bundle?) {
+                if (finalized || orderFinalizing || state != State.LISTENING || sessionToken != token) return
+                val p = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                    ?.firstOrNull()?.trim().orEmpty()
+                if (p.isNotEmpty() && p != orderActivePartial) {
+                    orderActivePartial = p
+                    sawPartialInSegment = true
+                    lastPartialChangeAt = System.currentTimeMillis()
+                    orderSilenceCommitRunnable?.let { main.removeCallbacks(it) }
+                    orderSilenceCommitRunnable = null
+                    val preview = (orderSegments.map { it.first() } + p).joinToString(" ")
+                    setState(State.LISTENING, "듣는 중… 「$preview」")
+                }
+            }
             override fun onEvent(eventType: Int, params: Bundle?) {}
         })
 
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ko-KR")
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "ko-KR")
-            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 4)
-            // 안드로이드 13 이상: 우리 가게 메뉴 이름·테이블 번호를 미리 알려 줘서 "초당"이 "초등"으로 들리는 일을 줄임
-            if (Build.VERSION.SDK_INT >= 33) {
-                putStringArrayListExtra("android.speech.extra.BIASING_STRINGS", ArrayList(VoiceOrderParser.biasPhrases()))
-            }
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1000L)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 800L)
-        }
         runCatching { sr.startListening(intent) }.onFailure { e ->
+            finalized = true
+            cancelOrderTimers()
             cleanupRecognition()
             logFn("음성인식 시작 실패: ${e.message}")
             setState(State.IDLE, "음성 인식을 시작하지 못했습니다")
             sayAfterBtRelease("음성 인식을 시작하지 못했습니다.")
         }
+    }
+
+    private fun finalizeOrderSession(token: Int, btUsed: Boolean, merged: List<String>) {
+        if (orderFinalizing || state != State.LISTENING || sessionToken != token) return
+        stopRecognizerOnly()
+        setState(State.LISTENING, "음성 해석 중…")
+        if (merged.isEmpty()) {
+            stopBluetoothMic()
+            processRecognitionResults(emptyList())
+            return
+        }
+        playWalkieTone(start = false, useCommStream = btUsed) {
+            if (state == State.LISTENING && sessionToken == token) {
+                stopBluetoothMic()
+                processRecognitionResults(merged)
+            }
+        }
+    }
+
+    private fun collectCurrentOrderCandidates(): List<String> {
+        val segs = orderSegments.toMutableList()
+        val p = orderActivePartial.trim()
+        if (p.isNotEmpty() && segs.lastOrNull()?.firstOrNull() != p) {
+            segs.add(listOf(p))
+        }
+        return mergeSegmentCandidates(segs)
+    }
+
+    private fun mergeSegmentCandidates(segments: List<List<String>>): List<String> {
+        if (segments.isEmpty()) return emptyList()
+        if (segments.size == 1) return segments[0].take(4)
+        val out = LinkedHashSet<String>()
+        val base = segments.map { it.first() }
+        out.add(base.joinToString(" "))
+        for (i in segments.indices) {
+            val alts = segments[i]
+            for (j in 1 until minOf(alts.size, 4)) {
+                val copy = base.toMutableList()
+                copy[i] = alts[j]
+                out.add(copy.joinToString(" "))
+                if (out.size >= 4) return out.toList()
+            }
+        }
+        return out.toList()
     }
 
     private fun processRecognitionResults(list: List<String>) {
@@ -1511,7 +1663,15 @@ class VoiceOrderController(
 
     private fun stopRecognizerOnly() {
         main.removeCallbacks(listenTimeout)
+        orderSilenceCommitRunnable?.let { main.removeCallbacks(it) }
+        orderSilenceCommitRunnable = null
+        orderRestartRunnable?.let { main.removeCallbacks(it) }
+        orderRestartRunnable = null
         orderListening = false
+        orderFinalizing = true
+        orderActiveToken = 0
+        orderSegments.clear()
+        orderActivePartial = ""
         runCatching { recognizer?.cancel() }
         runCatching { recognizer?.destroy() }
         recognizer = null
