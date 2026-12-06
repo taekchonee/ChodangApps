@@ -19,27 +19,51 @@ async function init() {
   }
 }
 
-async function copyTextSafe(text) {
-  try {
-    if (navigator.clipboard && window.isSecureContext) {
-      await navigator.clipboard.writeText(text);
-      return true;
-    }
-  } catch {}
+function copyTextSync(text) {
   try {
     const ta = document.createElement('textarea');
     ta.value = text;
+    ta.setAttribute('readonly', '');
     ta.style.position = 'fixed';
-    ta.style.opacity = '0';
+    ta.style.left = '-9999px';
+    ta.style.top = '0';
     document.body.appendChild(ta);
     ta.focus();
     ta.select();
+    ta.setSelectionRange(0, text.length);
     const ok = document.execCommand('copy');
     document.body.removeChild(ta);
     return ok;
   } catch {
     return false;
   }
+}
+
+async function copyTextSafe(text) {
+  if (copyTextSync(text)) return true;
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {}
+  return false;
+}
+
+function downloadUnifiedApp() {
+  if (currentSession && currentSession.licenseKey) {
+    const link = `${window.location.origin}/?license=${encodeURIComponent(currentSession.licenseKey)}&code=${encodeURIComponent(currentSession.code)}`;
+    const copied = copyTextSync(link);
+    const fb = document.getElementById('licenseCopyFeedback');
+    if (fb) {
+      fb.textContent = copied
+        ? `활성화 키(${currentSession.licenseKey}) 복사 완료! 설치 파일을 내려받는 중입니다...`
+        : `키를 [📋 복사]한 뒤 설치한 본앱을 열어 주세요.`;
+    }
+  }
+  setTimeout(() => {
+    window.location.href = '/downloads/unified-debug.apk';
+  }, 150);
 }
 
 async function copyPairingLink(silent = false) {

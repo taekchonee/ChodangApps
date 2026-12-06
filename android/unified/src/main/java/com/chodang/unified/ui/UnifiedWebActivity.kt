@@ -50,6 +50,7 @@ class UnifiedWebActivity : Activity() {
     private var currentAssetName = "setup.html"
     private var lastLoadedUrl = ""
     private var lastAutoActivatedKey = ""
+    private var lastCheckedClipText = ""
 
     private val screenOffReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -151,28 +152,44 @@ class UnifiedWebActivity : Activity() {
     }
 
     fun syncLicenseFromClipboard(autoTrigger: Boolean = false): Boolean {
-        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return false
-        val txt = runCatching {
-            cm.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString()
-        }.getOrNull().orEmpty()
-        val parsed = RolePrefs.parseLicenseClipboard(txt) ?: return false
-        val (baseUrl, key, code) = parsed
-        val keyChanged = key != prefs.licenseKey
-        prefs.licenseKey = key
-        if (baseUrl.isNotBlank()) prefs.cloudServerUrl = baseUrl
-        if (code.isNotBlank()) prefs.sessionCode = code
+        fun readAndSync(): Boolean {
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+            val txt = runCatching {
+                cm?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString()
+            }.getOrNull().orEmpty()
+            if (autoTrigger && txt == lastCheckedClipText) {
+                return false
+            }
+            lastCheckedClipText = txt
+            val parsed = RolePrefs.parseLicenseClipboard(txt) ?: return false
+            val (baseUrl, key, code) = parsed
+            val keyChanged = key != prefs.licenseKey
+            prefs.licenseKey = key
+            if (baseUrl.isNotBlank()) prefs.cloudServerUrl = baseUrl
+            if (code.isNotBlank()) prefs.sessionCode = code
 
-        val effectiveBase = prefs.suggestedActivationBaseUrl()
-        val needActivation = !PosConfigStore.isConfigured(this) || keyChanged
-        if (autoTrigger && currentAssetName == "setup.html" && needActivation && effectiveBase.isNotBlank() && lastAutoActivatedKey != key) {
-            lastAutoActivatedKey = key
-            runOnUiThread {
+            val effectiveBase = prefs.suggestedActivationBaseUrl()
+            val needActivation = !PosConfigStore.isConfigured(this) || keyChanged
+            if (autoTrigger && currentAssetName == "setup.html" && needActivation && effectiveBase.isNotBlank() && lastAutoActivatedKey != key) {
+                lastAutoActivatedKey = key
                 val safeKey = JSONObject.quote(key)
                 webView.evaluateJavascript("window.__onLicenseActivating && window.__onLicenseActivating($safeKey);", null)
+                bridge.activateLicense(effectiveBase, key, code)
             }
-            bridge.activateLicense(effectiveBase, key, code)
+            return true
         }
-        return true
+        return if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+            readAndSync()
+        } else {
+            val latch = java.util.concurrent.CountDownLatch(1)
+            var result = false
+            runOnUiThread {
+                result = runCatching { readAndSync() }.getOrDefault(false)
+                latch.countDown()
+            }
+            runCatching { latch.await(1500, java.util.concurrent.TimeUnit.MILLISECONDS) }
+            result
+        }
     }
 
     fun notifyLicenseActivation(ok: Boolean, message: String) {

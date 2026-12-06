@@ -143,6 +143,32 @@ class UnifiedBridge(
     fun syncLicenseFromClipboard(): Boolean = activity.syncLicenseFromClipboard(autoTrigger = true)
 
     @JavascriptInterface
+    fun triggerClipboardActivation() {
+        activity.runOnUiThread {
+            val found = activity.syncLicenseFromClipboard(autoTrigger = false)
+            val key = prefs.licenseKey
+            val base = prefs.suggestedActivationBaseUrl()
+            when {
+                key.isNotBlank() && base.isNotBlank() -> {
+                    activateLicense(base, key, prefs.sessionCode)
+                }
+                key.isNotBlank() && base.isBlank() -> {
+                    activity.notifyLicenseActivation(
+                        false,
+                        "라이선스 키($key)는 확인됐지만 웹사이트 주소가 없습니다. 아래에 주소를 입력해 주세요."
+                    )
+                }
+                !found -> {
+                    activity.notifyLicenseActivation(
+                        false,
+                        "클립보드에 복사된 라이선스가 없습니다. 웹사이트에서 [📋 복사] 버튼을 누른 뒤 다시 눌러 주세요."
+                    )
+                }
+            }
+        }
+    }
+
+    @JavascriptInterface
     fun activateLicense(rawServerUrl: String, rawLicenseKey: String, rawCode: String) {
         val base = rawServerUrl.trim().trimEnd('/').ifBlank { prefs.suggestedActivationBaseUrl() }
         val normBase = if (base.isNotBlank() && !base.startsWith("http://") && !base.startsWith("https://")) {

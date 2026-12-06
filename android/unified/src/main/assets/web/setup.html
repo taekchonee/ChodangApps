@@ -7,7 +7,7 @@
 <style>
   :root{--bg:#f8fafc;--card:#fff;--ink:#0f172a;--muted:#475569;--line:#e2e8f0;--brand:#0f766e;--accent:#2563eb;}
   *{box-sizing:border-box;font-family:-apple-system,BlinkMacSystemFont,"Malgun Gothic",sans-serif;}
-  body{margin:0;background:var(--bg);color:var(--ink);padding:20px 16px;max-width:620px;margin:auto;}
+  body{margin:0;background:var(--bg);color:var(--ink);padding:20px 16px 220px;max-width:620px;margin:auto;}
   .card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:22px;margin-bottom:14px;box-shadow:0 4px 16px rgba(15,23,42,.04);}
   h1{font-size:22px;margin:0 0 8px;line-height:1.35;}
   .sub{font-size:14px;color:var(--muted);line-height:1.6;margin:0 0 14px;}
@@ -27,7 +27,7 @@
   .badge{font-size:11px;background:#e2e8f0;padding:3px 8px;border-radius:99px;font-weight:600;}
   .role-btn.active .badge{background:var(--brand);color:#fff;}
   .row{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;}
-  input,select{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:10px;font-size:14px;margin-top:6px;}
+  input,select{width:100%;padding:12px 13px;border:1.5px solid #cbd5e1;border-radius:11px;font-size:16px;margin-top:6px;background:#fff;}
   .pos-item{display:flex;justify-content:space-between;align-items:center;padding:9px 10px;border:1px solid var(--line);border-radius:10px;margin-top:6px;background:#f8fafc;}
   .pill{display:inline-block;font-size:11px;padding:2px 8px;border-radius:99px;background:#dbeafe;color:#1e40af;margin-left:6px;}
   .hidden{display:none;}
@@ -78,28 +78,18 @@
       <div style="text-align:center;margin-top:10px;">
         <button class="link-btn" onclick="toggleManualAct()">키가 자동 인식되지 않나요? 직접 입력하기</button>
       </div>
-      <div id="manualActBox" class="hidden" style="margin-top:10px;border-top:1px solid var(--line);padding-top:10px;">
-        <input id="manualLicKey" placeholder="활성화 키 (예: LIC-JXDS-7DFB4B49)">
-        <input id="manualWebUrl" placeholder="웹사이트 주소 (예: http://192.168.0.100:3000)">
-        <button class="btn btn-outline" style="width:100%;margin-top:8px;" onclick="submitManualActivation()">활성화 적용</button>
+      <div id="manualActBox" class="hidden" style="margin-top:12px;border-top:1px solid var(--line);padding-top:12px;">
+        <label for="manualLicKey" style="display:block;font-size:12px;font-weight:700;color:var(--muted);">활성화 키 (또는 복사한 전체 링크)</label>
+        <input id="manualLicKey" autocomplete="off" style="margin-bottom:12px;" placeholder="예: LIC-JXDS-7DFB4B49" onfocus="setTimeout(()=>this.scrollIntoView({block:'center'}),200)">
+        <label for="manualWebUrl" style="display:block;font-size:12px;font-weight:700;color:var(--muted);">웹사이트 주소</label>
+        <input id="manualWebUrl" type="url" autocomplete="off" style="margin-bottom:10px;" placeholder="예: http://192.168.0.100:3000" onfocus="setTimeout(()=>this.scrollIntoView({block:'center'}),200)">
+        <button class="btn btn-outline" style="width:100%;margin-top:6px;padding:12px;" onclick="submitManualActivation()">활성화 적용</button>
       </div>
     </div>
 
     <div class="link-row">
       포스기 설치는 끝났고 주방 · 홀 · 손님 태블릿으로 연결하시나요?
       <button class="link-btn" onclick="showRoleView()">보조 기기 연결 화면 열기</button>
-    </div>
-
-    <div class="link-row" style="margin-top:10px;">
-      <button class="btn btn-outline" style="font-size:12px;padding:8px 12px;" onclick="onUpdateBtn()">🔄 앱 업데이트</button>
-      <button class="link-btn" onclick="toggleUpdateBox()">업데이트 주소</button>
-    </div>
-    <div id="updateBox" class="card hidden" style="margin-top:10px;padding:14px;">
-      <div style="font-size:12px;color:var(--muted);">업데이트 서버 주소</div>
-      <div class="row">
-        <input id="devUpUrl" placeholder="예: 192.168.0.100:8765" style="flex:2;margin-top:0;">
-        <button class="btn btn-outline" style="flex:1;" onclick="runSavedOrInputUpdate()">다운로드·설치</button>
-      </div>
     </div>
   </section>
 
@@ -255,19 +245,38 @@ window.__onLicenseActivated = function(ok, message) {
       box.style.color = '#991b1b';
       box.textContent = '❌ ' + (message || '라이선스 활성화 실패');
     }
+    try {
+      const st = JSON.parse(B.getStateJson() || '{}');
+      if (st.licenseKey && !document.getElementById('manualLicKey').value) {
+        document.getElementById('manualLicKey').value = st.licenseKey;
+      }
+      if (st.cloudServerUrl && !document.getElementById('manualWebUrl').value) {
+        document.getElementById('manualWebUrl').value = st.cloudServerUrl;
+      }
+    } catch (e) {}
+    toggleManualAct(true);
   }
 };
 
 function tryClipboardActivation() {
   if (!B) return;
-  const found = B.syncLicenseFromClipboard && B.syncLicenseFromClipboard();
-  const st = JSON.parse(B.getStateJson() || '{}');
-  if (st.licenseKey && st.cloudServerUrl) {
-    window.__onLicenseActivating(st.licenseKey);
-    B.activateLicense(st.cloudServerUrl, st.licenseKey, st.sessionCode || '');
-  } else if (!found) {
-    B.toast('클립보드에 복사된 라이선스 링크가 없습니다. 웹사이트에서 [복사]를 눌러 주세요.');
-    toggleManualAct(true);
+  const box = document.getElementById('actStatusBox');
+  if (box) {
+    box.style.background = '#eff6ff';
+    box.style.color = '#1e40af';
+    box.textContent = '🔍 클립보드 라이선스 확인 및 활성화 중...';
+  }
+  if (B.triggerClipboardActivation) {
+    B.triggerClipboardActivation();
+  } else {
+    const found = B.syncLicenseFromClipboard && B.syncLicenseFromClipboard();
+    const st = JSON.parse(B.getStateJson() || '{}');
+    if (st.licenseKey && st.cloudServerUrl) {
+      window.__onLicenseActivating(st.licenseKey);
+      B.activateLicense(st.cloudServerUrl, st.licenseKey, st.sessionCode || '');
+    } else if (!found) {
+      window.__onLicenseActivated(false, '클립보드에 복사된 라이선스 링크가 없습니다. 웹사이트에서 [복사]를 눌러 주세요.');
+    }
   }
 }
 
@@ -279,8 +288,13 @@ function toggleManualAct(forceShow) {
 
 function submitManualActivation() {
   if (!B) return;
-  const key = document.getElementById('manualLicKey').value.trim().toUpperCase();
-  const url = document.getElementById('manualWebUrl').value.trim();
+  let keyRaw = document.getElementById('manualLicKey').value.trim();
+  let urlRaw = document.getElementById('manualWebUrl').value.trim();
+  const combined = keyRaw + ' ' + urlRaw;
+  const licMatch = combined.toUpperCase().match(/LIC-[A-Z0-9-]{4,32}/);
+  const urlMatch = combined.match(/https?:\/\/[^/\s]+(?::\d+)?/i);
+  const key = licMatch ? licMatch[0] : keyRaw.toUpperCase();
+  const url = urlMatch ? urlMatch[0] : urlRaw;
   if (!key || !url) { B.toast('활성화 키와 웹사이트 주소를 모두 입력해 주세요.'); return; }
   window.__onLicenseActivating(key);
   B.activateLicense(url, key, '');
@@ -290,28 +304,6 @@ function startPosMainOneTouch() {
   if (!B) return;
   if (B.startPosMainOneTouch) B.startPosMainOneTouch();
   else B.selectRole('pos', 'owner');
-}
-
-function toggleUpdateBox() {
-  const box = document.getElementById('updateBox');
-  box.classList.toggle('hidden');
-  if (B && B.getDevUpdateUrl && !document.getElementById('devUpUrl').value) {
-    document.getElementById('devUpUrl').value = B.getDevUpdateUrl();
-  }
-}
-
-function onUpdateBtn() {
-  if (!B) return;
-  const saved = B.getDevUpdateUrl ? B.getDevUpdateUrl() : '';
-  if (saved) B.runDevUpdate(saved);
-  else toggleUpdateBox();
-}
-
-function runSavedOrInputUpdate() {
-  if (!B) return;
-  const u = document.getElementById('devUpUrl').value.trim();
-  if (!u) { B.toast('주소를 입력해 주세요'); return; }
-  B.runDevUpdate(u);
 }
 
 function showRoleView() {
