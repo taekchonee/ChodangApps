@@ -222,7 +222,7 @@ class PosHubServer(
                     .put("storeId", prefs.storeId)
                     .put("storeName", prefs.storeName)
                     .put("role", prefs.role.id)
-                    .put("port", port)
+                    .put("port", boundPort)
                     .put("ips", JSONArray(ips))
                     .put("accessibilityConnected", ServeAccessibilityService.instance != null)
                     .put("posConfigured", PosConfigStore.isConfigured(app))
@@ -233,14 +233,14 @@ class PosHubServer(
             path == "/api/pair/info" -> {
                 val host = LanFallbackScanner.localIpv4Addresses().firstOrNull().orEmpty()
                 val pairUri = if (host.isNotBlank()) {
-                    "storepos://pair?host=${enc(host)}&port=$port&token=${enc(prefs.pairToken)}&storeId=${enc(prefs.storeId)}&storeName=${enc(prefs.storeName)}"
+                    "storepos://pair?host=${enc(host)}&port=$boundPort&token=${enc(prefs.pairToken)}&storeId=${enc(prefs.storeId)}&storeName=${enc(prefs.storeName)}"
                 } else ""
                 writeJson(
                     out, 200,
                     JSONObject()
                         .put("ok", true)
                         .put("host", host)
-                        .put("port", port)
+                        .put("port", boundPort)
                         .put("token", prefs.pairToken)
                         .put("storeId", prefs.storeId)
                         .put("storeName", prefs.storeName)
