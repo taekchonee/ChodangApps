@@ -205,13 +205,21 @@
 
         <div class="card">
           <div class="card-head">
-            <h3>⚙️ 자동 생성된 pos_config.json</h3>
-            <div class="btn-row">
-              <button class="btn ghost small" onclick="runProvisionAgain()">🔄 초기 세팅 다시 받기</button>
-              <a id="btnDownloadConfig" class="btn primary small" href="#">⬇️ JSON 다운로드</a>
-            </div>
+            <h3>✨ 우리 매장만을 위해 맞춤 제작된 앱 구성</h3>
+            <span class="pill ok">맞춤 세팅 완료</span>
           </div>
-          <pre id="posConfigPre" class="code-pre">AI가 사장님 포스기에 딱 맞는 설정을 만드는 중...</pre>
+          <p class="muted small" style="margin:0 0 12px;">
+            남의 가게 설정이 아닙니다. 방금 사장님 포스기에서 읽어 들인 테이블과 실제 메뉴 그대로 딱 맞춰 생성했습니다.
+          </p>
+
+          <div id="customHighlightGrid" class="stat-grid"></div>
+
+          <div class="chips-title" style="margin-top:6px;">🍽️ 내 포스기에서 읽어 바로 연동된 실제 메뉴 목록</div>
+          <div id="customMenuChips" class="menu-chips"></div>
+
+          <div class="security-note" id="securityDeliveryNote">
+            🔒 포스 연동 핵심 설정은 보안 처리되어 사장님 라이선스 키로 인증된 전용 앱에만 자동 주입됩니다. (외부 노출 차단)
+          </div>
         </div>
       </div>
     </section>

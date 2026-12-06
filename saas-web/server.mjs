@@ -141,7 +141,8 @@ export function createAppServer({
         tokenBucket: p.tokenBucket || formatCoarseTokens(tokSum),
         retailChargeKrw: isInitial ? 0 : Number(p.retailChargeKrw || 0),
         includedInPurchase: Boolean(p.includedInPurchase ?? isInitial),
-        posConfig: p.posConfig,
+        configReady: Boolean(p.posConfig?.configured),
+        securedDelivery: true,
       };
     }
 
@@ -404,14 +405,22 @@ export function createAppServer({
           return sendJson(res, 200, { ok: true, provision: view.provision, session: view });
         }
 
-        // 생성된 pos_config.json 다운로드
+        // 인증된 전용 앱(라이선스 키 일치)에만 내부 포스 연동 규칙을 내려줌 (일반 웹 접근 차단)
         if (req.method === 'GET' && action === 'pos-config') {
+          const providedKey = String(
+            req.headers['x-license-key'] || url.searchParams.get('licenseKey') || ''
+          ).trim();
+          if (!session.licenseKey || providedKey !== session.licenseKey) {
+            return sendJson(res, 403, {
+              ok: false,
+              error: '보안 보호됨: 유효한 매장 라이선스 키로 인증된 전용 앱에서만 받을 수 있습니다.',
+            });
+          }
           if (!session.provision?.posConfig) {
-            return sendJson(res, 404, { ok: false, error: '아직 생성된 pos_config.json이 없습니다.' });
+            return sendJson(res, 404, { ok: false, error: '아직 생성된 포스 설정이 없습니다.' });
           }
           res.writeHead(200, {
             'Content-Type': 'application/json; charset=utf-8',
-            'Content-Disposition': `attachment; filename="pos_config_${code}.json"`,
             'Cache-Control': 'no-store',
           });
           res.end(JSON.stringify(session.provision.posConfig, null, 2));

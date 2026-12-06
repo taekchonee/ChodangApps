@@ -218,17 +218,31 @@ test('E2E 서버 흐름: 세션 발급 → 원터치 자동매칭 업로드 → 
     assert.ok(paid1.session.licenseKey.startsWith('LIC-'));
     assert.ok(paid1.session.tokenLedger.creditKrw > 0);
 
-    // 5) 결제 후 최초 AI 자동 세팅 -> 고객 노출용 브랜드명(Hydrogen)·구간(1k+)·크레딧 차감 0원 확인 (내부 모델/원가 비노출 검증)
+    // 5) 결제 후 최초 AI 자동 세팅 -> 고객 노출용 브랜드명(Hydrogen)·구간(1k+)·크레딧 차감 0원 & posConfig 비노출 검증
     const prov = await fetch(`${base}/api/sessions/${code}/provision`, { method: 'POST', body: '{}' }).then((r) => r.json());
     assert.equal(prov.ok, true);
     assert.equal(prov.provision.brandEngine, 'Hydrogen');
     assert.equal(prov.provision.tokenBucket, '1k+');
     assert.equal(prov.provision.includedInPurchase, true);
     assert.equal(prov.provision.retailChargeKrw, 0);
-    assert.equal(prov.provision.posConfig.configured, true);
+    assert.equal(prov.provision.configReady, true);
+    assert.equal(prov.provision.posConfig, undefined);
     assert.equal(prov.session.tokenLedger.spentKrw, 0);
     assert.equal(prov.session.tokenLedger.remainingKrw, prov.session.tokenLedger.creditKrw);
-    assert.equal(JSON.stringify(prov).includes('gemini-'), false);
+    const provStr = JSON.stringify(prov);
+    assert.equal(provStr.includes('gemini-'), false);
+    assert.equal(provStr.includes('regexRules'), false);
+    assert.equal(provStr.includes('saleClassSuffix'), false);
+
+    // 5-0) /pos-config 다운로드 엔드포인트는 라이선스 키 없으면 403 차단, 전용 키 인증 시에만 200 반환
+    const unauthCfg = await fetch(`${base}/api/sessions/${code}/pos-config`);
+    assert.equal(unauthCfg.status, 403);
+    const authCfg = await fetch(`${base}/api/sessions/${code}/pos-config`, {
+      headers: { 'x-license-key': paid1.session.licenseKey },
+    });
+    assert.equal(authCfg.status, 200);
+    const authCfgJson = await authCfg.json();
+    assert.equal(authCfgJson.configured, true);
 
     // 5-1) 관리자 내부 장부(/api/admin/ledger)에만 실제 도매 원가·실제 모델명이 기록되는지 확인
     const admin = await fetch(`${base}/api/admin/ledger`).then((r) => r.json());

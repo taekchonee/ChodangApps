@@ -371,14 +371,15 @@ async function submitCheckout() {
 
 async function runProvisionAgain() {
   if (!currentSession) return;
-  document.getElementById('posConfigPre').textContent = '🤖 AI가 사장님 포스기에 딱 맞는 맞춤 앱 설정을 만드는 중...';
+  document.getElementById('provisionSummaryText').textContent =
+    '🤖 AI가 사장님 포스기 메뉴·테이블에 딱 맞는 전용 앱을 구성하는 중...';
   const res = await fetch(`/api/sessions/${encodeURIComponent(currentSession.code)}/provision`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({}),
   }).then((r) => r.json());
   if (!res.ok) {
-    document.getElementById('posConfigPre').textContent = `오류: ${res.error || '생성 실패'}`;
+    document.getElementById('provisionSummaryText').textContent = `오류: ${res.error || '생성 실패'}`;
     return;
   }
   currentSession = res.session;
@@ -423,6 +424,7 @@ function renderStep3(s) {
 
   const ledger = s.tokenLedger || {};
   const prov = s.provision;
+  const r = s.report || {};
   document.getElementById('ldModel').textContent = prov ? (prov.brandEngine || 'Hydrogen') : '생성 대기';
   document.getElementById('ldEscalated').textContent = prov ? (prov.tierLabel || '표준 AI 엔진') : '-';
   document.getElementById('ldTokens').textContent = prov ? (prov.tokenBucket || '1k+') : '-';
@@ -434,14 +436,43 @@ function renderStep3(s) {
   document.getElementById('ldCredit').textContent = `${Number(ledger.creditKrw || 0).toLocaleString()} 크레딧`;
   document.getElementById('ldRemain').textContent = `${Number(ledger.remainingKrw || 0).toLocaleString()} 크레딧`;
 
-  const dl = document.getElementById('btnDownloadConfig');
-  dl.href = `/api/sessions/${encodeURIComponent(s.code)}/pos-config`;
-
-  if (prov && prov.posConfig) {
+  if (prov && prov.configReady) {
     document.getElementById('provisionSummaryText').textContent =
       'AI 모델이 사장님 포스기에 딱 맞는 전용 설정을 완성했어요!';
-    document.getElementById('posConfigPre').textContent = JSON.stringify(prov.posConfig, null, 2);
   }
+
+  // 오른쪽 쇼케이스: 이 매장만의 테이블·구역·대분류·실제 세부 메뉴명 노출 (코드·JSON 비공개)
+  const zones = r.zoneTabs || [];
+  const cats = r.menuCategoryTabs || [];
+  const pays = r.paymentButtons || [];
+  const grid = r.menuGrid;
+  const gridTxt = grid && grid.cols >= 2 && grid.rows >= 2 ? `${grid.cols}×${grid.rows}` : '맞춤형';
+  document.getElementById('customHighlightGrid').innerHTML = [
+    `<div class="stat-box"><span>연동 테이블</span><b>${r.tableCount || 0}곳</b></div>`,
+    `<div class="stat-box"><span>구역·층</span><b>${zones.length ? zones.map((z) => esc(z.label)).join(', ') : '단일 홀'}</b></div>`,
+    `<div class="stat-box"><span>메뉴 대분류</span><b>${cats.length ? cats.map((c) => esc(c.label)).join(', ') : '기본'}</b></div>`,
+    `<div class="stat-box"><span>연동 메뉴판</span><b>${r.menuCount || 0}개 (${gridTxt})</b></div>`,
+    `<div class="stat-box"><span>결제 버튼</span><b>${pays.length ? pays.map((p) => esc(p.label)).slice(0, 3).join(', ') : '자동'}</b></div>`,
+    `<div class="stat-box"><span>전용 키 연동</span><b>${prov && prov.configReady ? '준비 완료' : '생성 중'}</b></div>`,
+  ].join('');
+
+  const menuList = Object.keys(r.menusByCategory || {}).length
+    ? Object.values(r.menusByCategory).flat()
+    : r.menuHitboxes || [];
+  const seen = new Set();
+  const chips = [];
+  menuList.forEach((m) => {
+    if (m && m.label && !seen.has(m.label)) {
+      seen.add(m.label);
+      chips.push(m.price ? `${m.label} · ${m.price}` : m.label);
+    }
+  });
+  document.getElementById('customMenuChips').innerHTML = chips.length
+    ? chips.slice(0, 30).map((c) => `<span class="chip">${esc(c)}</span>`).join('')
+    : '<span class="muted small">포스기 맞춤 메뉴 매핑 완료</span>';
+
+  document.getElementById('securityDeliveryNote').textContent =
+    `🔒 포스 연동 핵심 설정은 보안 처리되어 라이선스(${s.licenseKey || '-'})가 인증된 사장님 전용 앱에만 자동 적용됩니다.`;
 
   const remainingMods = catalog.modules.filter((m) => !(s.paidModules || []).includes(m.id));
   document.getElementById('upgradeCtaWrap').classList.toggle('hidden', remainingMods.length === 0 && s.hasLte);

@@ -428,6 +428,16 @@ body {
   margin-top: 10px;
 }
 .upgrade-cta p { margin: 0 0 10px; font-size: 13px; color: #1e3a8a; }
+.security-note {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: #f1f5f9;
+  border: 1px solid #cbd5e1;
+  font-size: 12px;
+  color: #334155;
+  font-weight: 600;
+}
 
 .code-pre {
   background: #0f172a;
