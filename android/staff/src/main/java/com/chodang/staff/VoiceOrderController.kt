@@ -1582,25 +1582,8 @@ class VoiceOrderController(
         runCatching {
             val sr = WALKIE_SAMPLE_RATE
             val pcm: ShortArray = if (start) {
-                // 80ms 극미세 깨우기(200Hz) + 2음 상승 처프(880Hz 65ms -> 1318.5Hz 85ms)
-                val wakeN = (sr * 0.08).toInt()
-                val n1 = (sr * 0.065).toInt()
-                val n2 = (sr * 0.085).toInt()
-                val out = ShortArray(wakeN + n1 + n2)
-                for (i in 0 until wakeN) {
-                    out[i] = (sin(2.0 * PI * 200.0 * i / sr) * 0.002 * Short.MAX_VALUE).toInt().toShort()
-                }
-                for (i in 0 until n1) {
-                    val t = i.toDouble() / sr
-                    val env = minOf(1.0, t / 0.006) * exp(-t * 10.0)
-                    out[wakeN + i] = (sin(2.0 * PI * 880.0 * t) * env * 0.42 * Short.MAX_VALUE).toInt().toShort()
-                }
-                for (i in 0 until n2) {
-                    val t = i.toDouble() / sr
-                    val env = minOf(1.0, t / 0.006) * exp(-t * 14.0)
-                    out[wakeN + n1 + i] = (sin(2.0 * PI * 1318.51 * t) * env * 0.48 * Short.MAX_VALUE).toInt().toShort()
-                }
-                out
+                // 시작음: 기존 앱 고급 3음 벨(또는 실로폰) 멜로디를 통화 통로(SCO)로 재생 ("off"여도 송신 시작음은 재생)
+                AlertService.buildWalkieBellPcm(sr, prefs.chimeStyle, leadSec = 0.08, gapSec = 0.0, forceSound = true)
             } else {
                 // 로저 비프: 2음 짧은 하강 톤(987.77Hz 50ms -> 659.25Hz 70ms)
                 val n1 = (sr * 0.05).toInt()

@@ -71,6 +71,75 @@ class AlertService : Service() {
             else if (prefs.lteEnabled && prefs.extHost.isNotBlank() && prefs.extPort > 0) "http://${prefs.extHost.trim()}:${prefs.extPort}"
             else ""
         }
+
+        /**
+         * 기존 앱 알림 벨(고급 3음 벨 / 실로폰) 16-bit 모노 PCM 생성 (송신 시작음·온에어 수신 시작음 공용).
+         * - forceSound=true 면 알림음이 "off" 여도 기본 고급 3음 벨을 생성(워키토키 송신자용)
+         */
+        internal fun buildWalkieBellPcm(
+            rate: Int,
+            style: String,
+            leadSec: Double,
+            gapSec: Double,
+            forceSound: Boolean = false
+        ): ShortArray {
+            val eff = if (style == "off" && forceSound) "luxury" else style
+            val leadN = (leadSec * rate).toInt().coerceAtLeast(0)
+            val gapN = (gapSec * rate).toInt().coerceAtLeast(0)
+            val buf: DoubleArray = if (eff == "off") {
+                DoubleArray(leadN + gapN) { i ->
+                    if (i < leadN) Math.sin(2.0 * Math.PI * 200.0 * i / rate) * 0.002 else 0.0
+                }
+            } else if (eff == "xylophone") {
+                val notes = listOf(523.25, 659.25, 783.99, 1046.50)
+                val step = 0.14
+                val ring = 0.45
+                val total = leadN + ((step * (notes.size - 1) + ring) * rate).toInt() + gapN
+                DoubleArray(total).also { out ->
+                    for (i in 0 until leadN) out[i] = Math.sin(2.0 * Math.PI * 200.0 * i / rate) * 0.002
+                    notes.forEachIndexed { k, f ->
+                        val start = leadN + (step * k * rate).toInt()
+                        val n = (ring * rate).toInt()
+                        val gain = if (k == notes.size - 1) 0.30 else 0.24
+                        for (i in 0 until n) {
+                            val t = i.toDouble() / rate
+                            val env = minOf(1.0, t / 0.008) * Math.exp(-t * 5.0)
+                            val v = Math.sin(2.0 * Math.PI * f * t) +
+                                0.25 * Math.sin(4.0 * Math.PI * f * t) +
+                                0.08 * Math.sin(6.0 * Math.PI * f * t)
+                            if (start + i < total) out[start + i] += v * env * gain
+                        }
+                    }
+                }
+            } else {
+                val notes = listOf(392.00, 587.33, 880.00) // G4 -> D5 -> A5 (고급 3음 벨)
+                val step = 0.13
+                val ring = 0.34
+                val total = leadN + ((step * (notes.size - 1) + ring) * rate).toInt() + gapN
+                DoubleArray(total).also { out ->
+                    for (i in 0 until leadN) out[i] = Math.sin(2.0 * Math.PI * 200.0 * i / rate) * 0.002
+                    notes.forEachIndexed { k, f ->
+                        val start = leadN + (step * k * rate).toInt()
+                        val n = (ring * rate).toInt()
+                        val gain = when (k) {
+                            0 -> 0.24
+                            1 -> 0.27
+                            else -> 0.31
+                        }
+                        for (i in 0 until n) {
+                            val t = i.toDouble() / rate
+                            val env = minOf(1.0, t / 0.012) * Math.exp(-t * 6.4)
+                            val v = Math.sin(2.0 * Math.PI * f * t) +
+                                0.16 * Math.sin(4.0 * Math.PI * f * t) +
+                                0.05 * Math.sin(6.0 * Math.PI * f * t) +
+                                0.06 * Math.sin(2.0 * Math.PI * (f * 1.003) * t)
+                            if (start + i < total) out[start + i] += v * env * gain
+                        }
+                    }
+                }
+            }
+            return ShortArray(buf.size) { (buf[it].coerceIn(-1.0, 1.0) * Short.MAX_VALUE).toInt().toShort() }
+        }
     }
 
     private val lock = Object()
@@ -792,26 +861,14 @@ class AlertService : Service() {
         }
     }
 
-    /** 온에어 시작 전 1음 짧은 알림음 + 0.12초 무음(16kHz PCM 16bit 모노) 생성 (블루투스 이어폰 깨우기 겸용) */
+    /** 온에어 시작 전 기존 앱 벨 멜로디 + 짧은 무음(16kHz PCM 16bit 모노) 생성 (블루투스 이어폰 깨우기 포함) */
     private fun buildLivePreamblePcm(rate: Int): ByteArray {
-        val wakeSamples = (rate * 0.14).toInt()
-        val toneSamples = (rate * 0.14).toInt()
-        val gapSamples = (rate * 0.12).toInt()
-        val total = wakeSamples + toneSamples + gapSamples
-        val out = ByteArray(total * 2)
-        for (i in 0 until wakeSamples) {
-            val s = (Math.sin(2.0 * Math.PI * 200.0 * i / rate) * 0.002 * Short.MAX_VALUE).toInt().toShort()
-            out[i * 2] = (s.toInt() and 0xFF).toByte()
-            out[i * 2 + 1] = ((s.toInt() ushr 8) and 0xFF).toByte()
-        }
-        for (i in 0 until toneSamples) {
-            val t = i.toDouble() / rate
-            val env = minOf(1.0, t / 0.01) * Math.exp(-t * 14.0)
-            val v = (Math.sin(2.0 * Math.PI * 880.0 * t) + 0.2 * Math.sin(4.0 * Math.PI * 880.0 * t)) * env * 0.28
-            val s = (v.coerceIn(-1.0, 1.0) * Short.MAX_VALUE).toInt().toShort()
-            val idx = wakeSamples + i
-            out[idx * 2] = (s.toInt() and 0xFF).toByte()
-            out[idx * 2 + 1] = ((s.toInt() ushr 8) and 0xFF).toByte()
+        val pcm = buildWalkieBellPcm(rate, prefs.chimeStyle, leadSec = 0.14, gapSec = 0.08, forceSound = false)
+        val out = ByteArray(pcm.size * 2)
+        for (i in pcm.indices) {
+            val s = pcm[i].toInt()
+            out[i * 2] = (s and 0xFF).toByte()
+            out[i * 2 + 1] = ((s ushr 8) and 0xFF).toByte()
         }
         return out
     }
