@@ -1994,9 +1994,10 @@ input[type=range]{
       const ac = data.ac;
       const ent = ac.entrance || {};
       const inn = ac.inner || {};
+      const anyAcOn = !!(ent.on || inn.on);
       const sharedTemp = Number(ac.targetTemp) || 23;
-      const sharedMode = String(ac.mode || 'cool');
-      const sharedFan = String(ac.fanMode || 'auto');
+      const activeMode = anyAcOn ? String(ac.mode || 'cool') : '';
+      const activeFan = anyAcOn ? String(ac.fanMode || 'auto') : '';
       const acCard = document.createElement('div');
       acCard.className = 'card' + (isOwner ? ' ha-subcard' : '');
       const curStr = (u) => (u.curTemp !== null && u.curTemp !== undefined) ? `현재 ${u.curTemp}° · ` : '';
@@ -2030,15 +2031,15 @@ input[type=range]{
           </div>
         </div>
         <div class="ha-seg ha-seg-3">
-          <button class="ha-opt ${sharedMode === 'cool' ? 'cool' : ''}" data-ac-mode="cool">냉방</button>
-          <button class="ha-opt ${sharedMode === 'heat' ? 'heat' : ''}" data-ac-mode="heat">난방</button>
-          <button class="ha-opt ${sharedMode === 'fan_only' ? 'fan' : ''}" data-ac-mode="fan_only">송풍</button>
+          <button class="ha-opt ${activeMode === 'cool' ? 'cool' : ''}" data-ac-mode="cool">냉방</button>
+          <button class="ha-opt ${activeMode === 'heat' ? 'heat' : ''}" data-ac-mode="heat">난방</button>
+          <button class="ha-opt ${activeMode === 'fan_only' ? 'fan' : ''}" data-ac-mode="fan_only">송풍</button>
         </div>
         <div class="ha-seg ha-seg-4">
-          <button class="ha-opt ${sharedFan === 'low' ? 'fan' : ''}" data-ac-fan="low">약</button>
-          <button class="ha-opt ${sharedFan === 'medium' ? 'fan' : ''}" data-ac-fan="medium">중</button>
-          <button class="ha-opt ${sharedFan === 'high' ? 'fan' : ''}" data-ac-fan="high">강</button>
-          <button class="ha-opt ${sharedFan === 'auto' ? 'fan' : ''}" data-ac-fan="auto">자동</button>
+          <button class="ha-opt ${activeFan === 'low' ? 'fan' : ''}" data-ac-fan="low">약</button>
+          <button class="ha-opt ${activeFan === 'medium' ? 'fan' : ''}" data-ac-fan="medium">중</button>
+          <button class="ha-opt ${activeFan === 'high' ? 'fan' : ''}" data-ac-fan="high">강</button>
+          <button class="ha-opt ${activeFan === 'auto' ? 'fan' : ''}" data-ac-fan="auto">자동</button>
         </div>
         <div class="ha-hint">* 위 온도·모드·풍량은 입구쪽/안쪽이 같이 바뀝니다. 한쪽만 끄거나 켜려면 위 켜짐/꺼짐 버튼을 누르세요.</div>`;
 
