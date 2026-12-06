@@ -5,68 +5,132 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>포스 선발대</title>
 <style>
-  :root{--bg:#f8fafc;--card:#fff;--ink:#0f172a;--muted:#475569;--line:#e2e8f0;--brand:#0f766e;--blue:#2563eb;--warn:#d97706;--err:#dc2626;}
-  *{box-sizing:border-box;font-family:-apple-system,BlinkMacSystemFont,"Malgun Gothic",sans-serif;}
-  body{margin:0;background:var(--bg);color:var(--ink);padding:18px 16px;max-width:920px;margin:auto;}
-  .welcome-wrap{max-width:600px;margin:10px auto;}
-  .card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:20px;margin-bottom:12px;box-shadow:0 4px 16px rgba(15,23,42,.04);}
-  h1{font-size:22px;margin:0 0 8px;line-height:1.35;}
-  .sub{font-size:14px;color:var(--muted);line-height:1.6;margin:0 0 12px;}
-  .notice-list{background:#f1f5f9;border-radius:14px;padding:12px 16px;margin:12px 0;}
-  .notice-item{display:flex;gap:10px;align-items:flex-start;font-size:14px;line-height:1.5;margin:8px 0;}
-  .btn{padding:11px 14px;border:1px solid var(--line);border-radius:11px;background:#fff;font-size:14px;font-weight:700;cursor:pointer;}
-  .btn-primary{background:var(--brand);color:#fff;border-color:var(--brand);width:100%;padding:15px;font-size:16px;}
-  .btn-blue{background:var(--blue);color:#fff;border-color:var(--blue);}
+  :root{
+    --bg:#ffffff;--surface:#f2f4f6;--ink:#191f28;--muted:#4e5968;--subtle:#8b95a1;
+    --blue:#3182f6;--blue-press:#1b64da;--line:#e5e8eb;--ok:#059669;--warn:#d97706;--err:#dc2626;
+  }
+  *{box-sizing:border-box;font-family:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;-webkit-tap-highlight-color:transparent;}
+  html,body{margin:0;padding:0;height:100%;background:var(--bg);color:var(--ink);}
+  .hidden{display:none!important;}
+
+  /* 토스 스타일 3단계 페이지 턴 온보딩 */
+  .onboard{min-height:100%;max-width:560px;margin:0 auto;padding:18px 24px 28px;display:flex;flex-direction:column;justify-content:space-between;}
+  .top-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:18px;}
+  .back-btn{background:none;border:none;font-size:20px;color:var(--ink);padding:4px 8px 4px 0;cursor:pointer;}
+  .prog-track{flex:1;height:4px;background:var(--surface);border-radius:99px;overflow:hidden;}
+  .prog-fill{height:100%;background:var(--blue);border-radius:99px;transition:width .35s cubic-bezier(.22,1,.36,1);}
+  .upd-mini{background:var(--surface);border:none;color:var(--muted);font-size:12px;font-weight:600;padding:6px 10px;border-radius:99px;cursor:pointer;}
+
+  .stage{flex:1;display:flex;flex-direction:column;justify-content:center;padding:8px 0 24px;}
+  .step-pane{animation:pageEnter .38s cubic-bezier(.22,1,.36,1) both;}
+  @keyframes pageEnter{
+    from{opacity:0;transform:translateX(20px);}
+    to{opacity:1;transform:translateX(0);}
+  }
+  .hero-icon{font-size:38px;margin-bottom:14px;display:inline-block;}
+  .hero-title{font-size:26px;font-weight:800;line-height:1.38;letter-spacing:-0.02em;margin:0 0 12px;color:var(--ink);}
+  .hero-sub{font-size:16px;line-height:1.58;color:var(--muted);margin:0;}
+
+  .stagger-card{
+    background:var(--surface);border-radius:16px;padding:15px 16px;margin-top:10px;
+    display:flex;gap:12px;align-items:flex-start;
+    opacity:0;transform:translateY(14px);
+    transition:opacity .42s cubic-bezier(.22,1,.36,1),transform .42s cubic-bezier(.22,1,.36,1);
+  }
+  .stagger-card.show{opacity:1;transform:translateY(0);}
+  .stagger-icon{font-size:18px;line-height:1.4;}
+  .stagger-txt{font-size:14px;line-height:1.55;color:var(--ink);}
+  .stagger-txt b{font-weight:700;}
+
+  .cta-wrap{padding-top:12px;}
+  .cta{
+    width:100%;padding:17px 18px;border:none;border-radius:16px;
+    background:var(--blue);color:#fff;font-size:17px;font-weight:700;cursor:pointer;
+    transition:background .15s,opacity .35s,transform .35s;
+  }
+  .cta:active{background:var(--blue-press);}
+  .cta.fade-wait{opacity:0;transform:translateY(10px);pointer-events:none;}
+  .cta.fade-ready{opacity:1;transform:translateY(0);pointer-events:auto;}
+
+  /* 진단 결과 화면 */
+  .report-wrap{max-width:920px;margin:0 auto;padding:18px 16px;background:#f8fafc;min-height:100%;}
+  .r-head{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px;}
   .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px;}
-  .pill{padding:4px 10px;border-radius:99px;font-size:12px;font-weight:800;display:inline-block;}
+  .card{background:#fff;border:1px solid var(--line);border-radius:18px;padding:18px;margin-bottom:12px;}
+  .btn{padding:10px 14px;border:1px solid var(--line);border-radius:11px;background:#fff;font-size:13px;font-weight:700;cursor:pointer;}
+  .btn-blue{background:var(--blue);color:#fff;border-color:var(--blue);}
+  .pill{padding:5px 11px;border-radius:99px;font-size:12px;font-weight:800;display:inline-block;}
   .ok{background:#dcfce7;color:#166534;}
   .warn{background:#fef3c7;color:#92400e;}
   .bad{background:#fee2e2;color:#991b1b;}
-  .neutral{background:#e2e8f0;color:#334155;}
-  .stat-row{display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px dashed var(--line);font-size:13px;}
+  .neutral{background:var(--surface);color:var(--muted);}
+  .stat-row{display:flex;justify-content:space-between;padding:7px 0;border-bottom:1px dashed var(--line);font-size:13px;}
   canvas{width:100%;max-width:640px;background:#0f172a;border-radius:12px;border:1px solid #334155;display:block;margin-top:8px;}
-  .hidden{display:none;}
-  .dev-bar{text-align:center;margin-top:12px;}
-  .dev-btn{background:none;border:none;color:#94a3b8;font-size:12px;cursor:pointer;padding:6px 10px;}
-  input{width:100%;padding:9px 11px;border:1px solid var(--line);border-radius:9px;font-size:13px;}
+  .modal-bg{position:fixed;inset:0;background:rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center;padding:16px;z-index:20;}
+  .modal-card{background:#fff;border-radius:18px;padding:18px;width:100%;max-width:400px;}
+  input{width:100%;padding:11px 12px;border:1px solid var(--line);border-radius:11px;font-size:14px;margin:8px 0;}
 </style>
 </head>
 <body>
 
-  <!-- 1. 첫 화면: 선발대 인사 & 사전 동의 -->
-  <section id="welcomeView" class="welcome-wrap">
-    <div class="card">
-      <h1>🕵️ 안녕하세요, 포스 선발대입니다!</h1>
-      <p class="sub">
-        사장님의 포스기에서 저희 솔루션이 제대로 작동하는지 <b>결제 전에 무료(0원)</b>로 먼저 확인해 드립니다.<br>
-        지금부터 포스기 화면 구성을 잠시 읽어 봐도 될까요?
-      </p>
-
-      <div class="notice-list">
-        <div class="notice-item"><span>⏰</span><div><b>영업시간이 아닌 한가한 시간</b>에 실행해 주세요. (포스 화면을 2~3번 눌러 보셔야 합니다)</div></div>
-        <div class="notice-item"><span>⏱️</span><div>진단이 끝나는 데 걸리는 시간은 <b>약 1~2분</b>입니다.</div></div>
-        <div class="notice-item"><span>🔒</span><div>전화번호·카드번호·긴 숫자는 자동 가림 처리되며, 포스 설정은 절대 바꾸지 않습니다.</div></div>
+  <!-- 1. 토스 스타일 3단계 페이지 턴 온보딩 -->
+  <section id="welcomeView" class="onboard">
+    <div>
+      <div class="top-bar">
+        <button id="backBtn" class="back-btn hidden" onclick="prevStep()">←</button>
+        <div class="prog-track"><div id="progFill" class="prog-fill" style="width:33.3%"></div></div>
+        <button class="upd-mini" onclick="onUpdateClick()">🔄 업데이트</button>
       </div>
-
-      <button class="btn btn-primary" onclick="startScout()">✅ 네, 지금 포스기 진단 시작할게요!</button>
     </div>
 
-    <div class="dev-bar">
-      <button class="dev-btn" onclick="onUpdateClick()">🔄 앱 업데이트</button>
-      <button class="dev-btn" onclick="toggleUpdatePanel()">주소 설정</button>
+    <div class="stage">
+      <!-- Step 1 -->
+      <div id="step1" class="step-pane">
+        <div class="hero-icon">🕵️</div>
+        <h1 class="hero-title">안녕하세요,<br>포스 선발대입니다.</h1>
+        <p class="hero-sub">본격적인 시작 전에 잠깐만 먼저 살펴볼게요.</p>
+      </div>
+
+      <!-- Step 2 -->
+      <div id="step2" class="step-pane hidden">
+        <div class="hero-icon">🔍</div>
+        <h1 class="hero-title">사장님의 포스기에서<br>제대로 작동하는지 확인해요.</h1>
+        <p class="hero-sub">비용 0원으로 테이블과 메뉴가 잘 읽히는지<br>미리 진단한 뒤 결과를 보여 드립니다.</p>
+      </div>
+
+      <!-- Step 3 -->
+      <div id="step3" class="step-pane hidden">
+        <h1 class="hero-title" style="font-size:23px;margin-bottom:14px;">지금부터 포스기 화면 구성을<br>잠시 읽어 봐도 될까요?</h1>
+        <div id="scCard1" class="stagger-card">
+          <div class="stagger-icon">⏰</div>
+          <div class="stagger-txt"><b>영업시간이 아닌</b> 한가한 시간대에 실행해 주세요. (포스 화면을 2~3번 눌러 보셔야 해요)</div>
+        </div>
+        <div id="scCard2" class="stagger-card">
+          <div class="stagger-icon">⏱️</div>
+          <div class="stagger-txt">읽고 진단하는 데 걸리는 시간은 <b>약 1~2분</b>이면 충분해요.</div>
+        </div>
+        <div id="scCard3" class="stagger-card">
+          <div class="stagger-icon">🔒</div>
+          <div class="stagger-txt">전화번호·카드번호는 자동 가림 처리되며 <b>포스 설정은 절대 바꾸지 않아요.</b></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="cta-wrap">
+      <button id="ctaBtn" class="cta" onclick="onCtaClick()">다음</button>
     </div>
   </section>
 
   <!-- 2. 진단 결과 화면 -->
-  <section id="reportView" class="hidden">
-    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+  <section id="reportView" class="report-wrap hidden">
+    <div class="r-head">
       <div>
         <div style="font-size:19px;font-weight:800;">🕵️ 내 포스기 무료 진단 결과</div>
         <div id="accStateLine" style="font-size:12px;color:var(--muted);">접근성 상태 확인 중...</div>
       </div>
       <div style="display:flex;gap:6px;flex-wrap:wrap;">
         <button class="btn btn-blue" onclick="startScout()">선발대 다시 띄우기</button>
-        <button class="btn" onclick="resetScout()">초기화</button>
+        <button class="btn" onclick="resetScout()">처음으로</button>
         <button class="btn" onclick="onUpdateClick()">🔄 업데이트</button>
       </div>
     </div>
@@ -75,7 +139,7 @@
       <div class="card">
         <div style="font-weight:700;margin-bottom:8px;">판정 등급 (API 비용 0원)</div>
         <div id="gradeBadge" class="pill neutral">-</div>
-        <p id="gradeSummary" style="font-size:13px;line-height:1.55;margin:10px 0;"></p>
+        <p id="gradeSummary" style="font-size:14px;line-height:1.55;margin:10px 0;"></p>
         <div class="stat-row"><span>감지된 포스 앱</span><b id="scPkg">-</b></div>
         <div class="stat-row"><span>테이블 히트박스</span><b id="scTables">0곳</b></div>
         <div class="stat-row"><span>메뉴 버튼</span><b id="scMenus">0개</b></div>
@@ -96,18 +160,64 @@
     </div>
   </section>
 
-  <!-- 인라인 개발용 업데이트 주소 입력창 (WebView prompt() 대신 사용) -->
-  <div id="updatePanel" class="card hidden" style="max-width:600px;margin:10px auto;padding:14px;">
-    <div style="font-size:12px;color:var(--muted);margin-bottom:6px;">개발 PC 업데이트 주소 (1번 저장하면 다음엔 원클릭 업데이트)</div>
-    <div style="display:flex;gap:8px;">
-      <input id="devUrlInput" placeholder="예: 192.168.0.100:8765" style="flex:2;">
-      <button class="btn btn-blue" style="flex:1;" onclick="runInputUpdate()">다운로드</button>
-      <button class="btn" onclick="document.getElementById('updatePanel').classList.add('hidden')">닫기</button>
+  <!-- 인라인 개발용 업데이트 주소 모달 -->
+  <div id="updateModal" class="modal-bg hidden">
+    <div class="modal-card">
+      <div style="font-weight:800;font-size:16px;">개발 PC 업데이트 주소</div>
+      <div style="font-size:12px;color:var(--muted);margin-top:4px;">한 번 입력하면 저장되어 다음엔 버튼 1번으로 바로 업데이트됩니다.</div>
+      <input id="devUrlInput" placeholder="예: 192.168.0.100:8765">
+      <div style="display:flex;gap:8px;margin-top:6px;">
+        <button class="btn" style="flex:1;" onclick="closeUpdateModal()">취소</button>
+        <button class="btn btn-blue" style="flex:1;" onclick="runInputUpdate()">다운로드·설치</button>
+      </div>
     </div>
   </div>
 
 <script>
 const B = window.ScoutBridge;
+let step = 1;
+let stepTimers = [];
+
+function clearStepTimers() {
+  stepTimers.forEach(t => clearTimeout(t));
+  stepTimers = [];
+}
+
+function goStep(n) {
+  clearStepTimers();
+  step = n;
+  [1, 2, 3].forEach(i => document.getElementById('step' + i).classList.toggle('hidden', i !== n));
+  document.getElementById('backBtn').classList.toggle('hidden', n === 1);
+  document.getElementById('progFill').style.width = (n * 33.33) + '%';
+
+  const cta = document.getElementById('ctaBtn');
+  cta.classList.remove('fade-wait', 'fade-ready');
+
+  if (n < 3) {
+    cta.textContent = '다음';
+  } else {
+    cta.textContent = '네, 지금 포스기 진단 시작할게요!';
+    cta.classList.add('fade-wait');
+    const cards = ['scCard1', 'scCard2', 'scCard3'];
+    cards.forEach(id => document.getElementById(id).classList.remove('show'));
+    cards.forEach((id, idx) => {
+      stepTimers.push(setTimeout(() => document.getElementById(id).classList.add('show'), 180 + idx * 280));
+    });
+    stepTimers.push(setTimeout(() => {
+      cta.classList.remove('fade-wait');
+      cta.classList.add('fade-ready');
+    }, 1000));
+  }
+}
+
+function prevStep() {
+  if (step > 1) goStep(step - 1);
+}
+
+function onCtaClick() {
+  if (step < 3) goStep(step + 1);
+  else startScout();
+}
 
 function refresh() {
   if (!B) return;
@@ -142,40 +252,22 @@ function refresh() {
 
 window.__onScoutResume = refresh;
 
-function startScout() {
-  if (B) B.startScoutFlow();
-}
-
-function resetScout() {
-  if (!B) return;
-  B.clearSession();
-  refresh();
-}
-
-function copySession() {
-  if (B) B.copySessionToClipboard();
-}
+function startScout() { if (B) B.startScoutFlow(); }
+function resetScout() { if (B) { B.clearSession(); refresh(); goStep(1); } }
+function copySession() { if (B) B.copySessionToClipboard(); }
 
 function drawHitboxes(r) {
   const cv = document.getElementById('hitboxCanvas');
   const ctx = cv.getContext('2d');
-  const sw = r.screenW || 1280;
-  const sh = r.screenH || 800;
+  const sw = r.screenW || 1280, sh = r.screenH || 800;
   ctx.clearRect(0, 0, cv.width, cv.height);
-  const sx = cv.width / sw;
-  const sy = cv.height / sh;
-
+  const sx = cv.width / sw, sy = cv.height / sh;
   const drawGroup = (list, color) => {
-    ctx.strokeStyle = color;
-    ctx.fillStyle = color;
-    ctx.lineWidth = 2;
-    ctx.font = '11px sans-serif';
+    ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = 2; ctx.font = '11px sans-serif';
     (list || []).forEach(b => {
       const x = b.left * sx, y = b.top * sy, w = Math.max(4, (b.right - b.left) * sx), h = Math.max(4, (b.bottom - b.top) * sy);
-      ctx.globalAlpha = 0.2;
-      ctx.fillRect(x, y, w, h);
-      ctx.globalAlpha = 1;
-      ctx.strokeRect(x, y, w, h);
+      ctx.globalAlpha = 0.2; ctx.fillRect(x, y, w, h);
+      ctx.globalAlpha = 1; ctx.strokeRect(x, y, w, h);
       if (b.label) ctx.fillText(String(b.label).slice(0, 8), x + 3, Math.min(y + 13, cv.height - 3));
     });
   };
@@ -185,29 +277,27 @@ function drawHitboxes(r) {
   drawGroup(r.paymentButtons, '#f59e0b');
 }
 
-function toggleUpdatePanel() {
-  const p = document.getElementById('updatePanel');
-  p.classList.toggle('hidden');
-  if (B && !document.getElementById('devUrlInput').value) {
-    document.getElementById('devUrlInput').value = B.getDevUpdateUrl() || '';
-  }
-}
-
 function onUpdateClick() {
   if (!B) return;
   const saved = B.getDevUpdateUrl();
-  if (saved) B.runDevUpdate(saved);
-  else toggleUpdatePanel();
+  if (saved) {
+    B.runDevUpdate(saved);
+  } else {
+    document.getElementById('devUrlInput').value = '';
+    document.getElementById('updateModal').classList.remove('hidden');
+  }
 }
-
+function closeUpdateModal() { document.getElementById('updateModal').classList.add('hidden'); }
 function runInputUpdate() {
   if (!B) return;
   const u = document.getElementById('devUrlInput').value.trim();
   if (!u) { B.toast('주소를 입력해 주세요'); return; }
+  closeUpdateModal();
   B.runDevUpdate(u);
 }
 
 function esc(s) { return String(s || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+goStep(1);
 refresh();
 </script>
 </body>
