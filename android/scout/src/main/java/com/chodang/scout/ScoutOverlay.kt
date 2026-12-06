@@ -514,6 +514,7 @@ class ScoutOverlay(
         hide()
         val i = Intent(service, ScoutActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            putExtra(ScoutActivity.EXTRA_AUTO_UPLOAD, true)
         }
         service.startActivity(i)
     }

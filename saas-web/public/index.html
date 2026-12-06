@@ -50,32 +50,30 @@
         <div id="waitingBox" class="waiting-box hidden">
           <div class="code-panel">
             <div class="code-label">내 매장 진단 연결 코드</div>
-            <div class="code-value" id="waitingCode">CD-0000</div>
+            <div class="code-row">
+              <div class="code-value" id="waitingCode">CD-0000</div>
+              <button id="btnCopyCode" class="btn copy-btn" onclick="copyPairingLink()">📋 복사</button>
+            </div>
+            <div id="copyFeedback" class="copy-feedback"></div>
             <div class="pulse-line">
               <span class="dot"></span>
-              포스기에서 <b>[☁️ 웹사이트로 진단 결과 바로 보내기]</b>를 누르면 이 화면이 자동으로 넘어갑니다.
+              스캔이 끝나면 <b>자동으로 브라우저로 돌아와 다음 단계</b>로 넘어갑니다.
             </div>
           </div>
 
-          <div class="guide-grid">
-            <div class="guide-item">
-              <div class="g-num">STEP 1</div>
-              <div class="g-title">포스기에 선발대 앱 설치</div>
-              <p>포스기 브라우저에서 아래 버튼으로 <code>포스 선발대</code>를 받거나 이미 설치된 앱을 여세요.</p>
-              <a class="btn ghost small" href="/downloads/scout-debug.apk">⬇️ 포스 선발대 APK 받기</a>
-            </div>
-            <div class="guide-item">
-              <div class="g-num">STEP 2</div>
-              <div class="g-title">원터치 스캔 → 웹으로 전송</div>
-              <p>스캔이 끝나면 포스기 하단의 <b>[☁️ 웹사이트로 결과 보내기]</b>만 누르세요. (복사·붙여넣기 불필요)</p>
-              <div class="server-hint">서버 주소: <code id="serverOriginHint">-</code></div>
-            </div>
+          <div class="quick-actions">
+            <a class="btn primary big" href="/downloads/scout-debug.apk" onclick="copyPairingLink(true)">
+              ⬇️ 포스 선발대 앱 받기 (코드 자동 복사)
+            </a>
           </div>
+          <p class="simple-tip">
+            이미 앱이 설치돼 있다면 <b>[📋 복사]</b>만 누르고 포스 선발대 앱을 열어 주세요. (주소·코드 자동 인식)
+          </p>
 
           <div class="demo-bar">
-            <span>포스기 없이 웹 흐름만 먼저 체험해 보시겠어요?</span>
-            <button class="link-btn" onclick="uploadSampleScan('GRADE_A')">샘플 Grade A(17테이블·5×5메뉴)로 체험</button>
-            <button class="link-btn warn" onclick="uploadSampleScan('GRADE_C')">샘플 Grade C(차단 테스트)</button>
+            <span>포스기 없이 체험:</span>
+            <button class="link-btn" onclick="uploadSampleScan('GRADE_A')">샘플 Grade A</button>
+            <button class="link-btn warn" onclick="uploadSampleScan('GRADE_C')">샘플 Grade C</button>
           </div>
         </div>
       </div>

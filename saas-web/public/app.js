@@ -8,7 +8,6 @@ let selectedSet = new Set();
 const fmt = (n) => `${Number(n || 0).toLocaleString('ko-KR')}원`;
 
 async function init() {
-  document.getElementById('serverOriginHint').textContent = window.location.origin;
   const health = await fetch('/api/health').then((r) => r.json());
   catalog.modules = health.modules || [];
   catalog.addonLte = health.addonLte || null;
@@ -17,6 +16,44 @@ async function init() {
   const savedCode = urlCode || localStorage.getItem('saas_session_code') || '';
   if (savedCode) {
     await attachSessionByCode(savedCode, true);
+  }
+}
+
+async function copyPairingLink(silent = false) {
+  if (!currentSession) return;
+  const link = `${window.location.origin}/?code=${encodeURIComponent(currentSession.code)}`;
+  let copied = false;
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(link);
+      copied = true;
+    }
+  } catch {}
+  if (!copied) {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = link;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.focus();
+      ta.select();
+      copied = document.execCommand('copy');
+      document.body.removeChild(ta);
+    } catch {}
+  }
+  const btn = document.getElementById('btnCopyCode');
+  const fb = document.getElementById('copyFeedback');
+  if (btn && fb) {
+    btn.textContent = copied ? '✅ 복사됨!' : '📋 복사';
+    fb.textContent = copied
+      ? `연결 코드(${currentSession.code})가 클립보드에 복사되었습니다. 이제 포스 선발대 앱을 열어 주세요!`
+      : `코드를 길게 눌러 복사해 주세요: ${currentSession.code}`;
+    if (!silent) {
+      setTimeout(() => {
+        if (btn) btn.textContent = '📋 복사';
+      }, 2500);
+    }
   }
 }
 
@@ -32,9 +69,11 @@ async function startNewSession() {
 }
 
 async function joinExistingSession() {
-  const raw = document.getElementById('joinCodeInput').value.trim().toUpperCase();
+  const raw = document.getElementById('joinCodeInput').value.trim();
   if (!raw) return alert('연결 코드를 입력해 주세요.');
-  await attachSessionByCode(raw, false);
+  const m = raw.toUpperCase().match(/CD-[A-Z0-9]{4,8}/);
+  const code = m ? m[0] : raw.toUpperCase();
+  await attachSessionByCode(code, false);
 }
 
 async function attachSessionByCode(code, silent) {

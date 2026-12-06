@@ -78,10 +78,18 @@ class ScoutBridge(
     }
 
     @JavascriptInterface
+    fun syncFromClipboard(): Boolean = activity.syncFromClipboard()
+
+    @JavascriptInterface
+    fun uploadSessionAndOpenBrowser() {
+        uploadSessionToWeb(store.suggestedWebServerUrl(), store.pairingCode)
+    }
+
+    @JavascriptInterface
     fun uploadSessionToWeb(rawServerUrl: String, rawCode: String) {
         val base = normalizeWebBaseUrl(rawServerUrl.ifBlank { store.suggestedWebServerUrl() })
         if (base.isBlank()) {
-            activity.notifyUploadResult(false, "", "웹사이트 서버 주소를 먼저 입력해 주세요.")
+            activity.notifyUploadResult(false, "", "웹사이트 연결 코드를 복사한 뒤 다시 시도해 주세요.")
             return
         }
         val code = rawCode.trim().uppercase()
@@ -112,8 +120,10 @@ class ScoutBridge(
                     val assigned = resJson?.optString("code", code).orEmpty().ifBlank { code }
                     if (assigned.isNotBlank()) store.pairingCode = assigned
                     val msg = resJson?.optString("message", "").orEmpty()
-                        .ifBlank { "웹사이트로 전송 완료! 보고 계시던 웹사이트 화면에서 확인해 주세요." }
+                        .ifBlank { "웹사이트로 전송 완료! 브라우저로 이동합니다." }
                     activity.notifyUploadResult(true, assigned, msg)
+                    val targetUrl = if (assigned.isNotBlank()) "$base/?code=$assigned" else base
+                    activity.openBrowser(targetUrl)
                 } else {
                     val err = resJson?.optString("error", "").orEmpty().ifBlank { "HTTP $status 전송 실패" }
                     activity.notifyUploadResult(false, code, err)

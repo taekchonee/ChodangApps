@@ -113,4 +113,13 @@ class ScoutAnalyzerTest {
         assertEquals(ScoutGrade.GRADE_C, report.grade)
         assertTrue(report.recommendedModules.isEmpty())
     }
+
+    @Test
+    fun parsesPairingLinkAndCodeFromClipboard() {
+        val parsedFull = ScoutStore.parseClipboardLink("http://192.168.0.100:3000/?code=CD-7X9K")
+        assertEquals("http://192.168.0.100:3000" to "CD-7X9K", parsedFull)
+
+        val parsedCodeOnly = ScoutStore.parseClipboardLink("CD-4A8M")
+        assertEquals("" to "CD-4A8M", parsedCodeOnly)
+    }
 }

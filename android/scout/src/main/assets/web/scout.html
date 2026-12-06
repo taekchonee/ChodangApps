@@ -73,51 +73,27 @@
 </head>
 <body>
 
-  <!-- 1. 토스 스타일 3단계 페이지 턴 온보딩 -->
+  <!-- 1. 단일 원터치 시작 화면 -->
   <section id="welcomeView" class="onboard">
     <div>
       <div class="top-bar">
-        <button id="backBtn" class="back-btn hidden" onclick="prevStep()">←</button>
-        <div class="prog-track"><div id="progFill" class="prog-fill" style="width:33.3%"></div></div>
+        <div style="font-size:13px;font-weight:700;color:var(--muted);">🕵️ 포스 선발대 · 원터치 무료 진단</div>
         <button class="upd-mini" onclick="onUpdateClick()">🔄 업데이트</button>
       </div>
     </div>
 
     <div class="stage">
-      <!-- Step 1 -->
-      <div id="step1" class="step-pane">
-        <div class="hero-icon">🕵️</div>
-        <h1 class="hero-title">안녕하세요,<br>포스 선발대입니다.</h1>
-        <p class="hero-sub">본격적인 시작 전에 잠깐만 먼저 살펴볼게요.</p>
-      </div>
+      <div class="hero-icon">🕵️</div>
+      <h1 class="hero-title">버튼 한 번으로 포스기를<br>자동 진단합니다.</h1>
+      <p class="hero-sub">접근성 권한만 켜 주시면, 스캔부터 웹사이트 이동까지 전부 자동으로 이어집니다. (비용 0원 · 설정 변경 없음)</p>
 
-      <!-- Step 2 -->
-      <div id="step2" class="step-pane hidden">
-        <div class="hero-icon">🔍</div>
-        <h1 class="hero-title">사장님의 포스기에서<br>제대로 작동하는지 확인해요.</h1>
-        <p class="hero-sub">비용 0원으로 테이블과 메뉴가 잘 읽히는지<br>미리 진단한 뒤 결과를 보여 드립니다.</p>
-      </div>
-
-      <!-- Step 3 -->
-      <div id="step3" class="step-pane hidden">
-        <h1 class="hero-title" style="font-size:23px;margin-bottom:14px;">지금부터 포스기 화면 구성을<br>잠시 읽어 봐도 될까요?</h1>
-        <div id="scCard1" class="stagger-card">
-          <div class="stagger-icon">⏰</div>
-          <div class="stagger-txt"><b>영업시간이 아닌</b> 한가한 시간대에 실행해 주세요. (포스 화면을 2~3번 눌러 보셔야 해요)</div>
-        </div>
-        <div id="scCard2" class="stagger-card">
-          <div class="stagger-icon">⏱️</div>
-          <div class="stagger-txt">읽고 진단하는 데 걸리는 시간은 <b>약 1~2분</b>이면 충분해요.</div>
-        </div>
-        <div id="scCard3" class="stagger-card">
-          <div class="stagger-icon">🔒</div>
-          <div class="stagger-txt">전화번호·카드번호는 자동 가림 처리되며 <b>포스 설정은 절대 바꾸지 않아요.</b></div>
-        </div>
+      <div id="pairBadge" class="pill neutral" style="margin-top:16px;padding:8px 14px;font-size:13px;align-self:flex-start;">
+        연결 코드 대기 중 (웹사이트에서 [복사]를 누르면 자동 연결됩니다)
       </div>
     </div>
 
     <div class="cta-wrap">
-      <button id="ctaBtn" class="cta" onclick="onCtaClick()">다음</button>
+      <button id="ctaBtn" class="cta" onclick="startScout()">🚀 지금 포스기 원터치 진단 시작</button>
     </div>
   </section>
 
@@ -196,50 +172,7 @@
 
 <script>
 const B = window.ScoutBridge;
-let step = 1;
-let stepTimers = [];
 let cachedState = {};
-
-function clearStepTimers() {
-  stepTimers.forEach(t => clearTimeout(t));
-  stepTimers = [];
-}
-
-function goStep(n) {
-  clearStepTimers();
-  step = n;
-  [1, 2, 3].forEach(i => document.getElementById('step' + i).classList.toggle('hidden', i !== n));
-  document.getElementById('backBtn').classList.toggle('hidden', n === 1);
-  document.getElementById('progFill').style.width = (n * 33.33) + '%';
-
-  const cta = document.getElementById('ctaBtn');
-  cta.classList.remove('fade-wait', 'fade-ready');
-
-  if (n < 3) {
-    cta.textContent = '다음';
-  } else {
-    cta.textContent = '네, 지금 포스기 진단 시작할게요!';
-    cta.classList.add('fade-wait');
-    const cards = ['scCard1', 'scCard2', 'scCard3'];
-    cards.forEach(id => document.getElementById(id).classList.remove('show'));
-    cards.forEach((id, idx) => {
-      stepTimers.push(setTimeout(() => document.getElementById(id).classList.add('show'), 180 + idx * 280));
-    });
-    stepTimers.push(setTimeout(() => {
-      cta.classList.remove('fade-wait');
-      cta.classList.add('fade-ready');
-    }, 1000));
-  }
-}
-
-function prevStep() {
-  if (step > 1) goStep(step - 1);
-}
-
-function onCtaClick() {
-  if (step < 3) goStep(step + 1);
-  else startScout();
-}
 
 function refresh() {
   if (!B) return;
@@ -253,6 +186,20 @@ function refresh() {
     document.getElementById('accStateLine').textContent = st.accessibilityConnected
       ? '접근성 연결됨'
       : '접근성 꺼짐 (선발대 다시 띄우기를 눌러 켜 주세요)';
+
+    const pb = document.getElementById('pairBadge');
+    if (pb) {
+      if (st.pairingCode && st.webServerUrl) {
+        pb.className = 'pill ok';
+        pb.textContent = '✅ 웹사이트 자동 연결됨 · 코드 ' + st.pairingCode;
+      } else if (st.webServerUrl) {
+        pb.className = 'pill ok';
+        pb.textContent = '✅ 웹사이트 연결 준비됨 (' + st.webServerUrl + ')';
+      } else {
+        pb.className = 'pill neutral';
+        pb.textContent = '연결 코드 대기 중 (웹사이트에서 [복사]를 누르면 자동 연결됩니다)';
+      }
+    }
 
     if (scanned) {
       const gb = document.getElementById('gradeBadge');
@@ -311,12 +258,32 @@ function refresh() {
 
 window.__onScoutResume = refresh;
 
-function startScout() { if (B) B.startScoutFlow(); }
+function startScout() {
+  if (B) {
+    B.syncFromClipboard && B.syncFromClipboard();
+    B.startScoutFlow();
+  }
+}
 function resetScout() {
   document.getElementById('uploadStatusBox').classList.add('hidden');
-  if (B) { B.clearSession(); refresh(); goStep(1); }
+  if (B) { B.clearSession(); refresh(); }
 }
 function copySession() { if (B) B.copySessionToClipboard(); }
+
+window.__onAutoUploadStarted = function() {
+  const btn = document.getElementById('btnUploadWeb');
+  const box = document.getElementById('uploadStatusBox');
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = '☁️ 웹사이트로 자동 전송 및 브라우저 이동 중...';
+  }
+  if (box) {
+    box.classList.remove('hidden');
+    box.style.background = '#eff6ff';
+    box.style.color = '#1e40af';
+    box.textContent = '🚀 진단이 끝났습니다! 스캔 결과를 웹사이트로 보내고 브라우저로 자동 이동합니다...';
+  }
+};
 
 function onUploadToWebClick() {
   if (!B) return;
@@ -422,7 +389,6 @@ function runInputUpdate() {
 }
 
 function esc(s) { return String(s || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
-goStep(1);
 refresh();
 </script>
 </body>
