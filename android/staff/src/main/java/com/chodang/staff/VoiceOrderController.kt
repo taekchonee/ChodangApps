@@ -404,19 +404,8 @@ class VoiceOrderController(
         listenMode = ListenMode.WALKIE
         val token = ++sessionToken
 
-        val prompt = when (prefs.role) {
-            Prefs.ROLE_STAFF -> "홀에 전할 말을 말씀하세요."
-            Prefs.ROLE_OWNER -> "전체에 전할 말을 말씀하세요."
-            else -> "주방에 전할 말을 말씀하세요."
-        }
-        setState(State.PROMPTING, "워키토키 안내 중… ($prompt)")
-        say(prompt) {
-            main.post {
-                if (state == State.PROMPTING && sessionToken == token) {
-                    startWalkieRecording(token)
-                }
-            }
-        }
+        // 안내 멘트("…에 전할 말을 말씀하세요") 없이 바로 녹음 시작 (사장님 요청). 시작음은 녹음 단계에서 나온다
+        startWalkieRecording(token)
     }
 
     private fun startWalkieRecording(token: Int) {
