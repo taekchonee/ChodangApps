@@ -31,7 +31,6 @@ class HaControl(context: Context) {
             "switch.maejang_ganjeobdeung",
             "switch.maejang_byeogdeung",
             "switch.geoul",
-            "switch.maejang_ojingeodeung",
             "switch.maejang_hwajangsilbogdo",
             "switch.maejang_namjahwajangsil_jomyeong",
             "switch.maejang_yeojahwajangsil_jomyeong",
@@ -41,6 +40,7 @@ class HaControl(context: Context) {
             "switch.maejang_codangyeban_ganpan",
             "switch.maejang_doroibgu_ganpan",
             "switch.maejang_ganpan_mulri",
+            "switch.maejang_ojingeodeung",
         )
 
         private val VALID_AC_MODES = setOf("cool", "heat", "fan_only", "dry", "auto", "off")

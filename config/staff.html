@@ -441,6 +441,8 @@ input[type=range]{
 .ha-grp-top{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
 .ha-grp-nm{font-size:13.5px;font-weight:800;color:var(--text)}
 .ha-grp-cnt{font-size:12px;font-weight:700;color:var(--text-2)}
+.ha-trow{display:flex;align-items:center;justify-content:space-between;gap:12px;background:var(--input);border:1px solid var(--border);border-radius:14px;padding:11px 12px;margin-top:10px}
+.ha-subcard{box-shadow:none;background:var(--surface);border:1px solid var(--border);margin:10px 0 0;padding:13px}
 .ha-hint{margin-top:8px;font-size:11.5px;color:var(--text-3);font-weight:600;line-height:1.4}
 </style>
 </head>
@@ -643,6 +645,7 @@ input[type=range]{
     haSig: '',
     haData: null,
     haBusy: false,
+    haFoldOpen: false,
     miyeokEndAt: 0,
     undoKey: '',
     undoTimer: null,
@@ -1921,49 +1924,73 @@ input[type=range]{
     const SW_HOOD = 'switch.maejang_hudeuseuwici';
     const SW_NOODLE = 'switch.maejang_nudeulrobo_cadangi';
     const bothAc = [AC_ENT, AC_INN];
+    const isOwner = state.role === 'owner';
+    let targetBox = host;
+    let ownerFold = null;
+    if (isOwner) {
+      ownerFold = document.createElement('details');
+      ownerFold.className = 'card fold';
+      ownerFold.id = 'haFold';
+      if (state.haFoldOpen) ownerFold.open = true;
+      ownerFold.innerHTML = `<summary><div style="display:flex;align-items:center;gap:8px"><h2 class="card-title" style="font-size:16.5px">⚙️ 기기관리</h2><span class="badge badge-subtle">조명·에어컨·주방</span></div></summary>`;
+      ownerFold.addEventListener('toggle', () => { state.haFoldOpen = ownerFold.open; });
+      targetBox = ownerFold;
+    }
 
-    // 1. 사장님 전용: 매장 조명 · 간판 일괄 제어
-    if (state.role === 'owner' && data.groups) {
+    // 1. 사장님 전용: 매장 조명 · 간판 일괄 제어 (현재 상태 연동 토글)
+    if (isOwner && data.groups) {
       const g = data.groups;
+      const lightsOn = Number(g.lightsOn) || 0;
+      const lightsTotal = Number(g.lightsTotal) || 8;
+      const signsOn = Number(g.signsOn) || 0;
+      const signsTotal = Number(g.signsTotal) || 4;
+      const lCheck = lightsOn > 0;
+      const sCheck = signsOn > 0;
+      const lTxt = data.live ? (lCheck ? `켜짐 (${lightsOn}/${lightsTotal})` : '모두 꺼짐') : (lCheck ? '켜짐' : '꺼짐');
+      const sTxt = data.live ? (sCheck ? `켜짐 (${signsOn}/${signsTotal})` : '모두 꺼짐') : (sCheck ? '켜짐' : '꺼짐');
       const gCard = document.createElement('div');
-      gCard.className = 'card';
-      const lStatus = data.live ? `현재 ${g.lightsOn || 0}/${g.lightsTotal || 9} 켜짐` : '일괄 제어';
-      const sStatus = data.live ? `현재 ${g.signsOn || 0}/${g.signsTotal || 3} 켜짐` : '일괄 제어';
+      gCard.className = 'card' + (isOwner ? ' ha-subcard' : '');
       gCard.innerHTML = `
         <div class="card-head">
           <h3 class="card-title">💡 매장 조명 · 간판 일괄</h3>
           <span class="badge badge-warn">사장님 전용</span>
         </div>
-        <div class="ha-grp">
-          <div class="ha-grp-top">
-            <span class="ha-grp-nm">홀 + 화장실 조명 (9개)</span>
-            <span class="ha-grp-cnt">${esc(lStatus)}</span>
+        <div class="ha-trow">
+          <div>
+            <div class="ha-grp-nm">홀 + 화장실 조명 (${lightsTotal}개)</div>
+            <div class="ha-grp-cnt">${esc(lTxt)}</div>
           </div>
-          <div class="ha-seg ha-seg-2" style="margin-top:0">
-            <button class="btn btn-primary btn-sm" id="haLightsOn">홀 전체 켜기</button>
-            <button class="btn btn-dark btn-sm" id="haLightsOff">홀 전체 끄기</button>
-          </div>
+          <label class="toggle"><input type="checkbox" id="haLightsTog" ${lCheck ? 'checked' : ''}><span class="toggle-track"></span></label>
         </div>
-        <div class="ha-grp">
-          <div class="ha-grp-top">
-            <span class="ha-grp-nm">간판 조명 (3개 · 투광등 제외)</span>
-            <span class="ha-grp-cnt">${esc(sStatus)}</span>
+        <div class="ha-trow">
+          <div>
+            <div class="ha-grp-nm">간판 · 오징어등 (${signsTotal}개 · 투광등 제외)</div>
+            <div class="ha-grp-cnt">${esc(sTxt)}</div>
           </div>
-          <div class="ha-seg ha-seg-2" style="margin-top:0">
-            <button class="btn btn-primary btn-sm" id="haSignsOn">간판 전체 켜기</button>
-            <button class="btn btn-dark btn-sm" id="haSignsOff">간판 전체 끄기</button>
-          </div>
+          <label class="toggle"><input type="checkbox" id="haSignsTog" ${sCheck ? 'checked' : ''}><span class="toggle-track"></span></label>
         </div>
-        <div class="ha-hint">* 홀 조명(매입등·간접등·벽등·거울·오징어등·화장실) / 간판(초당예반·도로입구·물리, 투광등 제외)</div>`;
-      gCard.querySelector('#haLightsOn').onclick = () => sendHaCmd({ op: 'group_lights', on: true });
-      gCard.querySelector('#haLightsOff').onclick = () => sendHaCmd({ op: 'group_lights', on: false }, { title: '홀 전체 끄기', msg: '홀과 화장실 조명 9개를 모두 끌까요?', yes: '전체 끄기', danger: true });
-      gCard.querySelector('#haSignsOn').onclick = () => sendHaCmd({ op: 'group_signs', on: true });
-      gCard.querySelector('#haSignsOff').onclick = () => sendHaCmd({ op: 'group_signs', on: false }, { title: '간판 전체 끄기', msg: '매장 간판 조명 3개(투광등 제외)를 모두 끌까요?', yes: '전체 끄기', danger: true });
-      host.appendChild(gCard);
+        <div class="ha-hint">* 홀(8개: 매입등·간접등·벽등·거울·화장실) / 간판(4개: 초당예반·도로입구·물리·오징어등, 투광등 제외)</div>`;
+      gCard.querySelector('#haLightsTog').onchange = (e) => {
+        if (e.target.checked) {
+          sendHaCmd({ op: 'group_lights', on: true });
+        } else {
+          e.target.checked = true;
+          sendHaCmd({ op: 'group_lights', on: false }, { title: '홀 전체 끄기', msg: `홀과 화장실 조명 ${lightsTotal}개를 모두 끌까요?`, yes: '전체 끄기', danger: true });
+        }
+      };
+      gCard.querySelector('#haSignsTog').onchange = (e) => {
+        if (e.target.checked) {
+          sendHaCmd({ op: 'group_signs', on: true });
+        } else {
+          e.target.checked = true;
+          sendHaCmd({ op: 'group_signs', on: false }, { title: '간판 전체 끄기', msg: `간판과 오징어등 ${signsTotal}개(투광등 제외)를 모두 끌까요?`, yes: '전체 끄기', danger: true });
+        }
+      };
+      targetBox.appendChild(gCard);
     }
 
     // 2. 홀 / 사장님: 매장 천장형 에어컨 (입구·안쪽 동시 조절 + 개별 전원)
-    if ((state.role === 'server' || state.role === 'owner') && data.ac) {
+    if ((state.role === 'server' || isOwner) && data.ac) {
       const ac = data.ac;
       const ent = ac.entrance || {};
       const inn = ac.inner || {};
@@ -1971,7 +1998,7 @@ input[type=range]{
       const sharedMode = String(ac.mode || 'cool');
       const sharedFan = String(ac.fanMode || 'auto');
       const acCard = document.createElement('div');
-      acCard.className = 'card';
+      acCard.className = 'card' + (isOwner ? ' ha-subcard' : '');
       const curStr = (u) => (u.curTemp !== null && u.curTemp !== undefined) ? `현재 ${u.curTemp}° · ` : '';
       acCard.innerHTML = `
         <div class="card-head">
@@ -2025,14 +2052,14 @@ input[type=range]{
       acCard.querySelectorAll('[data-ac-fan]').forEach((b) => {
         b.onclick = () => sendHaCmd({ op: 'ac_fan', targets: bothAc, fan: b.dataset.acFan });
       });
-      host.appendChild(acCard);
+      targetBox.appendChild(acCard);
     }
 
     // 3. 주방 / 사장님: 주방 기기 제어 (후드스위치, 누들로보 차단기, 식세기 ST 동일 루틴)
-    if ((state.role === 'staff' || state.role === 'owner') && data.kitchen) {
+    if ((state.role === 'staff' || isOwner) && data.kitchen) {
       const k = data.kitchen;
       const kCard = document.createElement('div');
-      kCard.className = 'card';
+      kCard.className = 'card' + (isOwner ? ' ha-subcard' : '');
       kCard.innerHTML = `
         <div class="card-head">
           <h3 class="card-title">🍳 주방 기기 제어</h3>
@@ -2065,8 +2092,10 @@ input[type=range]{
         { op: 'dishwasher_toggle' },
         { title: '식세기 전원 · 대기 실행', msg: '식세기 전원버튼을 누르고 10초 뒤 대기버튼을 누르는 루틴을 실행할까요?', yes: '실행하기', danger: false }
       );
-      host.appendChild(kCard);
+      targetBox.appendChild(kCard);
     }
+
+    if (ownerFold) host.appendChild(ownerFold);
   }
 
   function buildSoupCard(o) {

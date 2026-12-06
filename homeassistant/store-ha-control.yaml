@@ -106,7 +106,6 @@ automation:
                     - switch.maejang_ganjeobdeung
                     - switch.maejang_byeogdeung
                     - switch.geoul
-                    - switch.maejang_ojingeodeung
                     - switch.maejang_hwajangsilbogdo
                     - switch.maejang_namjahwajangsil_jomyeong
                     - switch.maejang_yeojahwajangsil_jomyeong
@@ -122,7 +121,6 @@ automation:
                     - switch.maejang_ganjeobdeung
                     - switch.maejang_byeogdeung
                     - switch.geoul
-                    - switch.maejang_ojingeodeung
                     - switch.maejang_hwajangsilbogdo
                     - switch.maejang_namjahwajangsil_jomyeong
                     - switch.maejang_yeojahwajangsil_jomyeong
@@ -136,6 +134,7 @@ automation:
                     - switch.maejang_codangyeban_ganpan
                     - switch.maejang_doroibgu_ganpan
                     - switch.maejang_ganpan_mulri
+                    - switch.maejang_ojingeodeung
           - conditions:
               - condition: template
                 value_template: "{{ trigger.json.op == 'group_signs' and trigger.json.on == false }}"
@@ -146,3 +145,4 @@ automation:
                     - switch.maejang_codangyeban_ganpan
                     - switch.maejang_doroibgu_ganpan
                     - switch.maejang_ganpan_mulri
+                    - switch.maejang_ojingeodeung
