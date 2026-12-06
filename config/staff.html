@@ -1998,17 +1998,13 @@ input[type=range]{
       const hMode = String(h.mode || 'off');
       const hOn = !!h.on && hMode !== 'off';
       const nextTarget = h.lastTarget === 'sujeo' ? 'sujeo' : 'tea';
-      const nowD = new Date();
-      const wd = nowD.getDay(); // 0=Sun, 1=Mon
-      const hm = nowD.getHours() * 60 + nowD.getMinutes();
-      const inGuardOff = wd === 1 || (hm >= 6 * 60 + 32 && hm < 9 * 60) || hm >= 14 * 60 + 20 || hm < 6 * 60;
       const hTxt = hMode === 'tea' ? '켜짐 · 둥굴레차 가열 중' : hMode === 'sujeo' ? '켜짐 · 수저물 가열 중' : '모두 꺼짐';
       const hCard = document.createElement('div');
       hCard.className = 'card ha-subcard';
       hCard.innerHTML = `
         <div class="card-head">
           <h3 class="card-title">🔥 온수기 (수저물 / 둥굴레차)</h3>
-          <span class="badge ${inGuardOff ? 'badge-warn' : 'badge-primary'}">${inGuardOff ? '영업외 차단 중' : '안전 교대'}</span>
+          <span class="badge badge-primary">20분 안전 교대</span>
         </div>
         <div class="ha-trow">
           <div>
@@ -2021,19 +2017,13 @@ input[type=range]{
           <button class="ha-opt ${hMode === 'sujeo' ? 'heat' : ''}" id="haHeaterSujeo">수저물</button>
           <button class="ha-opt ${hMode === 'tea' ? 'heat' : ''}" id="haHeaterTea">둥굴레차</button>
         </div>
-        <div class="ha-hint">* 전환 시 2초 안전 대기 후 교대됩니다 · 다음 20분 주기에 자동 교대로 복귀${inGuardOff ? ' (영업외 시간엔 HA 안전장치가 바로 끕니다)' : ''}</div>`;
+        <div class="ha-hint">* 전환 시 2초 안전 대기 후 20분 간격 자동 교대 · 14:20 / 21:00 자동 종료 (예열 06:00~06:40 · 영업 08:40~)</div>`;
 
-      const runHeater = (m) => {
-        if (m !== 'off' && inGuardOff) {
-          toast('영업외 자동 차단 시간대라 HA 안전장치가 바로 끌 수 있어요');
-        }
-        sendHaCmd({ op: 'heater_set', mode: m });
-      };
       hCard.querySelector('#haHeaterTog').onchange = (e) => {
-        runHeater(e.target.checked ? nextTarget : 'off');
+        sendHaCmd({ op: 'heater_set', mode: e.target.checked ? nextTarget : 'off' });
       };
-      hCard.querySelector('#haHeaterSujeo').onclick = () => runHeater('sujeo');
-      hCard.querySelector('#haHeaterTea').onclick = () => runHeater('tea');
+      hCard.querySelector('#haHeaterSujeo').onclick = () => sendHaCmd({ op: 'heater_set', mode: 'sujeo' });
+      hCard.querySelector('#haHeaterTea').onclick = () => sendHaCmd({ op: 'heater_set', mode: 'tea' });
       targetBox.appendChild(hCard);
     }
 

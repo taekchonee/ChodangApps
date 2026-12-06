@@ -1,6 +1,10 @@
 # 홈어시스턴트 스크립트 · 자동화 정의: 초당예반 앱 역할별 기기 제어 (2026-12-06 등록)
 # 1) script.chodang_dishwasher_toggle: ST 루틴과 동일 (전원버튼 토글 -> 10초 대기 -> 대기버튼 토글)
 # 2) automation.chodang_ha_ctrl: 서빙매니저 HaControl 웹훅(chodang_ha_ctrl) 실행
+# 3) 온수기 교대 운전(store_water_heater_alternate):
+#    - 영업외 차단(store_water_heater_off_guard) 비활성화, 동시 ON 차단(store_water_heater_interlock) 유지
+#    - 화~일 06:00 둥굴레차 예열 -> 06:20 수저물 -> 06:40 종료 / 08:40 둥굴레차 시작
+#    - 한쪽이 20분 켜지면 2초 대기 후 반대쪽 교대 (영업외 수동 가동 포함), 매일 14:20 및 21:00 전체 끄기
 
 script:
   chodang_dishwasher_toggle:
