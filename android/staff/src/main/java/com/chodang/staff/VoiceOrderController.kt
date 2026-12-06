@@ -97,6 +97,8 @@ class VoiceOrderController(
     private var lastScoStoppedAt = 0L
     private var lastSilentPulseAt = 0L
     @Volatile private var walkieRecording = false
+    /** 이번 워키토키가 이어폰(핸즈프리)으로 시작됐는지 */
+    private var walkieHandsFree = false
     @Volatile private var activeAudioRecord: AudioRecord? = null
     @Volatile private var activeLiveSender: LiveSender? = null
 
@@ -181,10 +183,16 @@ class VoiceOrderController(
     }
 
     /** 길게 누르기(다음 곡/이전 곡): 대기→워키토키 안내 후 음성 수신 / 진행 중→즉시 취소 */
-    fun onWalkieAction() {
+    /** handsFree = 이어폰 버튼으로 시작한 워키토키(핸즈프리). 손으로 누른 워키토키는 말하는 중에 다시 누르면 바로 보낸다 */
+    fun onWalkieAction(handsFree: Boolean = false) {
         main.post {
+            if (state == State.LISTENING && listenMode == ListenMode.WALKIE && walkieRecording && !walkieHandsFree) {
+                // 녹음 루프를 빠져나가게 해서, 침묵을 기다리지 않고 지금까지 한 말을 바로 전송한다
+                walkieRecording = false
+                return@post
+            }
             when (state) {
-                State.IDLE -> startWalkie()
+                State.IDLE -> { walkieHandsFree = handsFree; startWalkie() }
                 State.PROMPTING, State.LISTENING, State.CONFIRMING, State.SENDING -> cancelInternal(silent = false)
             }
         }
@@ -200,7 +208,7 @@ class VoiceOrderController(
     /** 기존 호출부 호환 별칭 */
     fun onSingleAction() = onOrderAction()
     fun onNextAction() = onOrderAction()
-    fun onPrevAction() = onWalkieAction()
+    fun onPrevAction() = onWalkieAction(handsFree = true)
 
     private fun setState(next: State, text: String, summary: String = "") {
         val prev = state
@@ -316,10 +324,10 @@ class VoiceOrderController(
         pendKey = ""; pendCount = 0
         if (g.isEmpty()) return
         if ((g to c) in orderBinds()) onOrderAction()
-        else if ((g to c) in walkieBinds()) onWalkieAction()
+        else if ((g to c) in walkieBinds()) onWalkieAction(handsFree = true)
         else if (c > 1) {
             if ((g to 1) in orderBinds()) onOrderAction()
-            else if ((g to 1) in walkieBinds()) onWalkieAction()
+            else if ((g to 1) in walkieBinds()) onWalkieAction(handsFree = true)
         }
     }
 
