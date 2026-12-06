@@ -208,16 +208,29 @@ test('E2E 서버 흐름: 세션 발급 → 원터치 자동매칭 업로드 → 
     const unpaidProv = await fetch(`${base}/api/sessions/${code}/provision`, { method: 'POST', body: '{}' });
     assert.equal(unpaidProv.status, 402);
 
-    // 4) 1단계(서빙 매니저 99,000원) 결제
-    const paid1 = await fetch(`${base}/api/sessions/${code}/checkout`, {
+    // 4) 1단계(서빙 매니저 99,000원) 결제 + HttpOnly 토큰 쿠키 발급 확인
+    const paid1Resp = await fetch(`${base}/api/sessions/${code}/checkout`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ modules: ['serving'], storeName: '테스트 식당' }),
-    }).then((r) => r.json());
+    });
+    const sessionCookie = (paid1Resp.headers.get('set-cookie') || '').split(';')[0];
+    assert.ok(sessionCookie.startsWith('saas_sid_'));
+    const paid1 = await paid1Resp.json();
     assert.equal(paid1.ok, true);
     assert.equal(paid1.payment.amountPaid, 99000);
     assert.ok(paid1.session.licenseKey.startsWith('LIC-'));
     assert.ok(paid1.session.tokenLedger.creditKrw > 0);
+
+    // 4-1) 주소창 코드만 알고 쿠키/토큰 없는 타인 조회 시 licenseKey 마스킹, 본인 쿠키로 재조회 시 정상 노출 확인
+    const anonView = await fetch(`${base}/api/sessions/${code}`).then((r) => r.json());
+    assert.equal(anonView.session.licenseKey, null);
+    assert.equal(anonView.session.licenseProtected, true);
+    const ownerView = await fetch(`${base}/api/sessions/${code}`, {
+      headers: { cookie: sessionCookie },
+    }).then((r) => r.json());
+    assert.equal(ownerView.session.licenseKey, paid1.session.licenseKey);
+    assert.equal(ownerView.session.licenseProtected, false);
 
     // 5) 결제 후 최초 AI 자동 세팅 -> Google Gemini · 자동 · 처리량 상 · 크레딧 차감 0원 & posConfig 비노출 검증
     const prov = await fetch(`${base}/api/sessions/${code}/provision`, { method: 'POST', body: '{}' }).then((r) => r.json());
@@ -296,6 +309,29 @@ test('E2E 서버 흐름: 세션 발급 → 원터치 자동매칭 업로드 → 
     assert.equal(paid2.payment.isUpgrade, true);
     assert.equal(paid2.payment.amountPaid, 243000);
     assert.equal(paid2.session.paidModules.length, 4);
+
+    // 6-1) 추가 선불 크레딧 충전 (2,000/5,000원, 무기한 이월, 기부 옵션, 잘못된 금액 400 차단) 및 /go 랜딩 확인
+    const badTopup = await fetch(`${base}/api/sessions/${code}/topup`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ amountKrw: 1000 }),
+    });
+    assert.equal(badTopup.status, 400);
+    const okTopup = await fetch(`${base}/api/sessions/${code}/topup`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', cookie: sessionCookie },
+      body: JSON.stringify({ amountKrw: 5000, donate: true }),
+    }).then((r) => r.json());
+    assert.equal(okTopup.ok, true);
+    assert.equal(okTopup.topup.amountKrw, 5000);
+    assert.equal(okTopup.topup.donate, true);
+    assert.equal(okTopup.topup.expiresAt, null);
+    assert.equal(okTopup.session.tokenLedger.creditKrw, paid2.session.tokenLedger.creditKrw + 5000);
+
+    const goRes = await fetch(`${base}/go`);
+    assert.equal(goRes.status, 200);
+    const goHtml = await goRes.text();
+    assert.ok(goHtml.includes('Play Protect'));
 
     // 7) Grade C 세션 결제 차단(403) 검증
     const cCreated = await fetch(`${base}/api/sessions`, { method: 'POST', body: '{}' }).then((r) => r.json());

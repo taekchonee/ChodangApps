@@ -16,6 +16,14 @@ export class SessionStore {
         const parsed = JSON.parse(raw);
         if (parsed && typeof parsed === 'object' && parsed.sessions) {
           this.state = parsed;
+          let patched = false;
+          for (const s of Object.values(this.state.sessions)) {
+            if (!s.accessToken) {
+              s.accessToken = crypto.randomBytes(24).toString('hex');
+              patched = true;
+            }
+          }
+          if (patched) this._save();
         }
       }
     } catch {
@@ -49,6 +57,7 @@ export class SessionStore {
     const now = new Date().toISOString();
     const session = {
       code,
+      accessToken: crypto.randomBytes(24).toString('hex'),
       storeName: String(storeName || '').trim(),
       status: 'WAITING_SCAN', // WAITING_SCAN -> SCANNED -> PAID -> PROVISIONED
       createdAt: now,
@@ -66,6 +75,7 @@ export class SessionStore {
         remainingKrw: 0,
         internalWholesaleCostKrw: 0,
         usageLogs: [],
+        topupLogs: [],
       },
       provision: null, // { provisionedAt, mode, modelUsed, escalated, tokenCostKrw, posConfig }
     };
@@ -218,6 +228,37 @@ export class SessionStore {
     session.updatedAt = now;
     this._save();
     return session;
+  }
+
+  recordTopup(code, { amountKrw, donate = false } = {}) {
+    const session = this.getSession(code);
+    if (!session) return null;
+    const amt = Number(amountKrw || 0);
+    if (![2000, 3000, 5000].includes(amt)) {
+      const err = new Error('충전 금액은 2,000원, 3,000원, 5,000원 단위만 지원합니다.');
+      err.statusCode = 400;
+      throw err;
+    }
+    const now = new Date().toISOString();
+    if (!Array.isArray(session.tokenLedger.topupLogs)) {
+      session.tokenLedger.topupLogs = [];
+    }
+    const entry = {
+      topupId: `TOP-${Date.now().toString(36).toUpperCase()}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`,
+      at: now,
+      amountKrw: amt,
+      donate: Boolean(donate),
+      expiresAt: null, // 무기한 이월
+    };
+    session.tokenLedger.topupLogs.push(entry);
+    session.tokenLedger.creditKrw = Number(((session.tokenLedger.creditKrw || 0) + amt).toFixed(2));
+    session.tokenLedger.remainingKrw = Math.max(
+      0,
+      Number((session.tokenLedger.creditKrw - (session.tokenLedger.spentKrw || 0)).toFixed(2))
+    );
+    session.updatedAt = now;
+    this._save();
+    return { session, topup: entry };
   }
 
   findByLicenseKey(licenseKey) {

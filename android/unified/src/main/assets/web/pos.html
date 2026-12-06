@@ -318,7 +318,9 @@ async function loadMenu() {
     const txt = await (await fetch(API + '/api/menu')).text();
     document.getElementById('menuEditor').value = txt;
     const obj = JSON.parse(txt);
-    const cnt = (obj.items || obj.menus || []).length;
+    const cnt = Array.isArray(obj.categories)
+      ? obj.categories.reduce((s, c) => s + ((c.items || []).length), 0)
+      : ((obj.items || obj.menus || []).length);
     document.getElementById('menuTitle').textContent = `📋 매장 메뉴 목록 (${cnt}개 등록됨)`;
   } catch (e) {}
 }

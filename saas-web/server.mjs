@@ -103,14 +103,46 @@ const MIME_TYPES = {
   '.png': 'image/png',
 };
 
-function sendJson(res, status, obj) {
+function parseCookies(req) {
+  const raw = String(req?.headers?.cookie || '');
+  const out = {};
+  for (const part of raw.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx <= 0) continue;
+    const k = part.slice(0, idx).trim();
+    const v = part.slice(idx + 1).trim();
+    if (k) out[k] = decodeURIComponent(v);
+  }
+  return out;
+}
+
+function sessionCookieName(code) {
+  return `saas_sid_${String(code || '').replace(/[^A-Za-z0-9]/g, '')}`;
+}
+
+function makeSessionCookieHeader(session) {
+  const name = sessionCookieName(session.code);
+  return `${name}=${encodeURIComponent(session.accessToken)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000`;
+}
+
+function hasSessionAccess(req, session) {
+  if (!session || !session.accessToken) return false;
+  const headerTok = String(req?.headers?.['x-session-token'] || '').trim();
+  if (headerTok && headerTok === session.accessToken) return true;
+  const cookies = parseCookies(req);
+  const cookieTok = cookies[sessionCookieName(session.code)];
+  return Boolean(cookieTok && cookieTok === session.accessToken);
+}
+
+function sendJson(res, status, obj, extraHeaders = {}) {
   const body = JSON.stringify(obj);
   res.writeHead(status, {
     'Content-Type': 'application/json; charset=utf-8',
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type',
+    'Access-Control-Allow-Headers': 'Content-Type, x-session-token, x-license-key',
     'Cache-Control': 'no-store',
+    ...extraHeaders,
   });
   res.end(body);
 }
@@ -163,7 +195,7 @@ export function createAppServer({
     }
   }
 
-  function sanitizeSessionForClient(session) {
+  function sanitizeSessionForClient(session, { revealSecret = false } = {}) {
     if (!session) return null;
     const report = session.scan?.report || null;
     const rawLedger = session.tokenLedger || {};
@@ -223,6 +255,10 @@ export function createAppServer({
       };
     }
 
+    const hasPaidLicense = Boolean(session.licenseKey);
+    const exposedLicenseKey = !hasPaidLicense || revealSecret ? session.licenseKey : null;
+    const licenseProtected = Boolean(hasPaidLicense && !revealSecret);
+
     return {
       code: session.code,
       storeName: session.storeName,
@@ -236,13 +272,15 @@ export function createAppServer({
       paidAmountTotal: session.paidAmountTotal,
       hasLte: session.hasLte,
       entitlement: session.entitlement,
-      licenseKey: session.licenseKey,
+      licenseKey: exposedLicenseKey,
+      licenseProtected,
       payments: session.payments,
       tokenLedger: {
         creditKrw,
         spentKrw: spentCustomer,
         remainingKrw,
         usageLogs: publicLogs,
+        topupLogs: Array.isArray(rawLedger.topupLogs) ? rawLedger.topupLogs : [],
       },
       provision: publicProvision,
     };
@@ -257,7 +295,7 @@ export function createAppServer({
         res.writeHead(204, {
           'Access-Control-Allow-Origin': '*',
           'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-          'Access-Control-Allow-Headers': 'Content-Type',
+          'Access-Control-Allow-Headers': 'Content-Type, x-session-token, x-license-key',
         });
         res.end();
         return;
@@ -323,18 +361,23 @@ export function createAppServer({
         });
       }
 
-      // 1) 새 진단 세션 발급
+      // 1) 새 진단 세션 발급 (HttpOnly 비밀 토큰 쿠키 함께 발급)
       if (req.method === 'POST' && pathname === '/api/sessions') {
         const body = await readJsonBody(req);
         const session = store.createSession({ storeName: body.storeName });
-        return sendJson(res, 201, { ok: true, session: sanitizeSessionForClient(session) });
+        return sendJson(
+          res,
+          201,
+          { ok: true, session: sanitizeSessionForClient(session, { revealSecret: true }) },
+          { 'Set-Cookie': makeSessionCookieHeader(session) }
+        );
       }
 
-      // 최근 세션 목록
+      // 최근 세션 목록 (라이선스 키 마스킹)
       if (req.method === 'GET' && pathname === '/api/sessions') {
         return sendJson(res, 200, {
           ok: true,
-          sessions: store.listRecent(10).map(sanitizeSessionForClient),
+          sessions: store.listRecent(10).map((s) => sanitizeSessionForClient(s, { revealSecret: hasSessionAccess(req, s) })),
         });
       }
 
@@ -359,7 +402,7 @@ export function createAppServer({
       }
 
       // 세션별 라우트 매칭
-      const match = pathname.match(/^\/api\/sessions\/([^/]+)(?:\/(events|quote|checkout|provision|revise|pos-config))?$/);
+      const match = pathname.match(/^\/api\/sessions\/([^/]+)(?:\/(events|quote|checkout|provision|revise|topup|pos-config))?$/);
       if (match) {
         const code = decodeURIComponent(match[1]).trim().toUpperCase();
         const action = match[2] || '';
@@ -367,6 +410,7 @@ export function createAppServer({
         if (!session) {
           return sendJson(res, 404, { ok: false, error: `세션(${code})을 찾을 수 없습니다.` });
         }
+        const canSeeSecret = hasSessionAccess(req, session);
 
         // SSE 실시간 푸시
         if (req.method === 'GET' && action === 'events') {
@@ -378,7 +422,7 @@ export function createAppServer({
           });
           if (!sseClients.has(code)) sseClients.set(code, new Set());
           sseClients.get(code).add(res);
-          res.write(`event: session_updated\ndata: ${JSON.stringify(sanitizeSessionForClient(session))}\n\n`);
+          res.write(`event: session_updated\ndata: ${JSON.stringify(sanitizeSessionForClient(session, { revealSecret: canSeeSecret }))}\n\n`);
           const ping = setInterval(() => {
             try {
               res.write(': ping\n\n');
@@ -393,9 +437,16 @@ export function createAppServer({
           return;
         }
 
-        // 세션 단건 조회
+        // 세션 단건 조회 (결제 전이면 본인 브라우저에 HttpOnly 토큰 바인딩, 결제 후엔 토큰 일치 시만 라이선스 노출)
         if (req.method === 'GET' && !action) {
-          return sendJson(res, 200, { ok: true, session: sanitizeSessionForClient(session) });
+          const isUnpaid = !session.licenseKey;
+          const extra = isUnpaid && !canSeeSecret ? { 'Set-Cookie': makeSessionCookieHeader(session) } : {};
+          return sendJson(
+            res,
+            200,
+            { ok: true, session: sanitizeSessionForClient(session, { revealSecret: canSeeSecret || isUnpaid }) },
+            extra
+          );
         }
 
         // 실시간 견적 계산
@@ -440,9 +491,29 @@ export function createAppServer({
           const { session: updated, payment } = store.recordCheckout(code, quote, {
             storeName: body.storeName,
           });
-          const view = sanitizeSessionForClient(updated);
-          broadcast(code, 'session_updated', view);
-          return sendJson(res, 200, { ok: true, payment, quote, session: view });
+          const view = sanitizeSessionForClient(updated, { revealSecret: true });
+          broadcast(code, 'session_updated', sanitizeSessionForClient(updated, { revealSecret: false }));
+          return sendJson(
+            res,
+            200,
+            { ok: true, payment, quote, session: view },
+            { 'Set-Cookie': makeSessionCookieHeader(updated) }
+          );
+        }
+
+        // 선불 AI 크레딧 추가 충전 (2,000 / 3,000 / 5,000원, 무기한 이월, 선택 기부 옵션)
+        if (req.method === 'POST' && action === 'topup') {
+          if (session.paidModules.length === 0) {
+            return sendJson(res, 402, { ok: false, error: '모듈 결제 완료 후 크레딧을 충전할 수 있습니다.' });
+          }
+          const body = await readJsonBody(req);
+          const { session: updated, topup } = store.recordTopup(code, {
+            amountKrw: body.amountKrw,
+            donate: Boolean(body.donate),
+          });
+          const view = sanitizeSessionForClient(updated, { revealSecret: canSeeSecret });
+          broadcast(code, 'session_updated', sanitizeSessionForClient(updated, { revealSecret: false }));
+          return sendJson(res, 200, { ok: true, topup, session: view });
         }
 
         // 결제 완료 후 최초 AI 자동 세팅 (초기 결제 금액 내 기본 포함, 고객 크레딧 차감 0)
@@ -467,8 +538,8 @@ export function createAppServer({
             escalated: result.escalated,
           });
           const updated = store.recordProvision(code, result, { task: 'initial_setup' });
-          const view = sanitizeSessionForClient(updated);
-          broadcast(code, 'session_updated', view);
+          const view = sanitizeSessionForClient(updated, { revealSecret: canSeeSecret });
+          broadcast(code, 'session_updated', sanitizeSessionForClient(updated, { revealSecret: false }));
           return sendJson(res, 200, { ok: true, provision: view.provision, session: view });
         }
 
@@ -495,8 +566,8 @@ export function createAppServer({
             task: 'ai_revision',
             requestNote,
           });
-          const view = sanitizeSessionForClient(updated);
-          broadcast(code, 'session_updated', view);
+          const view = sanitizeSessionForClient(updated, { revealSecret: canSeeSecret });
+          broadcast(code, 'session_updated', sanitizeSessionForClient(updated, { revealSecret: false }));
           return sendJson(res, 200, { ok: true, provision: view.provision, session: view });
         }
 
@@ -523,9 +594,9 @@ export function createAppServer({
         }
       }
 
-      // 정적 파일 서빙 (public/)
+      // 짧은 설치 랜딩 (/go) 및 정적 파일 서빙 (public/)
       if (req.method === 'GET' || req.method === 'HEAD') {
-        const rel = pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, '');
+        const rel = pathname === '/' ? 'index.html' : (pathname === '/go' ? 'go.html' : pathname.replace(/^\/+/, ''));
         const safePath = path.normalize(rel).replace(/^(\.\.[/\\])+/, '');
         const target = path.join(PUBLIC_DIR, safePath);
         if (target.startsWith(PUBLIC_DIR) && fs.existsSync(target) && fs.statSync(target).isFile()) {
@@ -544,7 +615,7 @@ export function createAppServer({
 
       sendJson(res, 404, { ok: false, error: '페이지를 찾을 수 없습니다.' });
     } catch (err) {
-      sendJson(res, 500, { ok: false, error: err?.message || '서버 내부 오류' });
+      sendJson(res, Number(err?.statusCode) || 500, { ok: false, error: err?.message || '서버 내부 오류' });
     }
   });
 

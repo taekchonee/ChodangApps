@@ -13,6 +13,9 @@ async function init() {
   catalog.addonLte = health.addonLte || null;
 
   const urlCode = new URLSearchParams(window.location.search).get('code');
+  if (urlCode) {
+    history.replaceState({}, '', '/');
+  }
   const savedCode = urlCode || localStorage.getItem('saas_session_code') || '';
   if (savedCode) {
     await attachSessionByCode(savedCode, true);
@@ -152,7 +155,7 @@ function resetToHome() {
 function setActiveSession(session) {
   currentSession = session;
   localStorage.setItem('saas_session_code', session.code);
-  history.replaceState({}, '', `/?code=${encodeURIComponent(session.code)}`);
+  history.replaceState({}, '', '/');
 
   document.getElementById('sessionPill').classList.remove('hidden');
   document.getElementById('topCode').textContent = session.code;
@@ -170,6 +173,10 @@ function connectSse(code) {
   eventSource.addEventListener('session_updated', (ev) => {
     try {
       const updated = JSON.parse(ev.data);
+      if (!updated.licenseKey && currentSession?.code === updated.code && currentSession.licenseKey) {
+        updated.licenseKey = currentSession.licenseKey;
+        updated.licenseProtected = false;
+      }
       currentSession = updated;
       renderSession();
     } catch {}
@@ -380,9 +387,15 @@ async function refreshQuote() {
     btn.textContent = '추가 결제할 기능을 선택해 주세요';
   } else {
     btn.disabled = false;
-    btn.textContent = q.isUpgrade
-      ? `💳 차액 ${fmt(q.totalDueNow)} 업그레이드 결제하기`
-      : `💳 ${fmt(q.totalDueNow)} 결제하고 AI 자동 설정 시작하기`;
+    if (q.monthlyAddonPrice > 0 && q.upgradeDelta > 0) {
+      btn.textContent = `💳 지금 ${fmt(q.upgradeDelta)} 결제하고 매월 ${fmt(q.monthlyAddonPrice)} 결제하기`;
+    } else if (q.monthlyAddonPrice > 0 && q.upgradeDelta <= 0) {
+      btn.textContent = `💳 매월 ${fmt(q.monthlyAddonPrice)} 외부 LTE 원격 접속 시작하기`;
+    } else {
+      btn.textContent = q.isUpgrade
+        ? `💳 차액 ${fmt(q.totalDueNow)} 업그레이드 결제하기`
+        : `💳 ${fmt(q.totalDueNow)} 결제하고 AI 자동 설정 시작하기`;
+    }
   }
 }
 
@@ -462,7 +475,10 @@ async function submitRevision() {
 }
 
 function renderStep3(s) {
-  document.getElementById('licenseKeyText').textContent = s.licenseKey || '-';
+  const isMasked = Boolean(s.licenseProtected && !s.licenseKey);
+  document.getElementById('licenseKeyText').textContent = isMasked
+    ? '🔒 보안 보호됨 (결제한 기기에서만 확인 가능)'
+    : (s.licenseKey || '-');
   const badges = (s.paidModules || []).map((id) => {
     const m = catalog.modules.find((x) => x.id === id);
     return `<span class="pill ok">✅ ${esc(m ? m.name : id)}</span>`;
