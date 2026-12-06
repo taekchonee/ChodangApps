@@ -133,6 +133,7 @@ test('Gemini 단계별 라우팅: 1단계 Flash 실패 시 2단계 Pro 자동 �
   assert.equal(callCount, 2);
   assert.equal(result.mode, 'gemini');
   assert.equal(result.modelUsed, 'gemini-3.1-pro-preview');
+  assert.equal(result.brandEngine, 'Google Gemini');
   assert.equal(result.escalated, true);
   assert.equal(result.attempts.length, 2);
   assert.equal(result.promptTokens, 2200);
@@ -218,11 +219,12 @@ test('E2E 서버 흐름: 세션 발급 → 원터치 자동매칭 업로드 → 
     assert.ok(paid1.session.licenseKey.startsWith('LIC-'));
     assert.ok(paid1.session.tokenLedger.creditKrw > 0);
 
-    // 5) 결제 후 최초 AI 자동 세팅 -> 고객 노출용 브랜드명(Hydrogen)·구간(1k+)·크레딧 차감 0원 & posConfig 비노출 검증
+    // 5) 결제 후 최초 AI 자동 세팅 -> Google Gemini · 자동 · 처리량 상 · 크레딧 차감 0원 & posConfig 비노출 검증
     const prov = await fetch(`${base}/api/sessions/${code}/provision`, { method: 'POST', body: '{}' }).then((r) => r.json());
     assert.equal(prov.ok, true);
-    assert.equal(prov.provision.brandEngine, 'Hydrogen');
-    assert.equal(prov.provision.tokenBucket, '1k+');
+    assert.equal(prov.provision.brandEngine, 'Google Gemini');
+    assert.equal(prov.provision.tierLabel, '자동');
+    assert.equal(prov.provision.workloadGrade, '상');
     assert.equal(prov.provision.includedInPurchase, true);
     assert.equal(prov.provision.retailChargeKrw, 0);
     assert.equal(prov.provision.configReady, true);
@@ -258,8 +260,9 @@ test('E2E 서버 흐름: 세션 발급 → 원터치 자동매칭 업로드 → 
       body: JSON.stringify({ requestText: '할인 버튼 문구 반영' }),
     }).then((r) => r.json());
     assert.equal(rev.ok, true);
-    assert.equal(rev.provision.brandEngine, 'Hydrogen');
-    assert.equal(rev.provision.tokenBucket, '1k+');
+    assert.equal(rev.provision.brandEngine, 'Google Gemini');
+    assert.equal(rev.provision.tierLabel, '자동');
+    assert.equal(rev.provision.workloadGrade, '상');
     assert.equal(rev.provision.includedInPurchase, false);
     assert.ok(rev.provision.retailChargeKrw >= 500);
     assert.equal(rev.session.tokenLedger.spentKrw, rev.provision.retailChargeKrw);

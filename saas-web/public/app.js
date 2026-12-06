@@ -448,16 +448,29 @@ function renderStep3(s) {
   const ledger = s.tokenLedger || {};
   const prov = s.provision;
   const r = s.report || {};
-  document.getElementById('ldModel').textContent = prov ? (prov.brandEngine || 'Hydrogen') : '생성 대기';
-  document.getElementById('ldEscalated').textContent = prov ? (prov.tierLabel || '표준 AI 엔진') : '-';
-  document.getElementById('ldTokens').textContent = prov ? (prov.tokenBucket || '1k+') : '-';
+  document.getElementById('ldModel').textContent = prov ? (prov.brandEngine || 'Google Gemini') : '생성 대기';
+  document.getElementById('ldEscalated').textContent = prov ? (prov.tierLabel || '자동') : '-';
+  document.getElementById('ldTokens').textContent = prov ? (prov.workloadGrade || '상') : '-';
+
+  const chargeNow = prov ? Number(prov.retailChargeKrw || 0) : 0;
+  const remainVal = Number(ledger.remainingKrw || 0);
+  const beforeVal = remainVal + chargeNow;
   document.getElementById('ldCost').textContent = prov
     ? (prov.includedInPurchase
-      ? '기본 포함 (0 크레딧)'
-      : `${Number(prov.retailChargeKrw || 0).toLocaleString()} 크레딧`)
+      ? '무료 포함 (-0 크레딧)'
+      : `-${chargeNow.toLocaleString()} 크레딧`)
     : '-';
   document.getElementById('ldCredit').textContent = `${Number(ledger.creditKrw || 0).toLocaleString()} 크레딧`;
-  document.getElementById('ldRemain').textContent = `${Number(ledger.remainingKrw || 0).toLocaleString()} 크레딧`;
+  document.getElementById('ldRemain').innerHTML =
+    `<span class="muted small" style="display:block;font-weight:600;">${beforeVal.toLocaleString()} (-${chargeNow.toLocaleString()} 크레딧)</span>` +
+    `<span style="display:block;">${remainVal.toLocaleString()} 크레딧</span>`;
+
+  const noticeEl = document.getElementById('creditIncludedNotice');
+  if (noticeEl) {
+    noticeEl.innerHTML = !prov || prov.includedInPurchase
+      ? `🎁 <b>고성능(${prov ? (prov.workloadGrade || '상') : '상'}) 맞춤 세팅</b>을 실행했지만 기존 결제에 기본 포함! <b>이번 생성은 차감 없이 보유하신 ${remainVal.toLocaleString()} 크레딧이 그대로</b> 유지됩니다.`
+      : `✨ AI 맞춤 업데이트 적용 완료 (${beforeVal.toLocaleString()} → <b>${remainVal.toLocaleString()} 크레딧</b>)`;
+  }
 
   if (prov && prov.configReady) {
     document.getElementById('provisionSummaryText').textContent =

@@ -14,16 +14,23 @@ export const TIER2_MODEL = 'gemini-3.1-pro-preview';
  * 고객 노출용 AI 엔진 브랜드명 매핑 (실제 내부 모델명은 숨기고 브랜드명만 노출, 추후 버전명만 교체 가능)
  */
 export const BRAND_ENGINE_MAP = {
-  'gemini-3.6-flash': { brandName: 'Hydrogen', tierLabel: '표준 AI 엔진' },
-  'gemini-3.1-pro-preview': { brandName: 'Neon', tierLabel: '정밀 AI 엔진' },
-  'local-heuristic': { brandName: 'Hydrogen', tierLabel: '표준 AI 엔진' },
+  'gemini-3.6-flash': { brandName: 'Google Gemini', tierLabel: '자동' },
+  'gemini-3.1-pro-preview': { brandName: 'Google Gemini', tierLabel: '자동' },
+  'local-heuristic': { brandName: 'Google Gemini', tierLabel: '자동' },
 };
 
 export function toBrandEngine(internalModel, escalated = false) {
   if (BRAND_ENGINE_MAP[internalModel]) return BRAND_ENGINE_MAP[internalModel];
-  return escalated
-    ? { brandName: 'Neon', tierLabel: '정밀 AI 엔진' }
-    : { brandName: 'Hydrogen', tierLabel: '표준 AI 엔진' };
+  return { brandName: 'Google Gemini', tierLabel: '자동' };
+}
+
+/**
+ * 작업량 등급(상/중/하) 계산: 전체 포스 매핑 또는 정밀 추론 작업은 '상'
+ */
+export function formatWorkloadGrade({ task = 'initial_setup', totalTokens = 0, escalated = false } = {}) {
+  if (task === 'initial_setup' || escalated || Number(totalTokens || 0) >= 800) return '상';
+  if (Number(totalTokens || 0) >= 350) return '중';
+  return '하';
 }
 
 /**

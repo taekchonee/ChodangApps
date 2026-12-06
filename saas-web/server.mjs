@@ -8,6 +8,7 @@ import {
   generatePosConfigWithRouting,
   toBrandEngine,
   formatCoarseTokens,
+  formatWorkloadGrade,
   computeRetailCreditCharge,
 } from './src/geminiRouter.mjs';
 
@@ -141,9 +142,14 @@ export function createAppServer({
         task: isInitial ? 'initial_setup' : 'ai_revision',
         taskLabel: isInitial ? '초기 맞춤 자동 세팅' : 'AI 맞춤 수정·배포',
         requestNote: log.requestNote || '',
-        brandEngine: log.brandEngine || brand.brandName,
-        tierLabel: log.tierLabel || brand.tierLabel,
+        brandEngine: brand.brandName,
+        tierLabel: brand.tierLabel,
         tokenBucket: log.tokenBucket || formatCoarseTokens(tokSum),
+        workloadGrade: formatWorkloadGrade({
+          task: isInitial ? 'initial_setup' : 'ai_revision',
+          totalTokens: tokSum,
+          escalated: esc,
+        }),
         retailChargeKrw: isInitial ? 0 : Number(log.retailChargeKrw || 0),
         includedInPurchase: Boolean(log.includedInPurchase ?? isInitial),
       };
@@ -162,9 +168,14 @@ export function createAppServer({
       publicProvision = {
         provisionedAt: p.provisionedAt,
         task: isInitial ? 'initial_setup' : 'ai_revision',
-        brandEngine: p.brandEngine || brand.brandName,
-        tierLabel: p.tierLabel || brand.tierLabel,
+        brandEngine: brand.brandName,
+        tierLabel: brand.tierLabel,
         tokenBucket: p.tokenBucket || formatCoarseTokens(tokSum),
+        workloadGrade: formatWorkloadGrade({
+          task: isInitial ? 'initial_setup' : 'ai_revision',
+          totalTokens: tokSum,
+          escalated: Boolean(p.escalated),
+        }),
         retailChargeKrw: isInitial ? 0 : Number(p.retailChargeKrw || 0),
         includedInPurchase: Boolean(p.includedInPurchase ?? isInitial),
         configReady: Boolean(p.posConfig?.configured),
