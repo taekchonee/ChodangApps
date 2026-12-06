@@ -4,16 +4,25 @@ import kotlin.math.abs
 
 /**
  * 완전 백지 상태 선발대 분석기 (API 비용 0원 · 특정 포스 프리셋 0줄).
- * clickable=false 인 커스텀 터치 포스 타일도 라벨+단독 컨테이너 기하 분석으로 정확히 찾아냅니다.
+ * - 테이블 타일: clickable 여부 무관하게 라벨+단독 컨테이너 기하 분석으로 추출
+ * - 주문 화면: POS 기능 버튼(삭제·할인·카드·주문 등)과 실제 식당 음식 메뉴 타일(메뉴명+가격)을 엄격히 분리
  */
 object ScoutAnalyzer {
-    // 1..999 번호 또는 T1/A1/홀1/테이블1/포장0.. (단독 "0" 수량 카운터 제외)
     private val TABLE_NUM_RE = Regex("^([1-9]\\d{0,2}|[Tt]-?\\d{1,3}|[A-Za-z][1-9]\\d{0,2}번?|테이블\\s*[1-9]\\d{0,2}|홀\\s*[1-9]\\d{0,2}|포장\\s*\\d{0,3})$")
-    private val PRICE_RE = Regex("[\\d,]{3,}\\s*원?$")
-    private val ACTION_KEYWORDS = listOf("주문", "결제", "카드", "현금", "취소", "닫기", "할인", "서비스", "확인", "저장", "선택", "이동", "합석", "영수증")
+    private val INLINE_PRICE_RE = Regex("\\s*-?[0-9][0-9,]*\\s*원?$")
+    private val PURE_PRICE_OR_NUM_RE = Regex("^-?[\\d,]+\\s*원?$")
+    private val TABLE_HEADER_RE = Regex("^(테이블|포장)\\s*/\\s*\\d+$")
+
+    private val ACTION_KEYWORDS = listOf(
+        "주문", "결제", "카드", "간편결제", "현금", "취소", "닫기", "할인", "서비스",
+        "확인", "저장", "선택", "전체선택", "이동", "합석", "영수증",
+        "삭제", "금액변경", "수량변경", "변경", "포장", "중간계산서", "계산서",
+        "더치페이", "보류", "인쇄", "재인쇄", "영수", "매장", "배달", "단가"
+    )
     private val SYSTEM_CHROME_WORDS = setOf(
         "직전영수증", "상품등록", "메뉴OFF", "메뉴ON", "총매출", "매출", "분할", "이동",
-        "그룹", "요약", "테이블", "마감", "설정", "남은 서빙 없음", "검색", "전체", "기본"
+        "그룹", "요약", "테이블", "마감", "설정", "남은 서빙 없음", "검색", "전체", "기본",
+        "수량", "금액", "합계", "할인액", "받을금액", "받은금액", "메뉴명", "주문내역", "품명"
     )
     private val PAY_KEYWORDS = listOf("결제", "카드", "현금", "영수증", "출력", "미출력", "승인", "확인", "취소")
 
@@ -54,9 +63,10 @@ object ScoutAnalyzer {
 
         val tCnt = tableHitboxes.size
         val mCnt = menuHitboxes.size
+        val aCnt = actionButtons.size
 
         val (grade, summary, recs) = when {
-            tCnt < 2 && mCnt < 2 -> {
+            tCnt < 2 && mCnt < 2 && aCnt < 2 -> {
                 warnings += "포스 화면의 테이블·메뉴 글자가 읽히지 않는 구조(단일 그래픽 캔버스 등)입니다."
                 Triple(
                     ScoutGrade.GRADE_C,
@@ -67,15 +77,21 @@ object ScoutAnalyzer {
             tCnt >= 2 && mCnt >= 2 -> {
                 Triple(
                     ScoutGrade.GRADE_A,
-                    "테이블 ${tCnt}곳과 메뉴 버튼 ${mCnt}개, 기능 버튼 ${actionButtons.size}개가 모두 정상 인식되었습니다. 4대 모듈 모두 사용 가능합니다.",
+                    "테이블 ${tCnt}곳과 식당 메뉴 ${mCnt}개, 주문·기능 버튼 ${aCnt}개가 모두 정상 인식되었습니다. 4대 모듈 모두 사용 가능합니다.",
                     listOf("serving", "kds", "voice", "tablet")
                 )
             }
             tCnt >= 2 -> {
-                if (orderSnap != null) warnings += "메뉴 화면이 충분히 읽히지 않아 음성·태블릿 자동입력은 제한될 수 있습니다."
+                if (orderSnap != null) {
+                    warnings += if (aCnt >= 2) {
+                        "주문 기능 버튼(${aCnt}개)은 읽혔으나 음식 메뉴 타일은 이미지/커스텀 방식일 수 있습니다. 서빙·KDS·결제 연동은 가능합니다."
+                    } else {
+                        "메뉴 화면이 충분히 읽히지 않아 음성·태블릿 자동입력은 제한될 수 있습니다."
+                    }
+                }
                 Triple(
                     ScoutGrade.GRADE_B,
-                    "테이블 ${tCnt}곳은 정상 인식되었습니다. 서빙 매니저와 주방 KDS 우선 사용을 추천합니다.",
+                    "테이블 ${tCnt}곳과 주문 기능 버튼 ${aCnt}개가 확인되었습니다. 서빙 매니저와 주방 KDS 사용을 추천합니다.",
                     listOf("serving", "kds")
                 )
             }
@@ -99,7 +115,7 @@ object ScoutAnalyzer {
             tableCount = tCnt,
             tableHitboxes = tableHitboxes,
             menuCount = mCnt,
-            sampleMenus = menuHitboxes.map { it.label }.distinct().take(12),
+            sampleMenus = menuHitboxes.map { it.label }.distinct().take(16),
             menuHitboxes = menuHitboxes,
             actionButtons = actionButtons,
             paymentButtons = paymentButtons,
@@ -108,14 +124,9 @@ object ScoutAnalyzer {
         )
     }
 
-    /**
-     * 테이블 라벨(1..16, 포장0 등)을 앵커로 잡고, 해당 라벨 1개만 단독으로 감싸는
-     * 가장 알맞은 포스 타일 컨테이너(clickable 여부 무관)를 실제 히트박스로 매핑합니다.
-     */
     fun extractTableHitboxes(snap: ScoutStageSnapshot): List<HitboxItem> {
         val screenArea = snap.screenW.toLong() * snap.screenH.toLong()
 
-        // 1) 화면 내 모든 유효 테이블 번호 라벨 찾기 (상단 툴바 영역 y < 8% 제외)
         val labelAnchors = snap.nodes.filter { n ->
             val lbl = n.primaryLabel
             lbl.isNotBlank() &&
@@ -126,18 +137,15 @@ object ScoutAnalyzer {
         }
 
         if (labelAnchors.isNotEmpty()) {
-            // 2) 타일 컨테이너 후보 (60x45 이상 ~ 화면 35% 미만)
             val containers = snap.nodes.filter { c ->
                 c.width >= 60 && c.height >= 45 && c.area < (screenArea * 0.35).toLong()
             }
 
             val hitboxes = labelAnchors.mapNotNull { anchor ->
-                // 이 라벨만 단독으로 포함하고 다른 테이블 라벨은 포함하지 않는 컨테이너들
                 val exclusiveContainers = containers.filter { box ->
                     box.containsPoint(anchor.centerX, anchor.centerY) &&
                         labelAnchors.count { other -> box.containsPoint(other.centerX, other.centerY) } == 1
                 }
-                // 단독 컨테이너 중 가장 큰 직사각형 = 실제 눈에 보이는 테이블 카드!
                 val tile = exclusiveContainers.maxByOrNull { it.area } ?: anchor
                 if (tile.width < 55 || tile.height < 45) return@mapNotNull null
 
@@ -167,7 +175,6 @@ object ScoutAnalyzer {
             if (deduped.size >= 2) return deduped
         }
 
-        // 라벨 앵커가 부족하면 반복 격자 크기 클러스터 폴백
         val gridCandidates = snap.nodes.filter { n ->
             (n.clickable || n.longClickable) &&
                 n.width >= 65 && n.height >= 55 &&
@@ -181,47 +188,109 @@ object ScoutAnalyzer {
         return deduplicateByBounds(filterRepeatedSizeCluster(gridCandidates))
     }
 
-    private fun extractOrderElements(snap: ScoutStageSnapshot): Pair<List<HitboxItem>, List<HitboxItem>> {
+    /**
+     * 주문/메뉴 화면 분석:
+     * 1) 포스 주문·기능 버튼(삭제, 할인, 카드, 주문 등)은 전부 actionButtons로 모음
+     * 2) 실제 식당 메뉴(메뉴명 + 가격 패턴, 또는 반복 격자 음식 타일)만 menuHitboxes로 분리
+     */
+    fun extractOrderElements(snap: ScoutStageSnapshot): Pair<List<HitboxItem>, List<HitboxItem>> {
         val screenArea = snap.screenW.toLong() * snap.screenH.toLong()
-        // clickable 버튼 + 가격('원')이 들어있는 커스텀 타일 모두 수집
-        val candidates = snap.nodes.filter { n ->
-            n.width >= 48 && n.height >= 36 &&
-                n.area < (screenArea * 0.25).toLong() &&
-                n.top >= (snap.screenH * 0.08).toInt() &&
-                (n.clickable || PRICE_RE.containsMatchIn(n.primaryLabel))
-        }
-
         val actions = mutableListOf<HitboxItem>()
         val menus = mutableListOf<HitboxItem>()
 
-        candidates.forEach { box ->
+        // 1) 포스 기능/주문 버튼 & 인라인 가격이 붙은 클릭 버튼 처리
+        val buttonNodes = snap.nodes.filter { n ->
+            n.clickable && n.width >= 45 && n.height >= 34 && n.area < (screenArea * 0.25).toLong()
+        }
+        buttonNodes.forEach { box ->
             val inner = snap.nodes
                 .filter { it !== box && it.primaryLabel.isNotBlank() && box.containsPoint(it.centerX, it.centerY) }
                 .map { it.primaryLabel }
             val rawLabel = (if (box.primaryLabel.isNotBlank()) box.primaryLabel else inner.joinToString(" ")).trim()
             if (rawLabel.isBlank() || rawLabel.length > 36) return@forEach
 
-            val clean = rawLabel.replace(PRICE_RE, "").trim().ifBlank { rawLabel }
-            if (clean in SYSTEM_CHROME_WORDS) return@forEach
+            val compact = rawLabel.replace(" ", "")
+            if (TABLE_HEADER_RE.matches(rawLabel) || rawLabel in SYSTEM_CHROME_WORDS) {
+                if (TABLE_HEADER_RE.matches(rawLabel)) {
+                    actions += HitboxItem(rawLabel.take(18), box.left, box.top, box.right, box.bottom, box.clickable, box.longClickable, "header")
+                }
+                return@forEach
+            }
 
-            val isAction = ACTION_KEYWORDS.any { kw -> clean == kw || (clean.length <= 8 && clean.contains(kw)) } ||
-                clean.equals("X", ignoreCase = true) ||
-                box.viewId.contains("close", ignoreCase = true)
+            if (isActionControl(rawLabel, compact, box.viewId)) {
+                actions += HitboxItem(rawLabel.take(18), box.left, box.top, box.right, box.bottom, box.clickable, box.longClickable, box.viewId.substringAfterLast('/'))
+                return@forEach
+            }
 
-            val item = HitboxItem(
-                label = clean.take(18),
-                left = box.left,
-                top = box.top,
-                right = box.right,
-                bottom = box.bottom,
-                clickable = box.clickable,
-                longClickable = box.longClickable,
-                detail = if (clean != rawLabel) rawLabel else box.viewId.substringAfterLast('/')
-            )
-            if (isAction) actions += item else menus += item
+            val hasPrice = INLINE_PRICE_RE.containsMatchIn(rawLabel) || inner.any { PURE_PRICE_OR_NUM_RE.matches(it) }
+            val cleanName = stripPrice(rawLabel)
+            if (hasPrice && cleanName.isNotBlank() && !isActionControl(cleanName, cleanName.replace(" ", ""), box.viewId)) {
+                menus += HitboxItem(cleanName.take(18), box.left, box.top, box.right, box.bottom, box.clickable, box.longClickable, rawLabel)
+            } else {
+                // 가격이 없는 일반 클릭 버튼은 메뉴가 아니라 POS 제어/카테고리/기능 버튼으로 분류
+                actions += HitboxItem(rawLabel.take(18), box.left, box.top, box.right, box.bottom, box.clickable, box.longClickable, box.viewId.substringAfterLast('/'))
+            }
         }
+
+        // 2) clickable=false 인 커스텀 음식 메뉴 타일(메뉴명 TextView + 가격 TextView를 감싼 단독 타일) 탐색
+        val priceAnchors = snap.nodes.filter { n ->
+            n.primaryLabel.isNotBlank() &&
+                PURE_PRICE_OR_NUM_RE.matches(n.primaryLabel) &&
+                n.primaryLabel.filter { it.isDigit() }.length >= 3 &&
+                n.top >= (snap.screenH * 0.08).toInt() &&
+                n.top < (snap.screenH * 0.88).toInt()
+        }
+        val tileContainers = snap.nodes.filter { c ->
+            c.width in 55..(snap.screenW / 2) &&
+                c.height in 40..(snap.screenH / 2) &&
+                c.area < (screenArea * 0.22).toLong()
+        }
+        priceAnchors.forEach { pNode ->
+            val exclusiveTiles = tileContainers.filter { box ->
+                box.containsPoint(pNode.centerX, pNode.centerY) &&
+                    priceAnchors.count { other -> box.containsPoint(other.centerX, other.centerY) } == 1
+            }
+            val tile = exclusiveTiles.maxByOrNull { it.area } ?: return@forEach
+            val innerTexts = snap.nodes
+                .filter { n ->
+                    n !== tile && n !== pNode &&
+                        n.primaryLabel.isNotBlank() &&
+                        !PURE_PRICE_OR_NUM_RE.matches(n.primaryLabel) &&
+                        tile.containsPoint(n.centerX, n.centerY)
+                }
+                .sortedBy { it.top }
+                .map { stripPrice(it.primaryLabel) }
+                .filter { it.isNotBlank() && it !in SYSTEM_CHROME_WORDS && !isActionControl(it, it.replace(" ", ""), tile.viewId) }
+                .distinct()
+
+            val menuName = innerTexts.firstOrNull() ?: return@forEach
+            menus += HitboxItem(
+                label = menuName.take(18),
+                left = tile.left,
+                top = tile.top,
+                right = tile.right,
+                bottom = tile.bottom,
+                clickable = tile.clickable,
+                longClickable = tile.longClickable,
+                detail = pNode.primaryLabel
+            )
+        }
+
         return deduplicateByBounds(menus) to deduplicateByBounds(actions)
     }
+
+    private fun isActionControl(rawLabel: String, compact: String, viewId: String): Boolean {
+        if (rawLabel.equals("X", ignoreCase = true) || viewId.contains("close", ignoreCase = true)) return true
+        if (rawLabel in SYSTEM_CHROME_WORDS) return true
+        return ACTION_KEYWORDS.any { kw ->
+            compact == kw ||
+                (compact.length <= 10 && compact.contains(kw)) ||
+                compact.startsWith(kw)
+        }
+    }
+
+    private fun stripPrice(raw: String): String =
+        raw.replace(INLINE_PRICE_RE, "").trim()
 
     private fun extractPaymentButtons(snap: ScoutStageSnapshot): List<HitboxItem> {
         val hits = snap.nodes.filter { n ->

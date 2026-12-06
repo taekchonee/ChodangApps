@@ -7,7 +7,7 @@ import org.junit.Test
 class ScoutAnalyzerTest {
 
     @Test
-    fun gradesUnknownPosProperlyAndNormalizesUpdaterUrl() {
+    fun separatesPosActionButtonsFromRealRestaurantMenuTiles() {
         val tablesSnap = ScoutStageSnapshot(
             stage = "tables",
             capturedAt = 1000L,
@@ -30,17 +30,30 @@ class ScoutAnalyzerTest {
             screenW = 1280,
             screenH = 800,
             nodes = listOf(
-                ScoutNode(2, "Button", "m1", "대표 메뉴 10,000원", "", true, false, 600, 120, 780, 200),
-                ScoutNode(2, "Button", "m2", "추가 음료 2,000원", "", true, false, 800, 120, 980, 200),
-                ScoutNode(2, "Button", "a1", "주문", "", true, false, 900, 700, 1050, 770)
+                // 포스 기능 버튼들 (모두 actionButtons로 분류되어야 함)
+                ScoutNode(2, "Button", "a0", "전체선택", "", true, false, 20, 350, 110, 395),
+                ScoutNode(2, "Button", "a1", "삭제", "", true, false, 115, 350, 200, 395),
+                ScoutNode(2, "Button", "a2", "금액변경", "", true, false, 205, 350, 290, 395),
+                ScoutNode(2, "Button", "a3", "할인", "", true, false, 295, 350, 380, 395),
+                ScoutNode(2, "Button", "a4", "카드(간편결제)", "", true, false, 120, 720, 240, 780),
+                ScoutNode(2, "Button", "a5", "중간계산서", "", true, false, 360, 720, 480, 780),
+                ScoutNode(2, "Button", "a6", "더치페이", "", true, false, 600, 720, 720, 780),
+                ScoutNode(2, "Button", "a7", "주문", "", true, false, 900, 720, 1050, 780),
+                // 실제 식당 음식 메뉴 타일 (clickable=false + 내부 이름/가격)
+                ScoutNode(2, "ViewGroup", "", "", "", false, false, 620, 140, 790, 240),
+                ScoutNode(3, "TextView", "", "김치찌개", "", false, false, 640, 155, 760, 190),
+                ScoutNode(3, "TextView", "", "10,000", "", false, false, 640, 200, 760, 225),
+                ScoutNode(2, "ViewGroup", "", "", "", false, false, 800, 140, 970, 240),
+                ScoutNode(3, "TextView", "", "제육볶음", "", false, false, 820, 155, 940, 190),
+                ScoutNode(3, "TextView", "", "12,000원", "", false, false, 820, 200, 940, 225)
             )
         )
 
         val report = ScoutAnalyzer.analyze(mapOf("tables" to tablesSnap, "order" to orderSnap))
         assertEquals(ScoutGrade.GRADE_A, report.grade)
         assertEquals(2, report.tableCount)
-        assertEquals(2, report.menuCount)
-        assertEquals(1, report.actionButtons.size)
+        assertEquals(listOf("김치찌개", "제육볶음"), report.sampleMenus)
+        assertEquals(8, report.actionButtons.size)
         assertEquals("http://192.168.0.100:8765/scout-debug.apk", ScoutUpdater.normalizeApkUrl("192.168.0.100:8765"))
     }
 
@@ -54,12 +67,10 @@ class ScoutAnalyzerTest {
             screenW = 1280,
             screenH = 800,
             nodes = listOf(
-                // 상단 툴바 & 사이드바 클릭 버튼들 (테이블이 아님!)
                 ScoutNode(1, "Button", "b1", "총매출", "", true, false, 950, 20, 1080, 70),
                 ScoutNode(1, "Button", "b2", "분할", "", true, false, 10, 220, 120, 270),
                 ScoutNode(1, "Button", "b3", "이동", "", true, false, 10, 280, 120, 330),
                 ScoutNode(1, "TextView", "cnt0", "0", "", false, false, 90, 480, 120, 510),
-                // 실제 테이블 타일 (clickable = false 인 커스텀 컨테이너)
                 ScoutNode(2, "ViewGroup", "", "", "", false, false, 200, 180, 380, 340),
                 ScoutNode(3, "TextView", "", "11", "", false, false, 270, 230, 310, 270),
                 ScoutNode(2, "ViewGroup", "", "", "", false, false, 390, 180, 570, 340),

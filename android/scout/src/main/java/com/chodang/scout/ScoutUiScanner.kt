@@ -23,8 +23,8 @@ object ScoutUiScanner {
         stage: String,
         screenW: Int,
         screenH: Int,
-        maxDepth: Int = 16,
-        maxNodes: Int = 950
+        maxDepth: Int = 18,
+        maxNodes: Int = 1500
     ): ScoutStageSnapshot {
         val w = screenW.coerceAtLeast(1)
         val h = screenH.coerceAtLeast(1)
@@ -41,9 +41,10 @@ object ScoutUiScanner {
             val desc = maskSensitiveText(n.contentDescription?.toString().orEmpty())
             val vid = n.viewIdResourceName.orEmpty()
             val cls = n.className?.toString()?.substringAfterLast('.').orEmpty()
-            // 클릭 속성이 없더라도 커스텀 터치 타일 크기(60x45 이상 ~ 화면 45% 미만)면 좌표 수집
-            val isTileContainer = rw >= 60 && rh >= 45 && area in 1L..(screenArea * 45L / 100L)
-            if (n.isVisibleToUser && (txt.isNotEmpty() || desc.isNotEmpty() || vid.isNotEmpty() || n.isClickable || n.isLongClickable || isTileContainer)) {
+            val isTileContainer = rw >= 55 && rh >= 40 && area in 1L..(screenArea * 45L / 100L)
+            if (n.isVisibleToUser && rw > 0 && rh > 0 &&
+                (txt.isNotEmpty() || desc.isNotEmpty() || vid.isNotEmpty() || n.isClickable || n.isLongClickable || isTileContainer)
+            ) {
                 out += ScoutNode(
                     depth = depth,
                     cls = cls,
