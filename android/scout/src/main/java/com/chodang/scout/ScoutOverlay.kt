@@ -1,9 +1,11 @@
 package com.chodang.scout
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.GestureDescription
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.Path
 import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
@@ -21,7 +23,7 @@ import kotlin.math.abs
 /**
  * 완전 무인 원터치 포스 선발대 오버레이.
  * 1) 포스 앱 감지 → 테이블 배치 자동 스캔
- * 2) 빈 테이블 1곳 자동 선택 및 클릭 ("이제 빈 테이블을 눌러 메뉴 화면을 확인하겠습니다")
+ * 2) 빈 테이블 1곳 자동 선택 및 클릭 (ACTION_CLICK 실패 시 제스처 좌표 직접 탭)
  * 3) 메뉴·주문 화면 자동 스캔 → 창 닫기(원복) → 진단 결과 화면 자동 이동
  */
 class ScoutOverlay(
@@ -48,6 +50,7 @@ class ScoutOverlay(
     private var phase: Phase = Phase.WAIT_POS
     private var detectedPosPkg: String = ""
     private var tableWindowClass: String = ""
+    private var lastCapturedTables: List<HitboxItem> = emptyList()
     private var autoTask: Runnable? = null
 
     fun show() {
@@ -97,6 +100,7 @@ class ScoutOverlay(
         phase = Phase.WAIT_POS
         detectedPosPkg = ""
         tableWindowClass = ""
+        lastCapturedTables = emptyList()
         setGuide("🕵️ 진단할 포스 앱을 열어 주세요.\n열리면 끝까지 자동으로 진행합니다.")
         refreshButtons()
     }
@@ -193,8 +197,9 @@ class ScoutOverlay(
         }
         val pkg = root.packageName?.toString().orEmpty()
         if (detectedPosPkg.isBlank()) detectedPosPkg = pkg
+        val winCls = lastWindowClassProvider()
         if (stage == "tables" && tableWindowClass.isBlank()) {
-            tableWindowClass = lastWindowClassProvider()
+            tableWindowClass = winCls
         }
 
         val dm = DisplayMetrics()
@@ -202,18 +207,30 @@ class ScoutOverlay(
         wm.defaultDisplay.getRealMetrics(dm)
         val snap = ScoutUiScanner.scan(
             root = root,
-            windowClass = lastWindowClassProvider(),
+            windowClass = winCls,
             stage = stage,
             screenW = dm.widthPixels,
             screenH = dm.heightPixels
         )
+
+        if (stage == "order" && winCls == tableWindowClass && lastCapturedTables.size >= 3) {
+            val stillTables = ScoutAnalyzer.extractTableHitboxes(snap)
+            if (stillTables.size >= 3) {
+                phase = Phase.WAIT_ORDER
+                setGuide(
+                    "⚠️ 아직 테이블 화면이에요.\n빈 테이블 1곳을 직접 눌러 메뉴 화면을 열어 주세요."
+                )
+                refreshButtons()
+                return
+            }
+        }
+
         val report = store.saveStage(snap)
 
         when (stage) {
             "tables" -> {
-                val emptyTable = report.tableHitboxes.firstOrNull {
-                    it.detail.isBlank() && (it.clickable || it.longClickable)
-                }
+                lastCapturedTables = report.tableHitboxes
+                val emptyTable = report.tableHitboxes.firstOrNull { it.detail.isBlank() }
                 if (emptyTable != null) {
                     phase = Phase.CLICKING_EMPTY_TABLE
                     setGuide(
@@ -253,30 +270,41 @@ class ScoutOverlay(
 
     private fun clickEmptyTableAndProceed(target: HitboxItem) {
         val root = findTargetPosRoot()
-        val clicked = if (root != null) {
+        var triggered = false
+        if (root != null) {
             val node = findClickableNodeNearHitbox(root, target)
-            node != null && performClick(node)
-        } else false
+            if (node != null && node.isClickable) {
+                triggered = performClick(node)
+            }
+        }
+        if (!triggered) {
+            val cx = (target.left + target.right) / 2f
+            val cy = (target.top + target.bottom) / 2f
+            triggered = dispatchTapGesture(cx, cy)
+        }
 
-        if (!clicked) {
+        if (!triggered) {
             phase = Phase.WAIT_ORDER
-            setGuide(
-                "👆 빈 테이블(${target.label})을 직접 눌러 메뉴 화면을 열어 주세요."
-            )
+            setGuide("👆 빈 테이블(${target.label})을 직접 눌러 메뉴 화면을 열어 주세요.")
             refreshButtons()
             return
         }
 
-        // 창 클래스가 안 바뀌는 단일창 포스 대비: 2.2초 후에도 WAIT_ORDER면 자동으로 order 스캔
         phase = Phase.WAIT_ORDER
         refreshButtons()
-        scheduleAutoTask(2200L) {
+        scheduleAutoTask(2400L) {
             if (phase == Phase.WAIT_ORDER) {
                 phase = Phase.SCANNING_ORDER
-                setGuide("🕵️ 메뉴 화면을 읽는 중...")
                 performCapture("order")
             }
         }
+    }
+
+    private fun dispatchTapGesture(x: Float, y: Float): Boolean {
+        val path = Path().apply { moveTo(x, y) }
+        val stroke = GestureDescription.StrokeDescription(path, 0L, 60L)
+        val desc = GestureDescription.Builder().addStroke(stroke).build()
+        return runCatching { service.dispatchGesture(desc, null, null) }.getOrDefault(false)
     }
 
     private fun closePosOrderWindowAndShowResult() {
