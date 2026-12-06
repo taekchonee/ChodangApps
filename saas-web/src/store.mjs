@@ -64,6 +64,7 @@ export class SessionStore {
         creditKrw: 0,
         spentKrw: 0,
         remainingKrw: 0,
+        internalWholesaleCostKrw: 0,
         usageLogs: [],
       },
       provision: null, // { provisionedAt, mode, modelUsed, escalated, tokenCostKrw, posConfig }
@@ -161,37 +162,56 @@ export class SessionStore {
     return { session, payment };
   }
 
-  recordProvision(code, result) {
+  recordProvision(code, result, { task = 'initial_setup', requestNote = '' } = {}) {
     const session = this.getSession(code);
     if (!session) return null;
     const now = new Date().toISOString();
 
-    const costKrw = Number(result.tokenCostKrw || 0);
-    session.tokenLedger.spentKrw = Number((session.tokenLedger.spentKrw + costKrw).toFixed(4));
+    const wholesaleCostKrw = Number(result.tokenCostKrw || 0);
+    const retailChargeKrw = Number(result.retailChargeKrw || 0);
+
+    session.tokenLedger.internalWholesaleCostKrw = Number(
+      ((session.tokenLedger.internalWholesaleCostKrw || 0) + wholesaleCostKrw).toFixed(4)
+    );
+    session.tokenLedger.spentKrw = Number(((session.tokenLedger.spentKrw || 0) + retailChargeKrw).toFixed(2));
     session.tokenLedger.remainingKrw = Math.max(
       0,
-      Number((session.tokenLedger.creditKrw - session.tokenLedger.spentKrw).toFixed(4))
+      Number(((session.tokenLedger.creditKrw || 0) - session.tokenLedger.spentKrw).toFixed(2))
     );
     session.tokenLedger.usageLogs.push({
       at: now,
-      task: 'pos_config_generation',
-      mode: result.mode,
-      model: result.modelUsed,
-      escalated: Boolean(result.escalated),
-      promptTokens: result.promptTokens || 0,
-      outputTokens: result.outputTokens || 0,
-      costKrw,
-      attempts: result.attempts || [],
+      task,
+      requestNote,
+      brandEngine: result.brandEngine || 'Hydrogen',
+      tierLabel: result.tierLabel || '표준 AI 엔진',
+      tokenBucket: result.tokenBucket || '1k+',
+      retailChargeKrw,
+      includedInPurchase: task === 'initial_setup',
+      internal: {
+        mode: result.mode,
+        model: result.modelUsed,
+        escalated: Boolean(result.escalated),
+        promptTokens: result.promptTokens || 0,
+        outputTokens: result.outputTokens || 0,
+        wholesaleCostKrw,
+        attempts: result.attempts || [],
+      },
     });
 
     session.provision = {
       provisionedAt: now,
+      task,
+      brandEngine: result.brandEngine || 'Hydrogen',
+      tierLabel: result.tierLabel || '표준 AI 엔진',
+      tokenBucket: result.tokenBucket || '1k+',
+      retailChargeKrw,
+      includedInPurchase: task === 'initial_setup',
       mode: result.mode,
       modelUsed: result.modelUsed,
       escalated: Boolean(result.escalated),
       promptTokens: result.promptTokens || 0,
       outputTokens: result.outputTokens || 0,
-      tokenCostKrw: costKrw,
+      tokenCostKrw: wholesaleCostKrw,
       posConfig: result.posConfig,
     };
     session.status = 'PROVISIONED';

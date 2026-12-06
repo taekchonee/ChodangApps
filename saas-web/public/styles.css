@@ -405,6 +405,21 @@ body {
 .license-key { font-family: monospace; font-size: 20px; font-weight: 800; color: #38bdf8; letter-spacing: 1px; }
 .badge-list { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
 .divider { height: 1px; background: var(--line); margin: 16px 0; }
+.revise-box {
+  background: #f8fafc;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 12px 14px;
+  margin-bottom: 12px;
+}
+.revise-row { display: flex; gap: 8px; }
+.revise-row input {
+  flex: 1;
+  padding: 9px 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  font-size: 13px;
+}
 .upgrade-cta {
   background: #eff6ff;
   border: 1px solid #bfdbfe;

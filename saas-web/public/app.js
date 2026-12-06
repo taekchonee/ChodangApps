@@ -371,7 +371,7 @@ async function submitCheckout() {
 
 async function runProvisionAgain() {
   if (!currentSession) return;
-  document.getElementById('posConfigPre').textContent = '🤖 Gemini AI가 포스기 화면을 분석해 pos_config.json을 생성하는 중...';
+  document.getElementById('posConfigPre').textContent = '🤖 AI가 사장님 포스기에 딱 맞는 맞춤 앱 설정을 만드는 중...';
   const res = await fetch(`/api/sessions/${encodeURIComponent(currentSession.code)}/provision`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -385,6 +385,33 @@ async function runProvisionAgain() {
   renderStep3(currentSession);
 }
 
+async function submitRevision() {
+  if (!currentSession) return;
+  const input = document.getElementById('reviseInput');
+  const btn = document.getElementById('btnRevise');
+  const msg = document.getElementById('reviseMsg');
+  const text = input.value.trim() || '포스 화면 최신 상태 재반영';
+  btn.disabled = true;
+  msg.textContent = '✨ AI 엔진이 요청하신 수정 사항을 반영해 배포 파일을 갱신 중...';
+
+  const res = await fetch(`/api/sessions/${encodeURIComponent(currentSession.code)}/revise`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ requestText: text }),
+  }).then((r) => r.json());
+
+  btn.disabled = false;
+  if (!res.ok) {
+    msg.textContent = `❌ ${res.error || '수정 실패'}`;
+    return;
+  }
+  input.value = '';
+  currentSession = res.session;
+  renderStep3(currentSession);
+  const p = currentSession.provision || {};
+  msg.textContent = `✅ ${p.brandEngine || 'Hydrogen'} 엔진 적용 완료 (${p.tokenBucket || '1k+'} · ${Number(p.retailChargeKrw || 0).toLocaleString()} 크레딧 차감)`;
+}
+
 function renderStep3(s) {
   document.getElementById('licenseKeyText').textContent = s.licenseKey || '-';
   const badges = (s.paidModules || []).map((id) => {
@@ -396,27 +423,23 @@ function renderStep3(s) {
 
   const ledger = s.tokenLedger || {};
   const prov = s.provision;
-  document.getElementById('ldModel').textContent = prov ? prov.modelUsed : '생성 대기';
-  document.getElementById('ldEscalated').textContent = prov
-    ? prov.escalated
-      ? '승격됨 (Flash→Pro)'
-      : '1단계 통과 (저비용)'
+  document.getElementById('ldModel').textContent = prov ? (prov.brandEngine || 'Hydrogen') : '생성 대기';
+  document.getElementById('ldEscalated').textContent = prov ? (prov.tierLabel || '표준 AI 엔진') : '-';
+  document.getElementById('ldTokens').textContent = prov ? (prov.tokenBucket || '1k+') : '-';
+  document.getElementById('ldCost').textContent = prov
+    ? (prov.includedInPurchase
+      ? '기본 포함 (0 크레딧)'
+      : `${Number(prov.retailChargeKrw || 0).toLocaleString()} 크레딧`)
     : '-';
-  document.getElementById('ldTokens').textContent = prov
-    ? `${((prov.promptTokens || 0) + (prov.outputTokens || 0)).toLocaleString()} tok`
-    : '-';
-  document.getElementById('ldCost').textContent = prov ? `${Number(prov.tokenCostKrw || 0).toFixed(2)}원` : '-';
-  document.getElementById('ldCredit').textContent = fmt(ledger.creditKrw || 0);
-  document.getElementById('ldRemain').textContent = `${Number(ledger.remainingKrw || 0).toLocaleString('ko-KR')}원`;
+  document.getElementById('ldCredit').textContent = `${Number(ledger.creditKrw || 0).toLocaleString()} 크레딧`;
+  document.getElementById('ldRemain').textContent = `${Number(ledger.remainingKrw || 0).toLocaleString()} 크레딧`;
 
   const dl = document.getElementById('btnDownloadConfig');
   dl.href = `/api/sessions/${encodeURIComponent(s.code)}/pos-config`;
 
   if (prov && prov.posConfig) {
     document.getElementById('provisionSummaryText').textContent =
-      prov.mode === 'gemini'
-        ? `${prov.modelUsed} 모델이 사장님 포스기(${prov.posConfig.explicitPackage}) 전용 규칙을 자동 생성했습니다.`
-        : `안전 폴백 엔진이 사장님 포스기(${prov.posConfig.explicitPackage}) 전용 규칙 초안을 생성했습니다.`;
+      'AI 모델이 사장님 포스기에 딱 맞는 전용 설정을 완성했어요!';
     document.getElementById('posConfigPre').textContent = JSON.stringify(prov.posConfig, null, 2);
   }
 

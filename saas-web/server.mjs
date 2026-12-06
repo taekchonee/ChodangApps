@@ -4,7 +4,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { MODULES, ADDON_LTE, calculateQuote } from './src/pricing.mjs';
 import { SessionStore } from './src/store.mjs';
-import { generatePosConfigWithRouting } from './src/geminiRouter.mjs';
+import {
+  generatePosConfigWithRouting,
+  toBrandEngine,
+  formatCoarseTokens,
+  computeRetailCreditCharge,
+} from './src/geminiRouter.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -94,6 +99,52 @@ export function createAppServer({
   function sanitizeSessionForClient(session) {
     if (!session) return null;
     const report = session.scan?.report || null;
+    const rawLedger = session.tokenLedger || {};
+    const rawLogs = Array.isArray(rawLedger.usageLogs) ? rawLedger.usageLogs : [];
+
+    // 과거 저장된 세션(CD-JXDS 등)과 신규 세션 모두 고객 응답에서 내부 모델명/도매 원가/정확한 토큰수를 100% 차단
+    const publicLogs = rawLogs.map((log) => {
+      const isInitial = log.task === 'initial_setup' || log.task === 'pos_config_generation';
+      const internalModel = log.internal?.model || log.model || '';
+      const esc = Boolean(log.internal?.escalated ?? log.escalated);
+      const brand = toBrandEngine(internalModel, esc);
+      const tokSum = Number(log.internal?.promptTokens ?? log.promptTokens ?? 0) +
+        Number(log.internal?.outputTokens ?? log.outputTokens ?? 0);
+      return {
+        at: log.at,
+        task: isInitial ? 'initial_setup' : 'ai_revision',
+        taskLabel: isInitial ? '초기 맞춤 자동 세팅' : 'AI 맞춤 수정·배포',
+        requestNote: log.requestNote || '',
+        brandEngine: log.brandEngine || brand.brandName,
+        tierLabel: log.tierLabel || brand.tierLabel,
+        tokenBucket: log.tokenBucket || formatCoarseTokens(tokSum),
+        retailChargeKrw: isInitial ? 0 : Number(log.retailChargeKrw || 0),
+        includedInPurchase: Boolean(log.includedInPurchase ?? isInitial),
+      };
+    });
+
+    const spentCustomer = publicLogs.reduce((sum, l) => sum + (l.retailChargeKrw || 0), 0);
+    const creditKrw = Number(rawLedger.creditKrw || 0);
+    const remainingKrw = Math.max(0, Number((creditKrw - spentCustomer).toFixed(0)));
+
+    let publicProvision = null;
+    if (session.provision) {
+      const p = session.provision;
+      const isInitial = p.task === 'initial_setup' || !p.task;
+      const brand = toBrandEngine(p.modelUsed || '', Boolean(p.escalated));
+      const tokSum = Number(p.promptTokens || 0) + Number(p.outputTokens || 0);
+      publicProvision = {
+        provisionedAt: p.provisionedAt,
+        task: isInitial ? 'initial_setup' : 'ai_revision',
+        brandEngine: p.brandEngine || brand.brandName,
+        tierLabel: p.tierLabel || brand.tierLabel,
+        tokenBucket: p.tokenBucket || formatCoarseTokens(tokSum),
+        retailChargeKrw: isInitial ? 0 : Number(p.retailChargeKrw || 0),
+        includedInPurchase: Boolean(p.includedInPurchase ?? isInitial),
+        posConfig: p.posConfig,
+      };
+    }
+
     return {
       code: session.code,
       storeName: session.storeName,
@@ -109,8 +160,13 @@ export function createAppServer({
       entitlement: session.entitlement,
       licenseKey: session.licenseKey,
       payments: session.payments,
-      tokenLedger: session.tokenLedger,
-      provision: session.provision,
+      tokenLedger: {
+        creditKrw,
+        spentKrw: spentCustomer,
+        remainingKrw,
+        usageLogs: publicLogs,
+      },
+      provision: publicProvision,
     };
   }
 
@@ -157,6 +213,20 @@ export function createAppServer({
         return;
       }
 
+      // 운영자(사장님) 전용 내부 원가·실제 모델 장부 조회
+      if (req.method === 'GET' && pathname === '/api/admin/ledger') {
+        const items = store.listRecent(30).map((s) => ({
+          code: s.code,
+          storeName: s.storeName,
+          status: s.status,
+          paidAmountTotal: s.paidAmountTotal,
+          wholesaleCostKrw: s.tokenLedger?.internalWholesaleCostKrw || 0,
+          customerCreditRemainingKrw: s.tokenLedger?.remainingKrw || 0,
+          usageLogs: s.tokenLedger?.usageLogs || [],
+        }));
+        return sendJson(res, 200, { ok: true, items });
+      }
+
       // 1) 새 진단 세션 발급
       if (req.method === 'POST' && pathname === '/api/sessions') {
         const body = await readJsonBody(req);
@@ -193,7 +263,7 @@ export function createAppServer({
       }
 
       // 세션별 라우트 매칭
-      const match = pathname.match(/^\/api\/sessions\/([^/]+)(?:\/(events|quote|checkout|provision|pos-config))?$/);
+      const match = pathname.match(/^\/api\/sessions\/([^/]+)(?:\/(events|quote|checkout|provision|revise|pos-config))?$/);
       if (match) {
         const code = decodeURIComponent(match[1]).trim().toUpperCase();
         const action = match[2] || '';
@@ -279,12 +349,12 @@ export function createAppServer({
           return sendJson(res, 200, { ok: true, payment, quote, session: view });
         }
 
-        // 결제 완료 후 Gemini 단계별 라우팅으로 pos_config.json 생성 + 토큰 원가 차감
+        // 결제 완료 후 최초 AI 자동 세팅 (초기 결제 금액 내 기본 포함, 고객 크레딧 차감 0)
         if (req.method === 'POST' && action === 'provision') {
           if (session.paidModules.length === 0 || session.payments.length === 0) {
             return sendJson(res, 402, {
               ok: false,
-              error: '결제 완료 전에는 AI 자동 설정(Gemini API)을 실행할 수 없습니다.',
+              error: '결제 완료 전에는 AI 자동 설정을 실행할 수 없습니다.',
             });
           }
           if (!session.scan) {
@@ -295,10 +365,43 @@ export function createAppServer({
             apiKey: geminiApiKey,
             fetchImpl,
           });
-          const updated = store.recordProvision(code, result);
+          result.retailChargeKrw = computeRetailCreditCharge({
+            task: 'initial_setup',
+            wholesaleCostKrw: result.tokenCostKrw,
+            escalated: result.escalated,
+          });
+          const updated = store.recordProvision(code, result, { task: 'initial_setup' });
           const view = sanitizeSessionForClient(updated);
           broadcast(code, 'session_updated', view);
-          return sendJson(res, 200, { ok: true, provision: updated.provision, session: view });
+          return sendJson(res, 200, { ok: true, provision: view.provision, session: view });
+        }
+
+        // 추후 AI 맞춤 수정·재분석·배포 요청 (원가 비공개 · 소비자가 기준 크레딧 차감)
+        if (req.method === 'POST' && action === 'revise') {
+          if (session.paidModules.length === 0 || session.payments.length === 0) {
+            return sendJson(res, 402, { ok: false, error: '결제 완료 후 수정 요청이 가능합니다.' });
+          }
+          const body = await readJsonBody(req);
+          const requestNote = String(body.requestText || body.note || '포스기 변경사항 반영').trim();
+          const result = await generatePosConfigWithRouting({
+            scan: session.scan,
+            revisionNote: requestNote,
+            currentConfig: session.provision?.posConfig || null,
+            apiKey: geminiApiKey,
+            fetchImpl,
+          });
+          result.retailChargeKrw = computeRetailCreditCharge({
+            task: 'ai_revision',
+            wholesaleCostKrw: result.tokenCostKrw,
+            escalated: result.escalated,
+          });
+          const updated = store.recordProvision(code, result, {
+            task: 'ai_revision',
+            requestNote,
+          });
+          const view = sanitizeSessionForClient(updated);
+          broadcast(code, 'session_updated', view);
+          return sendJson(res, 200, { ok: true, provision: view.provision, session: view });
         }
 
         // 생성된 pos_config.json 다운로드

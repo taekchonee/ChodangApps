@@ -10,6 +10,47 @@ export const MODEL_PRICING_USD_PER_1M = {
 export const TIER1_MODEL = 'gemini-3.6-flash';
 export const TIER2_MODEL = 'gemini-3.1-pro-preview';
 
+/**
+ * 고객 노출용 AI 엔진 브랜드명 매핑 (실제 내부 모델명은 숨기고 브랜드명만 노출, 추후 버전명만 교체 가능)
+ */
+export const BRAND_ENGINE_MAP = {
+  'gemini-3.6-flash': { brandName: 'Hydrogen', tierLabel: '표준 AI 엔진' },
+  'gemini-3.1-pro-preview': { brandName: 'Neon', tierLabel: '정밀 AI 엔진' },
+  'local-heuristic': { brandName: 'Hydrogen', tierLabel: '표준 AI 엔진' },
+};
+
+export function toBrandEngine(internalModel, escalated = false) {
+  if (BRAND_ENGINE_MAP[internalModel]) return BRAND_ENGINE_MAP[internalModel];
+  return escalated
+    ? { brandName: 'Neon', tierLabel: '정밀 AI 엔진' }
+    : { brandName: 'Hydrogen', tierLabel: '표준 AI 엔진' };
+}
+
+/**
+ * 정확한 토큰 숫자를 숨기고 대략 구간('500+', '1k+', '2k+' 등)으로 마스킹한다.
+ */
+export function formatCoarseTokens(totalTokens) {
+  const n = Math.max(0, Number(totalTokens || 0));
+  if (n === 0) return '기본 제공';
+  if (n < 500) return '300+';
+  if (n < 1000) return '500+';
+  if (n < 2000) return '1k+';
+  if (n < 5000) return '2k+';
+  if (n < 10000) return '5k+';
+  return '10k+';
+}
+
+/**
+ * 최초 생성 시에는 결제 금액 내 포함(고객 크레딧 차감 0).
+ * 추후 수정·분석·코드수정·배포 요청 시에는 원가가 드러나지 않도록 소비자가 기준 서비스 크레딧을 차감한다.
+ */
+export function computeRetailCreditCharge({ task = 'initial_setup', wholesaleCostKrw = 0, escalated = false } = {}) {
+  if (task === 'initial_setup') return 0;
+  const baseServiceFee = escalated ? 1200 : 500;
+  const markedUp = Math.ceil((wholesaleCostKrw * 8 + baseServiceFee) / 100) * 100;
+  return Math.max(baseServiceFee, markedUp);
+}
+
 export function computeTokenCostKrw(model, promptTokens = 0, outputTokens = 0) {
   const rate = MODEL_PRICING_USD_PER_1M[model] || MODEL_PRICING_USD_PER_1M[TIER1_MODEL];
   const usd = (promptTokens / 1_000_000) * rate.input + (outputTokens / 1_000_000) * rate.output;
@@ -203,32 +244,42 @@ async function callGeminiModel({ model, apiKey, prompt, fetchImpl }) {
  */
 export async function generatePosConfigWithRouting({
   scan,
+  revisionNote = '',
+  currentConfig = null,
   apiKey = process.env.GEMINI_API_KEY || '',
   fetchImpl = globalThis.fetch,
 } = {}) {
   const digest = buildCompactScanDigest(scan);
-  const baseline = buildHeuristicPosConfig(scan);
+  const baseline = currentConfig && validatePosConfig(currentConfig).ok ? currentConfig : buildHeuristicPosConfig(scan);
 
   if (!apiKey || typeof fetchImpl !== 'function') {
+    const brand = toBrandEngine('local-heuristic', false);
     return {
       mode: 'heuristic_fallback',
       modelUsed: 'local-heuristic',
+      brandEngine: brand.brandName,
+      tierLabel: brand.tierLabel,
       escalated: false,
       promptTokens: 0,
       outputTokens: 0,
+      tokenBucket: formatCoarseTokens(0),
       tokenCostKrw: 0,
       attempts: [{ tier: 0, model: 'local-heuristic', ok: true, reason: 'API 키 미설정 폴백' }],
       posConfig: baseline,
     };
   }
 
-  const prompt = [
+  const promptParts = [
     'You are an Android POS Accessibility rule generator.',
     'Given the scanned POS UI digest below, output ONLY valid JSON matching the exact PosConfig schema shown in the template.',
     'Do not invent package names or button texts that conflict with the scan digest. Keep configured=true.',
     `Scan digest:\n${JSON.stringify(digest)}`,
     `Schema template:\n${JSON.stringify(baseline)}`,
-  ].join('\n\n');
+  ];
+  if (revisionNote && String(revisionNote).trim()) {
+    promptParts.push(`Owner revision request (apply accurately to the JSON config):\n${String(revisionNote).trim()}`);
+  }
+  const prompt = promptParts.join('\n\n');
 
   const attempts = [];
   let totalPromptTokens = 0;
@@ -245,12 +296,16 @@ export async function generatePosConfigWithRouting({
     const v1 = validatePosConfig(parsed1);
     if (v1.ok) {
       attempts.push({ tier: 1, model: TIER1_MODEL, ok: true, costKrw: r1.costKrw });
+      const brand = toBrandEngine(TIER1_MODEL, false);
       return {
         mode: 'gemini',
         modelUsed: TIER1_MODEL,
+        brandEngine: brand.brandName,
+        tierLabel: brand.tierLabel,
         escalated: false,
         promptTokens: totalPromptTokens,
         outputTokens: totalOutputTokens,
+        tokenBucket: formatCoarseTokens(totalPromptTokens + totalOutputTokens),
         tokenCostKrw: Number(totalCostKrw.toFixed(4)),
         attempts,
         posConfig: parsed1,
@@ -271,12 +326,16 @@ export async function generatePosConfigWithRouting({
     const v2 = validatePosConfig(parsed2);
     if (v2.ok) {
       attempts.push({ tier: 2, model: TIER2_MODEL, ok: true, costKrw: r2.costKrw });
+      const brand = toBrandEngine(TIER2_MODEL, true);
       return {
         mode: 'gemini',
         modelUsed: TIER2_MODEL,
+        brandEngine: brand.brandName,
+        tierLabel: brand.tierLabel,
         escalated: true,
         promptTokens: totalPromptTokens,
         outputTokens: totalOutputTokens,
+        tokenBucket: formatCoarseTokens(totalPromptTokens + totalOutputTokens),
         tokenCostKrw: Number(totalCostKrw.toFixed(4)),
         attempts,
         posConfig: parsed2,
@@ -289,12 +348,16 @@ export async function generatePosConfigWithRouting({
 
   // Fallback
   attempts.push({ tier: 0, model: 'local-heuristic', ok: true, reason: 'Gemini 1·2단계 실패 후 안전 폴백' });
+  const brandFallback = toBrandEngine('local-heuristic', true);
   return {
     mode: 'heuristic_fallback',
     modelUsed: 'local-heuristic',
+    brandEngine: brandFallback.brandName,
+    tierLabel: brandFallback.tierLabel,
     escalated: true,
     promptTokens: totalPromptTokens,
     outputTokens: totalOutputTokens,
+    tokenBucket: formatCoarseTokens(totalPromptTokens + totalOutputTokens),
     tokenCostKrw: Number(totalCostKrw.toFixed(4)),
     attempts,
     posConfig: baseline,

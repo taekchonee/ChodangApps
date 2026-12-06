@@ -178,14 +178,23 @@
           <div id="activeModuleBadges" class="badge-list"></div>
 
           <div class="divider"></div>
-          <h3>💰 실시간 AI 토큰 원가 & 크레딧 장부</h3>
+          <h3>🤖 AI 맞춤 설정 & 서비스 크레딧</h3>
           <div class="ledger-grid">
-            <div class="stat-box"><span>사용 AI 모델</span><b id="ldModel">-</b></div>
-            <div class="stat-box"><span>단계 승격(Flash→Pro)</span><b id="ldEscalated">-</b></div>
-            <div class="stat-box"><span>소모 토큰</span><b id="ldTokens">-</b></div>
-            <div class="stat-box"><span>이번 원가 차감</span><b id="ldCost">-</b></div>
-            <div class="stat-box"><span>충전 크레딧</span><b id="ldCredit">-</b></div>
-            <div class="stat-box"><span>잔여 크레딧</span><b id="ldRemain">-</b></div>
+            <div class="stat-box"><span>적용 AI 엔진</span><b id="ldModel">-</b></div>
+            <div class="stat-box"><span>엔진 등급</span><b id="ldEscalated">-</b></div>
+            <div class="stat-box"><span>AI 작업 처리량</span><b id="ldTokens">-</b></div>
+            <div class="stat-box"><span>이번 크레딧 차감</span><b id="ldCost">-</b></div>
+            <div class="stat-box"><span>총 제공 크레딧</span><b id="ldCredit">-</b></div>
+            <div class="stat-box"><span>남은 크레딧</span><b id="ldRemain">-</b></div>
+          </div>
+
+          <div class="revise-box">
+            <div class="chips-title">🛠️ 포스 화면·메뉴 변경 시 AI 맞춤 수정 요청</div>
+            <div class="revise-row">
+              <input id="reviseInput" placeholder="예: 할인 버튼 문구 변경 반영해 줘">
+              <button id="btnRevise" class="btn primary small" onclick="submitRevision()">✨ 수정 요청</button>
+            </div>
+            <div id="reviseMsg" class="muted small" style="margin-top:6px;">최초 세팅은 기본 포함(0 크레딧)이며, 이후 수정·배포 요청 시에만 크레딧이 차감됩니다.</div>
           </div>
 
           <div id="upgradeCtaWrap" class="upgrade-cta hidden">
@@ -198,11 +207,11 @@
           <div class="card-head">
             <h3>⚙️ 자동 생성된 pos_config.json</h3>
             <div class="btn-row">
-              <button class="btn ghost small" onclick="runProvisionAgain()">🔄 AI 재분석</button>
+              <button class="btn ghost small" onclick="runProvisionAgain()">🔄 초기 세팅 다시 받기</button>
               <a id="btnDownloadConfig" class="btn primary small" href="#">⬇️ JSON 다운로드</a>
             </div>
           </div>
-          <pre id="posConfigPre" class="code-pre">AI 자동 설정을 생성하는 중...</pre>
+          <pre id="posConfigPre" class="code-pre">AI가 사장님 포스기에 딱 맞는 설정을 만드는 중...</pre>
         </div>
       </div>
     </section>

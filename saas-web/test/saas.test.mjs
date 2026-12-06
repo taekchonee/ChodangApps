@@ -218,14 +218,39 @@ test('E2E 서버 흐름: 세션 발급 → 원터치 자동매칭 업로드 → 
     assert.ok(paid1.session.licenseKey.startsWith('LIC-'));
     assert.ok(paid1.session.tokenLedger.creditKrw > 0);
 
-    // 5) 결제 후 Gemini 자동 세팅 실행 + 토큰 원가 실시간 차감 확인
+    // 5) 결제 후 최초 AI 자동 세팅 -> 고객 노출용 브랜드명(Hydrogen)·구간(1k+)·크레딧 차감 0원 확인 (내부 모델/원가 비노출 검증)
     const prov = await fetch(`${base}/api/sessions/${code}/provision`, { method: 'POST', body: '{}' }).then((r) => r.json());
     assert.equal(prov.ok, true);
-    assert.equal(prov.provision.mode, 'gemini');
-    assert.equal(prov.provision.modelUsed, 'gemini-3.6-flash');
+    assert.equal(prov.provision.brandEngine, 'Hydrogen');
+    assert.equal(prov.provision.tokenBucket, '1k+');
+    assert.equal(prov.provision.includedInPurchase, true);
+    assert.equal(prov.provision.retailChargeKrw, 0);
     assert.equal(prov.provision.posConfig.configured, true);
-    assert.ok(prov.session.tokenLedger.spentKrw > 0);
-    assert.ok(prov.session.tokenLedger.remainingKrw < prov.session.tokenLedger.creditKrw);
+    assert.equal(prov.session.tokenLedger.spentKrw, 0);
+    assert.equal(prov.session.tokenLedger.remainingKrw, prov.session.tokenLedger.creditKrw);
+    assert.equal(JSON.stringify(prov).includes('gemini-'), false);
+
+    // 5-1) 관리자 내부 장부(/api/admin/ledger)에만 실제 도매 원가·실제 모델명이 기록되는지 확인
+    const admin = await fetch(`${base}/api/admin/ledger`).then((r) => r.json());
+    assert.equal(admin.ok, true);
+    const adminRow = admin.items.find((x) => x.code === code);
+    assert.ok(adminRow.wholesaleCostKrw > 0);
+    assert.equal(adminRow.usageLogs[0].internal.model, 'gemini-3.6-flash');
+
+    // 5-2) 추후 AI 맞춤 수정·배포 요청(/revise) 시 소비자가 기준 크레딧 차감 확인
+    const rev = await fetch(`${base}/api/sessions/${code}/revise`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ requestText: '할인 버튼 문구 반영' }),
+    }).then((r) => r.json());
+    assert.equal(rev.ok, true);
+    assert.equal(rev.provision.brandEngine, 'Hydrogen');
+    assert.equal(rev.provision.tokenBucket, '1k+');
+    assert.equal(rev.provision.includedInPurchase, false);
+    assert.ok(rev.provision.retailChargeKrw >= 500);
+    assert.equal(rev.session.tokenLedger.spentKrw, rev.provision.retailChargeKrw);
+    assert.equal(rev.session.tokenLedger.remainingKrw, rev.session.tokenLedger.creditKrw - rev.provision.retailChargeKrw);
+    assert.equal(JSON.stringify(rev).includes('gemini-'), false);
 
     // 6) 남은 3개 모듈 차액 업그레이드 -> 정확히 243,000원만 결제
     const paid2 = await fetch(`${base}/api/sessions/${code}/checkout`, {
