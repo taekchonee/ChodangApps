@@ -173,9 +173,20 @@
           <h3>🔑 매장 라이선스 & 활성 모듈</h3>
           <div class="license-box">
             <div class="muted small">발급된 매장 활성화 키</div>
-            <div class="license-key" id="licenseKeyText">-</div>
+            <div class="code-row" style="margin:4px 0 0;">
+              <div class="license-key" id="licenseKeyText">-</div>
+              <button id="btnCopyLicense" class="btn copy-btn" style="padding:6px 11px;font-size:12px;" onclick="copyLicenseKey()">📋 복사</button>
+            </div>
+            <div id="licenseCopyFeedback" class="copy-feedback" style="margin:4px 0 0;min-height:16px;"></div>
           </div>
           <div id="activeModuleBadges" class="badge-list"></div>
+
+          <a class="btn primary big full" style="margin:12px 0 6px;" href="/downloads/unified-debug.apk" onclick="copyLicenseKey(true)">
+            📲 내 매장 전용 본앱 받기 (라이선스 자동 복사)
+          </a>
+          <p class="muted small" style="text-align:center;margin:0 0 12px;">
+            설치 후 앱을 열면 위 활성화 키와 맞춤 설정이 자동으로 적용됩니다.
+          </p>
 
           <div class="divider"></div>
           <h3>🤖 AI 맞춤 설정 & 서비스 크레딧</h3>
@@ -186,20 +197,6 @@
             <div class="stat-box"><span>이번 크레딧 차감</span><b id="ldCost">-</b></div>
             <div class="stat-box"><span>총 제공 크레딧</span><b id="ldCredit">-</b></div>
             <div class="stat-box"><span>남은 크레딧</span><b id="ldRemain">-</b></div>
-          </div>
-
-          <div class="revise-box">
-            <div class="chips-title">🛠️ 포스 화면·메뉴 변경 시 AI 맞춤 수정 요청</div>
-            <div class="revise-row">
-              <input id="reviseInput" placeholder="예: 할인 버튼 문구 변경 반영해 줘">
-              <button id="btnRevise" class="btn primary small" onclick="submitRevision()">✨ 수정 요청</button>
-            </div>
-            <div id="reviseMsg" class="muted small" style="margin-top:6px;">최초 세팅은 기본 포함(0 크레딧)이며, 이후 수정·배포 요청 시에만 크레딧이 차감됩니다.</div>
-          </div>
-
-          <div id="upgradeCtaWrap" class="upgrade-cta hidden">
-            <p>나중에 기능을 더 늘리고 싶으신가요? 기존 결제 금액을 100% 빼고 <b>차액만 추가 결제</b>할 수 있습니다.</p>
-            <button class="btn ghost full" onclick="openUpgradeMode()">➕ 남은 단계 차액 업그레이드하기</button>
           </div>
         </div>
 

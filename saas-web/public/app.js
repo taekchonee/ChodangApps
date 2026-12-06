@@ -19,29 +19,33 @@ async function init() {
   }
 }
 
+async function copyTextSafe(text) {
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {}
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.focus();
+    ta.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(ta);
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
 async function copyPairingLink(silent = false) {
   if (!currentSession) return;
   const link = `${window.location.origin}/?code=${encodeURIComponent(currentSession.code)}`;
-  let copied = false;
-  try {
-    if (navigator.clipboard && window.isSecureContext) {
-      await navigator.clipboard.writeText(link);
-      copied = true;
-    }
-  } catch {}
-  if (!copied) {
-    try {
-      const ta = document.createElement('textarea');
-      ta.value = link;
-      ta.style.position = 'fixed';
-      ta.style.opacity = '0';
-      document.body.appendChild(ta);
-      ta.focus();
-      ta.select();
-      copied = document.execCommand('copy');
-      document.body.removeChild(ta);
-    } catch {}
-  }
+  const copied = await copyTextSafe(link);
   const btn = document.getElementById('btnCopyCode');
   const fb = document.getElementById('copyFeedback');
   if (btn && fb) {
@@ -49,6 +53,25 @@ async function copyPairingLink(silent = false) {
     fb.textContent = copied
       ? `연결 코드(${currentSession.code})가 클립보드에 복사되었습니다. 이제 포스 선발대 앱을 열어 주세요!`
       : `코드를 길게 눌러 복사해 주세요: ${currentSession.code}`;
+    if (!silent) {
+      setTimeout(() => {
+        if (btn) btn.textContent = '📋 복사';
+      }, 2500);
+    }
+  }
+}
+
+async function copyLicenseKey(silent = false) {
+  if (!currentSession || !currentSession.licenseKey) return;
+  const key = currentSession.licenseKey;
+  const copied = await copyTextSafe(key);
+  const btn = document.getElementById('btnCopyLicense');
+  const fb = document.getElementById('licenseCopyFeedback');
+  if (btn && fb) {
+    btn.textContent = copied ? '✅ 복사됨' : '📋 복사';
+    fb.textContent = copied
+      ? `매장 활성화 키(${key})가 복사되었습니다. 설치한 본앱을 열어 바로 시작하세요!`
+      : `키를 길게 눌러 복사해 주세요: ${key}`;
     if (!silent) {
       setTimeout(() => {
         if (btn) btn.textContent = '📋 복사';
@@ -490,9 +513,6 @@ function renderStep3(s) {
   document.getElementById('customTerminal').innerHTML = `${headerLines}\n${menuLines.join('')}${footerLines}`;
   document.getElementById('securityDeliveryNote').textContent =
     `🔒 포스 연동 핵심 코드는 보안 처리되어 라이선스(${s.licenseKey || '-'})가 인증된 사장님 전용 앱에만 자동 적용됩니다.`;
-
-  const remainingMods = catalog.modules.filter((m) => !(s.paidModules || []).includes(m.id));
-  document.getElementById('upgradeCtaWrap').classList.toggle('hidden', remainingMods.length === 0 && s.hasLte);
 }
 
 function openUpgradeMode() {

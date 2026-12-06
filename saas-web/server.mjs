@@ -26,6 +26,32 @@ const DEFAULT_APK_PATH = path.resolve(
   'debug',
   'scout-debug.apk'
 );
+const DEFAULT_UNIFIED_APK_PATH = path.resolve(
+  __dirname,
+  '..',
+  'android',
+  'unified',
+  'build',
+  'outputs',
+  'apk',
+  'debug',
+  'unified-debug.apk'
+);
+
+function serveApkFile(res, method, filePath, downloadName, notFoundMsg) {
+  if (!fs.existsSync(filePath)) {
+    return sendJson(res, 404, { error: notFoundMsg });
+  }
+  const stat = fs.statSync(filePath);
+  res.writeHead(200, {
+    'Content-Type': 'application/vnd.android.package-archive',
+    'Content-Length': stat.size,
+    'Content-Disposition': `attachment; filename="${downloadName}"`,
+    'Cache-Control': 'no-store',
+  });
+  if (method === 'HEAD') return res.end();
+  fs.createReadStream(filePath).pipe(res);
+}
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -197,21 +223,12 @@ export function createAppServer({
         });
       }
 
-      // 최신 선발대 APK 다운로드
+      // 최신 선발대 / 전용 본앱 APK 다운로드
       if ((req.method === 'GET' || req.method === 'HEAD') && pathname === '/downloads/scout-debug.apk') {
-        if (!fs.existsSync(apkPath)) {
-          return sendJson(res, 404, { error: '선발대 APK 파일이 아직 빌드되지 않았습니다.' });
-        }
-        const stat = fs.statSync(apkPath);
-        res.writeHead(200, {
-          'Content-Type': 'application/vnd.android.package-archive',
-          'Content-Length': stat.size,
-          'Content-Disposition': 'attachment; filename="pos-scout.apk"',
-          'Cache-Control': 'no-store',
-        });
-        if (req.method === 'HEAD') return res.end();
-        fs.createReadStream(apkPath).pipe(res);
-        return;
+        return serveApkFile(res, req.method, apkPath, 'pos-scout.apk', '선발대 APK 파일이 아직 빌드되지 않았습니다.');
+      }
+      if ((req.method === 'GET' || req.method === 'HEAD') && pathname === '/downloads/unified-debug.apk') {
+        return serveApkFile(res, req.method, DEFAULT_UNIFIED_APK_PATH, 'pos-plus-app.apk', '전용 본앱 APK 파일이 아직 빌드되지 않았습니다.');
       }
 
       // 운영자(사장님) 전용 내부 원가·실제 모델 장부 조회
