@@ -62,6 +62,18 @@
       포스기는 이미 끝났고, 주방·홀·손님 태블릿으로 쓰시나요?
       <button class="link-btn" onclick="showRoleView()">보조 기기 연결 화면 열기</button>
     </div>
+
+    <div class="link-row" style="margin-top:10px;">
+      <button class="btn btn-outline" style="font-size:12px;padding:8px 12px;" onclick="onUpdateBtn()">🔄 앱 업데이트</button>
+      <button class="link-btn" onclick="toggleUpdateBox()">서버 주소 설정</button>
+    </div>
+    <div id="updateBox" class="card hidden" style="margin-top:10px;padding:14px;">
+      <div style="font-size:12px;color:var(--muted);">개발 PC 업데이트 주소 (한 번 저장하면 다음엔 바로 설치)</div>
+      <div class="row">
+        <input id="devUpUrl" placeholder="예: 192.168.0.100:8765" style="flex:2;margin-top:0;">
+        <button class="btn btn-outline" style="flex:1;" onclick="runSavedOrInputUpdate()">다운로드·설치</button>
+      </div>
+    </div>
   </section>
 
   <!-- 2. 보조 기기 연결 및 역할 선택 화면 (숨김 상태 → 필요 시에만 열림) -->
@@ -161,7 +173,30 @@ function init() {
 
 function acceptAndStartScout() {
   if (!B) return;
-  B.selectRole('pos', 'owner');
+  if (B.acceptAndStartScout) B.acceptAndStartScout();
+  else B.selectRole('pos', 'owner');
+}
+
+function toggleUpdateBox() {
+  const box = document.getElementById('updateBox');
+  box.classList.toggle('hidden');
+  if (B && B.getDevUpdateUrl && !document.getElementById('devUpUrl').value) {
+    document.getElementById('devUpUrl').value = B.getDevUpdateUrl();
+  }
+}
+
+function onUpdateBtn() {
+  if (!B) return;
+  const saved = B.getDevUpdateUrl ? B.getDevUpdateUrl() : '';
+  if (saved) B.runDevUpdate(saved);
+  else toggleUpdateBox();
+}
+
+function runSavedOrInputUpdate() {
+  if (!B) return;
+  const u = document.getElementById('devUpUrl').value.trim();
+  if (!u) { B.toast('주소를 입력해 주세요'); return; }
+  B.runDevUpdate(u);
 }
 
 function showRoleView() {

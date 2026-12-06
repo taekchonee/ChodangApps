@@ -36,11 +36,21 @@
       <div style="font-size:18px;font-weight:800;">🕵️ 포스 허브 (백지 상태 선발대 진단)</div>
       <div id="statusLine" style="font-size:12px;color:var(--muted);">로딩 중...</div>
     </div>
-    <div style="display:flex;gap:6px;">
+    <div style="display:flex;gap:6px;flex-wrap:wrap;">
+      <button class="btn" onclick="onPosUpdateBtn()">🔄 업데이트</button>
       <button class="btn" onclick="openSetup()">역할 변경</button>
       <button class="btn btn-primary" onclick="openAcc()">접근성 설정</button>
     </div>
   </header>
+
+  <div id="posUpdatePanel" class="card hidden" style="padding:12px;">
+    <div style="font-size:12px;color:var(--muted);margin-bottom:6px;">개발 PC 업데이트 주소 (한 번 입력하면 저장되어 다음엔 원클릭 업데이트)</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+      <input id="posUpUrl" placeholder="예: 192.168.0.100:8765" style="flex:2;padding:8px 10px;border:1px solid var(--line);border-radius:8px;">
+      <button class="btn btn-primary" onclick="runPosUpdate()">지금 설치</button>
+      <button class="btn" onclick="document.getElementById('posUpdatePanel').classList.add('hidden')">닫기</button>
+    </div>
+  </div>
 
   <div class="tabs">
     <button class="tab active" onclick="showTab('scout',this)">🕵️ 선발대 무료 진단</button>
@@ -190,6 +200,21 @@ function showTab(name, btn) {
 
 function openSetup() { if (B) B.openSetup(); }
 function openAcc() { if (B) B.openAccessibilitySettings(); }
+function onPosUpdateBtn() {
+  if (!B) return;
+  const saved = B.getDevUpdateUrl ? B.getDevUpdateUrl() : '';
+  if (saved) {
+    B.runDevUpdate(saved);
+  } else {
+    document.getElementById('posUpdatePanel').classList.remove('hidden');
+  }
+}
+function runPosUpdate() {
+  if (!B) return;
+  const u = document.getElementById('posUpUrl').value.trim();
+  if (!u) { B.toast('주소를 입력해 주세요'); return; }
+  B.runDevUpdate(u);
+}
 function toggleDiag() { diagOn = !diagOn; if (B) { B.setDiagOverlay(diagOn); B.toast('진단 오버레이 ' + (diagOn ? '켜짐' : '꺼짐')); } }
 
 async function launchScout() {

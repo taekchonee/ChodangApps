@@ -117,6 +117,14 @@ class RolePrefs(context: Context) {
         get() = prefs.getBoolean("diag_overlay", false)
         set(v) { prefs.edit().putBoolean("diag_overlay", v).apply() }
 
+    var devUpdateUrl: String
+        get() = prefs.getString("dev_update_url", "").orEmpty()
+        set(v) { prefs.edit().putString("dev_update_url", v.trim()).apply() }
+
+    var pendingAutoScout: Boolean
+        get() = prefs.getBoolean("pending_auto_scout", false)
+        set(v) { prefs.edit().putBoolean("pending_auto_scout", v).apply() }
+
     fun activeBaseUrl(): String {
         if (role == DeviceRole.POS) return "http://127.0.0.1:$posPort"
         val host = posHost

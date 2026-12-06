@@ -65,6 +65,7 @@ class UnifiedBridge(
             .put("modules", db.getEntitlement().toJson())
             .put("extensionSlot", ext.slotName)
             .put("versionName", BuildConfig.VERSION_NAME)
+            .put("devUpdateUrl", prefs.devUpdateUrl)
             .put("localIps", org.json.JSONArray(LanFallbackScanner.localIpv4Addresses()))
             .toString()
     }
@@ -106,6 +107,28 @@ class UnifiedBridge(
                 DeviceRole.UNSET -> {}
             }
             activity.loadCurrentRolePage()
+        }
+    }
+
+    @JavascriptInterface
+    fun acceptAndStartScout() {
+        prefs.role = DeviceRole.POS
+        prefs.subRole = StaffSubRole.OWNER
+        activity.runOnUiThread {
+            runCatching { activity.stopLockTask() }
+            runCatching { StaffAlertService.stop(activity) }
+            runCatching { PosHubService.start(activity) }
+            activity.requestRolePermissions(DeviceRole.POS)
+            activity.loadCurrentRolePage()
+            val svc = ServeAccessibilityService.instance
+            if (svc == null) {
+                prefs.pendingAutoScout = true
+                Toast.makeText(activity, "목록에서 '포스 서빙 표시'를 켜 주세요. 켜면 선발대가 바로 뜹니다!", Toast.LENGTH_LONG).show()
+                activity.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            } else {
+                prefs.pendingAutoScout = false
+                svc.startScoutOverlay()
+            }
         }
     }
 
@@ -281,6 +304,20 @@ class UnifiedBridge(
     @JavascriptInterface
     fun setWebBundleBaseUrl(url: String) {
         prefs.webBundleBaseUrl = url
+    }
+
+    @JavascriptInterface
+    fun getDevUpdateUrl(): String = prefs.devUpdateUrl
+
+    @JavascriptInterface
+    fun runDevUpdate(rawUrl: String) {
+        val target = rawUrl.trim().ifBlank { prefs.devUpdateUrl }
+        if (target.isNotBlank()) prefs.devUpdateUrl = target
+        activity.runOnUiThread {
+            AppUpdater.installFromUrl(activity, target) { msg ->
+                Toast.makeText(activity, msg, Toast.LENGTH_LONG).show()
+            }
+        }
     }
 
     @JavascriptInterface

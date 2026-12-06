@@ -132,6 +132,10 @@ class ServeAccessibilityService : AccessibilityService() {
         receiptSkipper.start()
         main.postDelayed(periodicScan, 800L)
         DiagLog.add("접근성 서비스 연결됨 (${PosConfigStore.current(this).displayName})")
+        if (prefs.pendingAutoScout) {
+            prefs.pendingAutoScout = false
+            main.postDelayed({ scoutOverlay.show() }, 400L)
+        }
     }
 
     override fun onDestroy() {
