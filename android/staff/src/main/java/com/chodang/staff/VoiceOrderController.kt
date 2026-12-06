@@ -438,7 +438,8 @@ class VoiceOrderController(
                 thread(name = "walkie-rec", isDaemon = true) {
                     recordWalkieAudio(token)
                 }
-            }, 170L)
+            // 띠링(약 0.11초)이 끝나고 약 0.4초 뒤에 녹음 시작: 띠링이 녹음에 섞이지 않고, 말할 준비 시간을 줌
+            }, 510L)
         }, delayMs)
     }
 
