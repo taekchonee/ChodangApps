@@ -55,8 +55,8 @@ class VoiceOrderController(
     private val ensureMicFgsFn: () -> Boolean = { true }
 ) {
     companion object {
-        private const val AUTO_SEND_DELAY_MS = 3_000L
-        private const val CHECKOUT_AUTO_SEND_DELAY_MS = 3_500L
+        private const val AUTO_SEND_DELAY_MS = 1_500L
+        private const val CHECKOUT_AUTO_SEND_DELAY_MS = 800L
         private const val WALKIE_SAMPLE_RATE = 16_000
         private const val WALKIE_CHUNK_SAMPLES = 640 // 40ms @ 16kHz
         private const val WALKIE_MAX_MS = 15_000L
@@ -1050,13 +1050,13 @@ class VoiceOrderController(
             is PendingAction.Order -> parsedAction.order.spokenSummary() to parsedAction.order.shortSummary()
             is PendingAction.Cook -> parsedAction.cook.spokenSummary() to parsedAction.cook.shortSummary()
             is PendingAction.Checkout -> {
+                // 소리로는 예전처럼 짧게(테이블만) 복창하고, 금액은 화면에만 보여 준다
                 val tbl = parsedAction.checkout.shortTable()
-                if (checkoutAmount > 0L) {
+                val screenText = if (checkoutAmount > 0L) {
                     val won = java.text.NumberFormat.getNumberInstance(java.util.Locale.US).format(checkoutAmount)
-                    "$tbl, ${won}원 계산합니다." to "$tbl ${won}원 계산"
-                } else {
-                    "$tbl 계산합니다." to parsedAction.checkout.shortSummary()
-                }
+                    "$tbl ${won}원 계산"
+                } else parsedAction.checkout.shortSummary()
+                parsedAction.checkout.spokenSummary() to screenText
             }
         }
         main.removeCallbacks(autoConfirmRunnable)
@@ -1068,7 +1068,7 @@ class VoiceOrderController(
             main.post {
                 if (state == State.CONFIRMING && sessionToken == confirmTok && pendingAction != null) {
                     val wait = if (isCheckout) CHECKOUT_AUTO_SEND_DELAY_MS else AUTO_SEND_DELAY_MS
-                    setState(State.CONFIRMING, "곧 자동 발송 (${wait / 1000.0}초 후) · 취소하려면 버튼 다시 누르기", short)
+                    setState(State.CONFIRMING, "곧 자동 발송 · 취소하려면 버튼 다시 누르기", short)
                     main.removeCallbacks(autoConfirmRunnable)
                     main.postDelayed(autoConfirmRunnable, wait)
                 }

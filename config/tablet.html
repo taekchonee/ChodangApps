@@ -322,12 +322,9 @@ body.large .delay .fast button{min-height:48px;font-size:max(17px,.9rem);padding
     <span class="okbadge" id="okBadge">✓ 주방에 주문을 잘 넣었어요</span>
   </div>
   <div class="body">
-    <div style="display:flex;align-items:center;justify-content:space-between;gap:.6rem;flex-wrap:wrap">
-      <span style="font-size:.86rem;color:var(--muted);line-height:1.45;flex:1;min-width:12rem" id="doneNotice"></span>
-      <div style="display:flex;gap:.45rem;flex-wrap:wrap">
-        <button class="ghost tap" id="addMoreBtn" style="min-height:48px;font-size:.88rem;white-space:nowrap;border-color:var(--wood);color:var(--wood)">➕ 추가 주문하기</button>
-        <button class="ghost tap" id="myOrderBtn" style="min-height:48px;font-size:.88rem;white-space:nowrap">🧾 방금 시킨 메뉴 보기</button>
-      </div>
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:.6rem">
+      <span style="font-size:.86rem;color:var(--muted);line-height:1.45" id="doneNotice"></span>
+      <button class="ghost tap" id="myOrderBtn" style="min-height:48px;font-size:.88rem;white-space:nowrap">🧾 방금 시킨 메뉴 보기</button>
     </div>
     <div class="waitcard" id="waitCard"><div><div class="lbl">내 앞에 남은 그릇</div><div class="big" id="aheadTxt">-</div></div><div style="text-align:right"><div class="lbl">예상 대기</div><div class="big" id="waitTxt">-</div></div></div>
     <div class="soon hidden" id="soonCard"></div>
@@ -399,27 +396,11 @@ async function loadMenu() {
   S.menu = await api('/api/tablet/menu');
   S.menuById = Object.fromEntries(S.menu.items.map(i => [i.id, i]));
 }
-function applyFloorLayout(lay) {
-  if (!lay || !Array.isArray(lay.tables) || lay.tables.length < 5) return;
-  const tiles = [], off = [];
-  lay.tables.forEach(t => {
-    const lbl = String(t.label || '').trim();
-    const x = Math.round((Number(t.x) || 0) * PLAN.w), y = Math.round((Number(t.y) || 0) * PLAN.h);
-    const w = Math.max(40, Math.round((Number(t.w) || 0.12) * PLAN.w)), h = Math.max(40, Math.round((Number(t.h) || 0.12) * PLAN.h));
-    if (/^\d+$/.test(lbl)) tiles.push([+lbl, x, y, w, h]);
-    else if (lbl) off.push([lbl, x, y, w, h]);
-  });
-  if (tiles.length >= 5) { PLAN.tiles = tiles; PLAN.off = off; }
-}
 async function boot() {
   try {
     if (!S.menu) await loadMenu();
-    const [b, lay] = await Promise.all([
-      api('/api/tablet/boot?' + qs({ device: S.device })),
-      api('/api/floor/layout', { timeout: 2500 }).catch(() => null),
-    ]);
+    const b = await api('/api/tablet/boot?' + qs({ device: S.device }));
     applyBoot(b);
-    applyFloorLayout(lay);
     setConn(true);
   } catch (e) { setConn(false); }
   renderStaff();
@@ -1169,23 +1150,18 @@ async function pollOrder() {
 function buildStory() {
   const t = S.menu.texts; const set = S.settings || {};
   const phone = set.reservePhone || '';
-  const naverUrl = String(set.naverUrl || '').trim();
-  const sides = Array.isArray(set.todaySideDishes) ? set.todaySideDishes.filter(Boolean) : [];
   const stages = [];
-  stages.push(`<h2 class="fu">${esc(t.tipsHook)}</h2>` + t.tips.map((x, i) => `<div class="tipnum fu" style="--d:${250 + i * 220}ms"><i>${i + 1}</i><span>${esc(x)}</span></div>`).join('') +
-    (sides.length ? `<div class="note fu" style="--d:920ms;background:var(--soft);font-size:.94rem"><b>🥬 오늘의 반찬</b><div style="margin-top:.25rem">${sides.map(esc).join(' · ')}</div></div>` : ''));
+  stages.push(`<h2 class="fu">${esc(t.tipsHook)}</h2>` + t.tips.map((x, i) => `<div class="tipnum fu" style="--d:${250 + i * 220}ms"><i>${i + 1}</i><span>${esc(x)}</span></div>`).join(''));
   stages.push(`<h2 class="fu">${esc(t.maesil)}</h2><div class="media fu" style="--d:250ms">${t.maesilMedia ? `<img src="${esc(t.maesilMedia)}" alt="매실청 디스펜서 사용법">` : '<div class="maesil-card"><span style="font-size:2rem">🍹</span><b>매실청은 꼭 식사 후 후식으로 드세요</b><small>식사 전에 드시면 입맛과 두부 본연의 고소함이 가려질 수 있어요.<br>식사를 마치신 뒤 카운터 옆 디스펜서에서 시원하게 한 잔 즐겨 보세요!</small></div>'}</div>`);
   stages.push(`<h2 class="fu" style="font-size:1.02rem">${esc(t.originHead)}</h2><table class="orig fu" style="--d:200ms">${t.origin.map(([a, b]) => `<tr><td>${esc(a)}</td><td>${esc(b)}</td></tr>`).join('')}</table>` +
     t.ownerLines.map((x, i) => `<p class="ownerline fu" style="--d:${400 + i * 200}ms">${esc(x)}</p>`).join('') + `<div class="noreview fu" style="--d:800ms">${esc(t.noReviewEvent)}</div>`);
   stages.push(`<h2 class="fu">초당예반 <span style="font-family:'Noto Serif KR',serif;color:var(--muted);font-size:.9rem">${esc(S.menu.storeHanja || '')}</span></h2><p class="brand fu" style="--d:200ms">${esc(t.brandStory)}</p>
     <div class="reserve fu" style="--d:450ms">${phone ? '<canvas id="qr" width="10" height="10"></canvas>' : '<div class="qrph">예약 번호를 사장님 앱에서 넣으면 QR이 생겨요</div>'}
-    <div><b>${esc(t.reserveTitle)}</b><p>${esc(t.reserveBody)}</p>${phone ? `<div class="ph">${esc(phone)}</div>` : ''}</div></div>` +
-    (naverUrl ? `<div class="reserve fu" style="--d:600ms"><canvas id="qrNaver" width="10" height="10"></canvas><div><b>네이버 예약 바로가기</b><p>카메라로 QR을 찍으면 네이버 예약 페이지가 바로 열려요.</p></div></div>` : ''));
+    <div><b>${esc(t.reserveTitle)}</b><p>${esc(t.reserveBody)}</p>${phone ? `<div class="ph">${esc(phone)}</div>` : ''}${set.naverUrl ? '<p style="margin-top:.3rem">네이버 예약도 돼요</p>' : ''}</div></div>`);
   S.stages = stages;
   $('story').innerHTML = stages.map((h, i) => `<div class="stage ${i === 0 ? 'on' : ''}" data-i="${i}">${h}</div>`).join('') + `<div class="dots">${stages.map((_, i) => `<i class="${i === 0 ? 'on' : ''}"></i>`).join('')}</div>`;
   S.storyIdx = 0;
   if (phone) drawQr($('qr'), 'sms:' + phone.replace(/[^0-9+]/g, '') + '?body=' + encodeURIComponent(t.reserveSmsBody));
-  if (naverUrl) drawQr($('qrNaver'), naverUrl);
 }
 function showStage(i, dir = 1) {
   const n = S.stages.length; i = (i + n) % n;
@@ -1198,7 +1174,6 @@ function showStage(i, dir = 1) {
   [...$('story').querySelectorAll('.dots i')].forEach((d, k) => d.classList.toggle('on', k === i));
   S.storyIdx = i;
   if (i === 3 && S.settings.reservePhone) drawQr(el.querySelector('#qr'), 'sms:' + S.settings.reservePhone.replace(/[^0-9+]/g, '') + '?body=' + encodeURIComponent(S.menu.texts.reserveSmsBody));
-  if (i === 3 && S.settings.naverUrl) drawQr(el.querySelector('#qrNaver'), String(S.settings.naverUrl).trim());
 }
 // 스와이프
 (() => {
@@ -1235,14 +1210,6 @@ function undim(tease) {
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { lastTouch = Date.now(); if (dimState || $('dim').classList.contains('on')) undim(false); } });
 window.addEventListener('pageshow', () => { lastTouch = Date.now(); if (dimState || $('dim').classList.contains('on')) undim(false); });
 
-$('addMoreBtn').addEventListener('click', () => {
-  S.gen++;
-  S.cart = []; S.pending = null; S.submitting = false; S.noodleAsked = '';
-  S.req = { rice: '', etc: new Set() };
-  updateBadges(); renderTabs(); renderMenu(); renderCartBar();
-  go('s2');
-  $('menuScroll').scrollTop = 0;
-});
 $('myOrderBtn').addEventListener('click', () => {
   const o = S.order; if (!o) return;
   openSheet(`<div class="sh-title">방금 시킨 메뉴</div><div class="sh-sub">${S.table}번 테이블 · ${o.party}명</div>` +

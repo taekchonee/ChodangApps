@@ -289,16 +289,7 @@ class TabletActivity : Activity() {
         handler.postDelayed(updateCheck, 10_000)
     }
 
-    private fun isKioskPermitted(): Boolean = runCatching {
-        val dpm = getSystemService(Context.DEVICE_POLICY_SERVICE) as android.app.admin.DevicePolicyManager
-        dpm.isLockTaskPermitted(packageName)
-    }.getOrDefault(false)
-
-    override fun onResume() {
-        super.onResume()
-        hideBars()
-        if (isKioskPermitted() && !pinned()) runCatching { startLockTask() }
-    }
+    override fun onResume() { super.onResume(); hideBars() }
     override fun onWindowFocusChanged(hasFocus: Boolean) { super.onWindowFocusChanged(hasFocus); if (hasFocus) hideBars() }
 
     private fun hideBars() {

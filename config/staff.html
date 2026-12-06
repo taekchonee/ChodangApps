@@ -801,7 +801,7 @@ input[type=range]{
     $('tabBaljuBtn').classList.toggle('hidden', !state.ownerMode);
     $('tabTabletBtn').classList.toggle('hidden', !state.ownerMode);
     if ($('todoSchedBtn')) $('todoSchedBtn').classList.toggle('hidden', !state.ownerMode);
-    const isServer = state.role === 'server';
+    const isServer = false;
     if ($('noticeBanner')) {
       $('noticeBanner').style.cursor = isServer ? 'default' : 'pointer';
       const ed = $('noticeBanner').querySelector('.notice-edit');
@@ -1075,7 +1075,7 @@ input[type=range]{
     const t = String(text || '').trim();
     state.notice = t;
     const el = $('noticeText');
-    const isServer = state.role === 'server';
+    const isServer = false;
     if (!t) {
       el.textContent = isServer ? '등록된 사장님 공지 없음 (읽기 전용)' : '사장님 공지 없음 · 탭해서 작성';
       el.classList.add('empty');
@@ -1310,7 +1310,6 @@ input[type=range]{
   }
 
   $('noticeBanner').onclick = () => {
-    if (state.role === 'server') return toast('홀 모드에서는 공지를 읽기만 할 수 있습니다');
     if (!apiBase() && !isHttpOrigin) return toast('포스기와 연결된 뒤에 바꿀 수 있습니다');
     const prevNotice = state.notice || '';
     openSheet('사장님 공지', '날짜·시간·초성을 입력하면 커서 위치에 자동완성이 뜹니다', (box, close) => {
@@ -1808,7 +1807,7 @@ input[type=range]{
   }
 
   function buildSoupCard(o) {
-    const readOnly = state.role === 'server';
+    const readOnly = false;
     const name = o.name || '';
     const unit = o.unit || '인분';
     const key = o.key || '';
@@ -1930,7 +1929,7 @@ input[type=range]{
   }
 
   function buildRiceCard(o) {
-    const readOnly = state.role === 'server';
+    const readOnly = false;
     const per = Number(o.perPot) || 17;
     const cookMin = Number(o.cookMin) || 40;
     const ready = !!o.ready;
@@ -2085,11 +2084,8 @@ input[type=range]{
       el.innerHTML = `<div class="rv-empties">${empties.map((x, i) => riceVesselSvg(Object.assign({}, x, { hideZero: i < empties.length - 1 }), per)).join('')}</div>`
         + `<span class="vessel-lbl">빈 솥${empties.length > 1 ? ' ' + empties.length : ''}</span>`;
       if (!readOnly && started) {
-        if (empties.length > 1) {
-          bindLongPress(el, () => openRiceEmptySheet(empties, per, potItems));
-        } else {
-          bindPot(el, empties[0]);
-        }
+        // 빈 솥을 누르면 바로 '삭제' 창이 열린다 (한 개든 여러 개든 같은 창)
+        bindLongPress(el, () => openRiceEmptySheet(empties, per, potItems));
       }
       vWrap.appendChild(el);
     }
@@ -2190,7 +2186,7 @@ input[type=range]{
       ? '읽기 전용 (홀 모드에서는 수량을 바꿀 수 없어요)'
       : (hasCooking
         ? '솥을 탭하거나 길게 눌러 남은 양 보정 · 짓는 중 솥을 눌러 수동 완료'
-        : '솥을 탭하거나 길게 눌러 남은 양을 직접 보정하거나 빈 솥을 지울 수 있어요');
+        : '솥을 탭해 남은 양을 보정 · 빈 솥을 탭하면 삭제할 수 있어요');
     card.appendChild(hint);
 
     if (readOnly) return card;
@@ -2292,7 +2288,7 @@ input[type=range]{
   }
 
   function openRiceEmptySheet(empties, per, potItems) {
-    openSheet('빈 솥 관리', '다 쓴 빈 솥의 잔량을 조절하거나 실수로 만든 솥을 지울 수 있어요', (box, close) => {
+    openSheet('빈 솥 삭제', '실수로 만든 빈 솥은 여기서 지우세요. 다 쓴 빈 솥은 오늘 몇 솥이 나갔는지 보이도록 그대로 두세요.', (box, close) => {
       empties.forEach((item) => {
         const row = document.createElement('div');
         row.style.cssText = 'display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--border)';
@@ -2313,8 +2309,8 @@ input[type=range]{
             postSoup(`/api/soup/rice_delete?i=${item.idx}`, 'rice', `${item.idx + 1}번째 솥 삭제`);
           }, true);
         };
-        row.appendChild(editBtn);
         row.appendChild(delBtn);
+        row.appendChild(editBtn);
         box.appendChild(row);
       });
     });
@@ -2322,8 +2318,6 @@ input[type=range]{
 
   function openEditPctSheet(key, title, item, cap, rest, unit) {
     let pct = Math.round((Number(item.pct) || 0) / 5) * 5;
-    let serv = Number.isFinite(Number(item.serv)) ? Number(item.serv) : (cap * pct / 100);
-    const hasServStep = key !== 'rice' && cap > 0;
     const canDeletePot = key === 'rice' && item.idx >= 0;
     openSheet(title, '실제로 남은 양에 맞게 슬라이더나 버튼으로 조절해 주세요', (box, close) => {
       box.innerHTML = `
@@ -2337,10 +2331,6 @@ input[type=range]{
           <button class="btn btn-secondary btn-sm" data-add="10">+10%</button>
           <button class="btn btn-secondary btn-sm" data-set="100">가득</button>
         </div>
-        ${hasServStep ? `<div class="btn-row" style="margin-top:8px">
-          <button class="btn btn-tonal btn-sm" data-serv="-1">−1${unit}</button>
-          <button class="btn btn-tonal btn-sm" data-serv="1">+1${unit}</button>
-        </div>` : ''}
         <div class="btn-row" style="margin-top:16px">
           <button class="btn btn-outline" id="epCancel">취소</button>
           <button class="btn btn-primary grow-15" id="epSave">저장</button>
@@ -2349,28 +2339,19 @@ input[type=range]{
       const rng = box.querySelector('#epRange');
       const paint = () => {
         box.querySelector('#epPrev').innerHTML = `<div class="vessel-item">${vesselSvg({ ...item, pct, now: true }, true)}</div>`;
-        box.querySelector('#epBig').textContent = hasServStep ? `${Math.round(serv)}${unit} (${pct}%)` : `${pct}%`;
-        const mine = hasServStep ? serv : (cap * pct / 100);
+        box.querySelector('#epBig').textContent = `${pct}%`;
+        const mine = cap * pct / 100;
         box.querySelector('#epInfo').textContent = `이 용기 약 ${Math.round(mine)}${unit} · 전체 약 ${Math.round(rest + mine)}${unit}`;
         rng.value = pct;
       };
-      rng.oninput = () => { pct = Number(rng.value); serv = cap * pct / 100; paint(); };
-      box.querySelectorAll('[data-set]').forEach((b) => b.onclick = () => { pct = Number(b.dataset.set); serv = cap * pct / 100; paint(); });
-      box.querySelectorAll('[data-add]').forEach((b) => b.onclick = () => { pct = Math.max(0, Math.min(100, pct + Number(b.dataset.add))); serv = cap * pct / 100; paint(); });
-      box.querySelectorAll('[data-serv]').forEach((b) => b.onclick = () => {
-        serv = Math.max(0, Math.min(cap, Math.round(serv) + Number(b.dataset.serv)));
-        pct = cap > 0 ? Math.round(serv / cap * 100) : 0;
-        paint();
-      });
+      rng.oninput = () => { pct = Number(rng.value); paint(); };
+      box.querySelectorAll('[data-set]').forEach((b) => b.onclick = () => { pct = Number(b.dataset.set); paint(); });
+      box.querySelectorAll('[data-add]').forEach((b) => b.onclick = () => { pct = Math.max(0, Math.min(100, pct + Number(b.dataset.add))); paint(); });
       box.querySelector('#epCancel').onclick = close;
       box.querySelector('#epSave').onclick = () => {
         close();
         const label = title.includes('· ') ? title.split('· ')[1] : title;
-        if (hasServStep) {
-          postSoup(`/api/soup/set?key=${encodeURIComponent(key)}&i=${item.idx}&serv=${serv.toFixed(1)}`, key, `${label} ${Math.round(serv)}${unit}로 보정`);
-        } else {
-          postSoup(`/api/soup/set?key=${encodeURIComponent(key)}&i=${item.idx}&pct=${pct}`, key, `${label} ${pct}%로 보정`);
-        }
+        postSoup(`/api/soup/set?key=${encodeURIComponent(key)}&i=${item.idx}&pct=${pct}`, key, `${label} ${pct}%로 보정`);
       };
       const delPotBtn = box.querySelector('#epDeletePot');
       if (delPotBtn) {

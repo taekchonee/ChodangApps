@@ -25,16 +25,6 @@ object ModeSwitch {
         val prefs = Prefs(act)
         val prevMode = prefs.deviceMode
         prefs.deviceMode = mode
-        if (mode == MENU || prevMode == MENU) {
-            // 손님 메뉴판 진입·해제 시 사장님 권한과 저장된 외부 LTE 주소를 초기화해 정보 유출 방지
-            prefs.role = Prefs.ROLE_STAFF
-            for (spName in listOf("kds", "tablet")) {
-                val sp = act.getSharedPreferences(spName, Context.MODE_PRIVATE)
-                if (sp.getString("host", null)?.contains(':') == true) {
-                    sp.edit().remove("host").apply()
-                }
-            }
-        }
         if (mode == KDS) {
             prefs.on = true
         }

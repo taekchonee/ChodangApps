@@ -1017,8 +1017,17 @@ document.addEventListener('click',async e=>{
   const it=e.target.closest('.it.pickable[data-tid]'),b=e.target.closest('.done'),u=e.target.closest('.undo');
   if(it){
     const tid=it.dataset.tid,key=it.dataset.key;
+    const all=[...document.querySelectorAll('.it.pickable[data-tid="'+tid+'"]')].map(x=>x.dataset.key);
     const set=getDoneSet(tid);
-    if(set.has(key))set.delete(key);else set.add(key);
+    const active=all.filter(k=>set.has(k)).length;
+    if(active===0){
+      // 처음 누른 메뉴만 남기고 나머지는 전부 완료(취소선) 처리. 메뉴가 하나뿐이면 바로 조리완료
+      if(all.length<=1){cookTicket(tid);return}
+      all.forEach(k=>{if(k!==key)set.add(k)});
+    }else{
+      if(set.has(key))set.delete(key);else set.add(key);
+      if(all.every(k=>set.has(k))){cookTicket(tid);return}
+    }
     setDoneSet(tid,set);render();return;
   }
   if(b){cookTicket(b.dataset.id,b)}
