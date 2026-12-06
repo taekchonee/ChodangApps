@@ -33,7 +33,6 @@ import java.net.URLEncoder
 import kotlin.concurrent.thread
 import kotlin.math.PI
 import kotlin.math.abs
-import kotlin.math.exp
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -1582,24 +1581,11 @@ class VoiceOrderController(
         runCatching {
             val sr = WALKIE_SAMPLE_RATE
             val pcm: ShortArray = if (start) {
-                // 시작음: 기존 앱 고급 3음 벨(또는 실로폰) 멜로디를 통화 통로(SCO)로 재생 ("off"여도 송신 시작음은 재생)
-                AlertService.buildWalkieBellPcm(sr, prefs.chimeStyle, leadSec = 0.08, gapSec = 0.0, forceSound = true)
+                // 시작음: 기존 앱 고급 3음 벨(또는 실로폰) 상승 멜로디 ("off"여도 송신 시작음은 재생)
+                AlertService.buildWalkieBellPcm(sr, prefs.chimeStyle, leadSec = 0.08, gapSec = 0.0, forceSound = true, descending = false)
             } else {
-                // 로저 비프: 2음 짧은 하강 톤(987.77Hz 50ms -> 659.25Hz 70ms)
-                val n1 = (sr * 0.05).toInt()
-                val n2 = (sr * 0.07).toInt()
-                val out = ShortArray(n1 + n2)
-                for (i in 0 until n1) {
-                    val t = i.toDouble() / sr
-                    val env = minOf(1.0, t / 0.005) * exp(-t * 12.0)
-                    out[i] = (sin(2.0 * PI * 987.77 * t) * env * 0.34 * Short.MAX_VALUE).toInt().toShort()
-                }
-                for (i in 0 until n2) {
-                    val t = i.toDouble() / sr
-                    val env = minOf(1.0, t / 0.005) * exp(-t * 15.0)
-                    out[n1 + i] = (sin(2.0 * PI * 659.25 * t) * env * 0.36 * Short.MAX_VALUE).toInt().toShort()
-                }
-                out
+                // 종료음: 같은 벨(또는 실로폰)의 경쾌한 하강 멜로디
+                AlertService.buildWalkieBellPcm(sr, prefs.chimeStyle, leadSec = 0.0, gapSec = 0.0, forceSound = true, descending = true)
             }
             val usage = if (useCommStream) {
                 AudioAttributes.USAGE_VOICE_COMMUNICATION
